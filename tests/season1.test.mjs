@@ -109,8 +109,12 @@ for (let r = 0; r < 9; r++) {
   if (r === 0) {
     const t = T('Team 03'), f = fx.find(x => [x.home_team, x.away_team].includes(t.id));
     await expectOk('R1: Team 03 sends its lineup after the deadline', 'select 1', []);
+    // Migration 011: a captain's missing lineup is refused after 13:00 IST on day 1. Pin that time one hour ahead for this send, then restore it.
+    await su();
+    await db.exec(`create or replace function lineup_forfeit_at(p_fixture uuid) returns timestamptz language sql stable as $$ select now() + interval '1 hour' $$`);
     const m = await submit(capEmail(t), f.id, t.id, lineupFor(t, 0));
     await su();
+    await db.exec(`create or replace function lineup_forfeit_at(p_fixture uuid) returns timestamptz language sql stable as $$ select (r.day1 + time '07:30') at time zone 'UTC' from fixtures f join rounds r on r.season_id = f.season_id and r.round = f.round where f.id = p_fixture $$`);
     ok('R1: Team 03 lineup is marked late', !m && (await q('select late from lineups where fixture_id=$1 and team_id=$2', [f.id, t.id]))[0]?.late === true, m);
   }
   if (r === 4) {
@@ -153,10 +157,12 @@ for (let r = 0; r < 9; r++) {
     if (opp.captain_id) { await as(capEmail(opp)); await db.query('update fixtures set forfeit=$2 where id=$1', [f.id, side]); }
     await su();
     ok('R6: a captain cannot confirm a forfeit', (await q('select forfeit from fixtures where id=$1', [f.id]))[0].forfeit === null);
+    // Day 1 of round 6 is yesterday: 13:00 IST has passed whatever the clock says.
+    await db.query('update rounds set day1=current_date - 1, day2=current_date where season_id=$1 and round=$2', [sid, r]);
     const S2 = await loadLG(), x = S2.fx[f.id];
-    ok('R6: before the host confirms, the match is not scored', !R.matchScore(S2, x.r, x.i).done && R.forfeitDue(S2, x.r, x.i) === side);
+    ok('R6: the missing lineup is forfeited automatically at 13:00 IST, before any host action', R.autoForfeit(S2, x.r, x.i) === side && R.forfeit(S2, x.r, x.i) === side && R.matchScore(S2, x.r, x.i).done && R.forfeitDue(S2, x.r, x.i) === null);
     await as(HOST);
-    await expectOk('R6: host confirms the forfeit of Team 09', 'update fixtures set forfeit=$2 where id=$1', [f.id, side]);
+    await expectOk('R6: a host may still set the same forfeit explicitly', 'update fixtures set forfeit=$2 where id=$1', [f.id, side]);
     forfeits[f.id] = side;
   }
   await as(HOST);
@@ -201,13 +207,13 @@ for (let r = 0; r < 9; r++) for (const f of await fixturesOf(r)) {
 ok('45 matches: every board score in the app and the database matches the independent sum', !boardMismatch.length, boardMismatch.slice(0, 5).join(' | '));
 exp[T('Team 03').id].late = 1;
 const table = R.standings(LG);
-const tblErr = table.filter(x => { const e = exp[LG.teams[x.i].id], pts = 2 * e.W + e.D - e.late;
+const tblErr = table.filter(x => { const e = exp[LG.teams[x.i].id], pts = e.BP - e.late * 2;
   return x.W !== e.W || x.D !== e.D || x.L !== e.L || x.BP !== e.BP || x.Pts !== pts; }).map(x => x.name);
 ok('league table: W, D, L, board points and team points match for all 10 teams', !tblErr.length, tblErr.join(','));
-const ord = (p, x) => p.Pts > x.Pts || (p.Pts === x.Pts && (p.W > x.W || (p.W === x.W && (p.D > x.D || (p.D === x.D && p.BP >= x.BP)))));
-ok("table order: points, then wins, draws, board points", table.every((x, k) => !k || ord(table[k - 1], x)));
+const ord = (p, x) => p.Pts > x.Pts || (p.Pts === x.Pts && p.W >= x.W);
+ok("table order: Pts (board points - late penalties), then head-to-head, then matches won", table.every((x, k) => !k || ord(table[k - 1], x)));
 const t9row = table.find(x => x.name === 'Team 09');
-ok('Team 09 has one forfeit; Team 03 one late penalty', t9row.ff === 1 && table.find(x => x.name === 'Team 03').pen === 1);
+ok('Team 09 has one forfeit; Team 03 one late penalty', t9row.ff === 1 && table.find(x => x.name === 'Team 03').late === 1 && table.find(x => x.name === 'Team 03').pen === 2);
 console.log('\nTest Season 1 league table');
 table.forEach((x, k) => console.log(`${String(k + 1).padStart(2)}. ${x.name}  P${x.P} W${x.W} D${x.D} L${x.L}  BP ${R.fmt(x.BP)}  late ${x.pen || 0}  Pts ${R.fmt(x.Pts)}`));
 console.log('');

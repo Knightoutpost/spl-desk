@@ -29,12 +29,14 @@ const PLAYERS = `
 </ul>`;
 
 const CAPTAINS = `
+<p>The vice-captain has the same rights as the captain. Either can save the lineup; the last save counts.</p>
 <h3>Lineup deadline</h3>
 <ul>
 <li>Send your lineup before 23:30 IST on the day before playing day 1.</li>
 <li>Other teams cannot see your lineup before the deadline.</li>
 <li>After the deadline, a team sees the other lineups only after it sends its own.</li>
-<li>A late lineup costs your team points. The season setting sets the number. The default is 1.</li>
+<li>A late lineup costs your team points. The season setting sets the number. The default is 2.</li>
+<li>No lineup at 13:00 IST on playing day 1 = forfeit. Your opponent scores every board point; your team scores 0.</li>
 <li>A host can waive the penalty.</li>
 </ul>
 <h3>Lineup rules</h3>
@@ -90,15 +92,15 @@ const HOSTS = `
 <li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (4, or players − 2 from 8 players) and the league legs (1 = single round robin, 2 = double round robin). Tap <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. League board points: board k = boards − 0.5 × (k − 1), for example 4, 3.5, 3, 2.5 for 4 boards and 6 to 3.5 for 6 boards. A forfeit gives the opponent the sum of all board points.</li>
 <li>With an odd number of teams the app adds a phantom team when it generates the fixtures. The team that meets the phantom team rests in that round. Each team rests once per leg. A rest scores nothing.</li>
 <li>Open <b>Setup</b>. Complete <b>Season rules</b>.</li>
-<li>Open <b>Roster</b>. Paste the spreadsheet rows. Tap <b>Import roster</b>.</li>
-<li>Open <b>Captains</b>. Pick one captain for each team.</li>
+<li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram. Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Tap <b>Check roster</b>. Fix any line the check names. Tap <b>Import</b>.</li>
+<li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Tap <b>Save captains</b>.</li>
 <li>Open <b>Fixtures</b>. Tap <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
 <li>Open <b>Mock rounds</b>. Set up the practice rounds.</li>
 <li>Tap <b>Start season</b>.</li>
 </ol>
 <h3>Regular work</h3>
 <ul>
-<li><b>Fixtures</b>: close each round with <b>Close Round N</b>. Tap <b>Confirm forfeit</b> for a team with no lineup.</li>
+<li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; tap <b>Undo forfeit</b> only for a genuine reason. In the playoffs, tap <b>Confirm forfeit</b>.</li>
 <li><b>Fixtures</b>: record late results. Fix a wrong result at any time.</li>
 <li><b>Captain</b>: correct any lineup. Tap <b>Save correction (host)</b>. Handle substitutions.</li>
 <li><b>League table</b>: tap <b>Waive penalty</b>. Set the team-battle bonus places.</li>

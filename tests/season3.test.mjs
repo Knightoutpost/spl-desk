@@ -278,8 +278,8 @@ for (let r = 0; r < 9; r++) for (const f of await fixturesOf(r)) {
 }
 ok('45 matches: every app score matches the independent sum (with replacements on the boards)', !mism.length, mism.slice(0, 5).join(' | '));
 const table = R.standings(LG);
-const tblErr = table.filter(x => { const e = exp[LG.teams[x.i].id]; return x.W !== e.W || x.D !== e.D || x.L !== e.L || x.BP !== e.BP || x.Pts !== 2 * e.W + e.D; }).map(x => x.name);
-ok('league table matches for all 10 teams', !tblErr.length, tblErr.join(','));
+const tblErr = table.filter(x => { const e = exp[LG.teams[x.i].id]; return x.W !== e.W || x.D !== e.D || x.L !== e.L || x.BP !== e.BP || x.Pts !== e.BP; }).map(x => x.name);
+ok('league table (Pts = board points, no bonus or penalty) matches for all 10 teams', !tblErr.length, tblErr.join(','));
 const w2 = R.walk(LG, LG.tIdx[T2.id]);
 ok("the app's sequence walk of Team 02 shows the Joker in R4 and 1+3 in R5", w2.kinds[3] === 'joker' && w2.kinds[4] === 'comp', JSON.stringify(w2.kinds));
 ok('6 replacement rows, the E4 row filled in later', (await q('select count(*)::int c from replacements where season_id=$1 and in_person is not null', [sid]))[0].c === 5);

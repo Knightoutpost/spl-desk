@@ -218,19 +218,39 @@ export function checkSubstitution(S, t, r, board, inId) {
 // A board without a result when the round is closed is discarded: 0 points for both players.
 export const roundClosed = (S, r) => S.season.status === 'completed' || !!S.rounds?.[r]?.closed;
 
-// Forfeit (decisions of 11 Dec 2026): a team that never sends its lineup forfeits, once a host confirms it
-// (fixtures.forfeit = 'h', 'a' or 'both': the side that forfeits). The opponent wins every board; a double
-// forfeit is a loss for both with 0 board points. Until the host confirms, the match is not scored.
-// Mock rounds are optional, so they have no forfeits.
-export const forfeit = (S, r, i) => (S.isMock ? null : S.fixtures[r]?.[i]?.ff || null);
-
-// The side a host may declare forfeit: the lineup deadline has passed and that team's lineup is missing.
-export function forfeitDue(S, r, i, now = Date.now()) {
-  const f = S.fixtures[r]?.[i];
-  if (!f || S.isMock || f.ff || !revealed(S, r, now)) return null;
+// Forfeit (user rule, 13 Dec 2026): a league team with no lineup at 13:00 IST on playing day 1 forfeits at once.
+// The opponent wins every board; the forfeiting team scores 0. Both missing: 0 for both.
+// fixtures.forfeit (f.ff): 'h', 'a' or 'both' = set by a host; 'none' = a host undid the automatic forfeit.
+// Playoffs keep the host-confirmed forfeit (decision of 11 Dec 2026). Mock rounds are optional: no forfeits.
+// 13:00 IST = 07:30 UTC on playing day 1. Same rule as lineup_forfeit_at() in supabase/schema.sql.
+export function forfeitAt(S, r) {
+  const d = S.rounds?.[r]?.day1;
+  if (!d) return null;
+  const [y, m, day] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day, 7, 30));
+}
+const missingSide = (S, r, f) => {
   const has = t => (S.submitted ? S.submitted.has(t + '|' + r) : !!S.lineups[t + '|' + r]);
   const h = has(f.h), a = has(f.a);
   return h && a ? null : !h && !a ? 'both' : !h ? 'h' : 'a';
+};
+// The automatic forfeit of a league match, ignoring any host decision. null = none.
+export function autoForfeit(S, r, i, now = Date.now()) {
+  const f = S.fixtures[r]?.[i], t = forfeitAt(S, r);
+  if (!f || S.isMock || S.isPlayoff || !t || now < t.getTime()) return null;
+  return missingSide(S, r, f);
+}
+export function forfeit(S, r, i, now = Date.now()) {
+  const f = S.fixtures[r]?.[i];
+  if (!f || S.isMock || f.ff === 'none') return null;
+  return f.ff || autoForfeit(S, r, i, now);
+}
+
+// Playoffs: the side a host may declare forfeit: the lineup deadline has passed and that team's lineup is missing.
+export function forfeitDue(S, r, i, now = Date.now()) {
+  const f = S.fixtures[r]?.[i];
+  if (!f || !S.isPlayoff || f.ff || !revealed(S, r, now)) return null;
+  return missingSide(S, r, f);
 }
 
 export function matchScore(S, r, i) {
@@ -270,26 +290,51 @@ export function standings(S, live = false) {
     else if (s.forfeit) { const x = s.forfeit === 'h' ? H : A; x.ff = (x.ff || 0) + 1; if (x === H) { A.W++; H.L++; } else { H.W++; A.L++; } }
     else if (s.h > s.a) { H.W++; A.L++; } else if (s.h < s.a) { A.W++; H.L++; } else { H.D++; A.D++; }
   }));
-  const pen = S.season.latePenalty ?? 1;
-  rows.forEach(x => { x.pen = x.late * pen; x.Pts = 2 * x.W + x.D + x.bonus - x.pen; });
-  // Head-to-head: negative when x beat y, so x sorts first.
+  // Team points = board points + team-battle bonus − late penalties (user rule, 13 Dec 2026). W/D/L are shown, not scored.
+  const pen = S.season.latePenalty ?? 2;
+  rows.forEach(x => { x.pen = x.late * pen; x.Pts = x.BP + x.bonus - x.pen; });
+  // Head-to-head board points over all finished meetings (both legs). Negative when x scored more, so x sorts first.
   const h2h = (x, y) => {
-    for (let r = 0; r < S.fixtures.length; r++) {
-      const i = S.fixtures[r].findIndex(f => (f.h === x.i && f.a === y.i) || (f.h === y.i && f.a === x.i));
-      if (i < 0) continue;
+    let d = 0;
+    S.fixtures.forEach((m, r) => m.forEach((f, i) => {
+      if (!((f.h === x.i && f.a === y.i) || (f.h === y.i && f.a === x.i))) return;
       const s = matchScore(S, r, i);
-      if (!s.done) return 0;
-      const f = S.fixtures[r][i];
-      return f.h === x.i ? s.a - s.h : s.h - s.a;
-    }
-    return 0;
+      if (s.done) d += f.h === x.i ? s.a - s.h : s.h - s.a;
+    }));
+    return d;
   };
-  rows.sort((x, y) => y.Pts - x.Pts || y.W - x.W || y.D - x.D || y.BP - x.BP || h2h(x, y));
+  // Tiebreaks: head-to-head board points, then matches won.
+  rows.sort((x, y) => y.Pts - x.Pts || h2h(x, y) || y.W - x.W);
   rows.forEach((x, k) => {
     const y = rows[k + 1];
-    if (y && x.P && x.Pts === y.Pts && x.W === y.W && x.D === y.D && x.BP === y.BP && !h2h(x, y)) x.tie = y.tie = true;
+    if (y && x.P && x.Pts === y.Pts && !h2h(x, y) && x.W === y.W) x.tie = y.tie = true;
   });
   return rows;
+}
+
+// Player leaderboard (user request, 13 Dec 2026): board points each player scored in league games.
+// Counts only games played: both lineups in, a result of win, draw or loss. Forfeits, "both absent"
+// and empty boards are left out. Order: board points, then score % (wins + half draws per game), then wins.
+export function playerBoard(S) {
+  const rows = {};
+  const row = (pid, t) => (rows[pid] ||= { id: pid, name: S.pm[pid]?.name || '?', t, team: S.teams[t]?.name || '', pot: S.pm[pid]?.pot || '', G: 0, W: 0, D: 0, L: 0, BP: 0 });
+  S.fixtures.forEach((m, r) => m.forEach((f, i) => {
+    if (forfeit(S, r, i)) return;
+    const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
+    if (!Lh || !La) return;
+    const res = S.results[r + '|' + i] || [];
+    S.season.bp.forEach((pt, b) => {
+      const x = res[b], hp = Lh.b[b], ap = La.b[b];
+      if (!x || x === 'X' || !hp || !ap) return;
+      const H = row(hp, f.h), A = row(ap, f.a);
+      H.G++; A.G++;
+      if (x === 'H') { H.W++; A.L++; H.BP += pt; }
+      else if (x === 'A') { A.W++; H.L++; A.BP += pt; }
+      else if (x === 'D') { H.D++; A.D++; H.BP += pt / 2; A.BP += pt / 2; }
+    });
+  }));
+  return Object.values(rows).map(x => ({ ...x, pct: x.G ? (x.W + x.D / 2) / x.G : 0 }))
+    .sort((x, y) => y.BP - x.BP || y.pct - x.pct || y.W - x.W || x.name.localeCompare(y.name));
 }
 
 // Board coverage in the league phase. Every current player must play each board at least
@@ -409,41 +454,74 @@ export const activeRound = S => {
 // Roster text: one player per line: team, player, lichess, pot[, email[, captain[, telegram]]]
 // Columns are separated by commas, or by tabs (rows copied from Google Sheets or Excel).
 // The captain column is "c", "y", "yes", "captain" or "true". Telegram is the @username, with or without "@".
-export function parseRoster(text, opts = {}) {
-  const rows = [];
-  for (const line of text.split(/\r?\n/)) {
-    // Commas, or tabs when the rows are pasted from a spreadsheet.
-    const c = line.split(line.includes('\t') ? '\t' : ',').map(x => x.trim());
-    if (c.length < 4 || !c[0] || c[3].toLowerCase() === 'pot') continue;
-    const pot = c[3].toUpperCase();
-    if (!/^[ABCD]$/.test(pot)) return { error: 'Unknown pot on line: ' + line };
-    if (!/^[A-Za-z0-9_-]{2,30}$/.test(c[2])) return { error: 'Bad Lichess username on line: ' + line };
-    rows.push({ team: c[0], name: c[1], lichess: c[2], pot, email: c[4] || '', captain: /^(c|y|yes|captain|true)$/i.test(c[5] || ''),
-      telegram: (c[6] || '').replace(/^@/, '') });
+// Role column (6): any of c / captain / yes (captain), vc / vice (vice-captain), host (host of this season),
+// joined by spaces, "+", "/" or ";". Empty, "no", "x" and "-" mean a plain player.
+const ROLE = { c: 'captain', captain: 'captain', y: 'captain', yes: 'captain', true: 'captain',
+  vc: 'vice', vice: 'vice', 'vice-captain': 'vice', vicecaptain: 'vice', host: 'host', h: 'host' };
+export function parseRole(v) {
+  const out = { captain: false, vice: false, host: false, bad: '' };
+  for (const w of String(v || '').toLowerCase().split(/[\s+\/;&]+/).filter(Boolean)) {
+    if (ROLE[w]) out[ROLE[w]] = true;
+    else if (!/^(n|no|x|-|false|player)$/.test(w)) out.bad = w;
   }
-  if (!rows.length) return { error: 'Paste the roster first.' };
-  return { rows, error: validateRoster(rows, opts) };
+  return out;
 }
 
-// opts = {teamSize (default 6), nTeams (the season's number of teams, or null = any number from 4)}.
+// Parses pasted roster text. Returns {rows, error, problems, summary}:
+// problems = every problem found (error = the first); rows is undefined when a line cannot be read.
+// opts = {teamSize, nTeams, requireEmail}. The app sets requireEmail: a player signs in with this email (user rule, 13 Dec 2026).
+export function parseRoster(text, opts = {}) {
+  const rows = [], problems = [];
+  text.split(/\r?\n/).forEach((line, n) => {
+    // Commas, or tabs when the rows are pasted from a spreadsheet.
+    const c = line.split(line.includes('\t') ? '\t' : ',').map(x => x.trim());
+    if (c.length < 4 || !c[0] || c[3].toLowerCase() === 'pot') return;
+    const at = `Line ${n + 1}`, pot = c[3].toUpperCase(), role = parseRole(c[5]);
+    if (!/^[ABCD]$/.test(pot)) problems.push(`${at}: unknown pot "${c[3]}". Use A, B, C or D. (Unknown pot on line: ${line})`);
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(c[2])) problems.push(`${at}: bad Lichess username "${c[2]}". (Bad Lichess username on line: ${line})`);
+    if (role.bad) problems.push(`${at}: unknown role "${role.bad}". Use c, vc or host.`);
+    rows.push({ line: n + 1, team: c[0], name: c[1], lichess: c[2], pot, email: (c[4] || '').toLowerCase(),
+      captain: role.captain, vice: role.vice, host: role.host, telegram: (c[6] || '').replace(/^@/, '') });
+  });
+  if (problems.length) return { error: problems[0], problems };
+  if (!rows.length) return { error: 'Paste the roster first.', problems: ['Paste the roster first.'] };
+  const all = rosterProblems(rows, opts), teams = new Set(rows.map(r => r.team)).size;
+  return { rows, error: all[0] || null, problems: all,
+    summary: { teams, players: rows.length, nTeams: opts.nTeams ?? null, teamSize: opts.teamSize ?? 6 } };
+}
+
+// First roster problem, or null. opts = {teamSize (default 6), nTeams (the season's number of teams, or null = any number from 4)}.
+export const validateRoster = (rows, opts = {}) => rosterProblems(rows, opts)[0] || null;
+
+// Every roster problem, in this order: repeated IDs and emails, missing emails, team count, team size, roles.
 // Half of each team comes from pots A/B and half from pots C/D.
-export function validateRoster(rows, { teamSize: size = 6, nTeams = null } = {}) {
-  const teams = new Map(), seen = new Set();
+export function rosterProblems(rows, { teamSize: size = 6, nTeams = null, requireEmail = false } = {}) {
+  const out = [], teams = new Map(), seen = new Map(), mails = new Map(), at = r => (r.line ? `Line ${r.line}` : r.name);
   for (const r of rows) {
     const k = r.lichess.toLowerCase();
-    if (seen.has(k)) return `${r.lichess} appears twice.`;
-    seen.add(k);
+    if (seen.has(k)) out.push(`${r.lichess} appears twice (${at(seen.get(k))} and ${at(r)}).`);
+    else seen.set(k, r);
+    const m = (r.email || '').toLowerCase();
+    if (m && mails.has(m)) out.push(`${at(mails.get(m))} and ${at(r)}: the email ${m} is used twice. One email per player.`);
+    else if (m) mails.set(m, r);
+    if (m && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)) out.push(`${at(r)} (${r.name}): "${m}" is not an email address.`);
+    if (!m && requireEmail) out.push(`${at(r)} (${r.name}): no email. Every player needs the email they sign in with.`);
+    if (!m && r.host) out.push(`${at(r)} (${r.name}) is marked as host but has no email. A host signs in with an email.`);
+    if (r.captain && r.vice) out.push(`${at(r)} (${r.name}) is marked as captain and vice-captain. Pick one.`);
     if (!teams.has(r.team)) teams.set(r.team, []);
     teams.get(r.team).push(r);
   }
-  if (teams.size < 4) return 'You need at least 4 teams.';
-  if (nTeams != null && teams.size !== nTeams) return `This season has ${nTeams} teams, but the roster has ${teams.size}.`;
+  if (teams.size < 4) out.push('You need at least 4 teams.');
+  else if (nTeams != null && teams.size !== nTeams)
+    out.push(`This season has ${nTeams} teams, but the roster has ${teams.size}. The season expects ${nTeams} teams × ${size} players = ${nTeams * size} players; the roster has ${rows.length} players in ${teams.size} teams.`);
   for (const [name, ps] of teams) {
-    if (ps.length !== size || ps.filter(p => grp(p) === 'AB').length !== size / 2)
-      return `${name} needs exactly ${size} players: ${size / 2} A/B and ${size / 2} C/D.`;
-    if (ps.filter(p => p.captain).length > 1) return `${name} has more than one captain.`;
+    const ab = ps.filter(p => grp(p) === 'AB').length;
+    if (ps.length !== size || ab !== size / 2)
+      out.push(`${name} needs exactly ${size} players: ${size / 2} A/B and ${size / 2} C/D. It has ${ps.length}: ${ab} A/B and ${ps.length - ab} C/D.`);
+    if (ps.filter(p => p.captain).length > 1) out.push(`${name} has more than one captain.`);
+    if (ps.filter(p => p.vice).length > 1) out.push(`${name} has more than one vice-captain.`);
   }
-  return null;
+  return out;
 }
 
 // Mock round m (0-based) is stored as round m - 100 in the database, so it sorts before league round 0.

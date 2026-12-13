@@ -104,6 +104,11 @@ await expectOk('start Test Season 2', 'select start_season($1)', [sid]);
 const fixturesOf = async r => q('select * from fixtures where season_id=$1 and round=$2 order by slot', [sid, r]);
 const fixOf = (fx, t) => fx.find(x => [x.home_team, x.away_team].includes(t.id));
 const submit = async (email, fid, team, boards) => { await as(email); return err('select submit_lineup($1,$2,$3::uuid[])', [fid, team, boards]); };
+// Migration 011: a captain's missing lineup is refused after 13:00 IST on day 1. Pin that time one hour ahead for a late send, then restore it.
+const pinForfeit = async () => { await su(); await db.exec(`create or replace function lineup_forfeit_at(p_fixture uuid) returns timestamptz language sql stable as $$ select now() + interval '1 hour' $$`); };
+const unpinForfeit = async () => { await su(); await db.exec(`create or replace function lineup_forfeit_at(p_fixture uuid) returns timestamptz language sql stable as $$ select (r.day1 + time '07:30') at time zone 'UTC' from fixtures f join rounds r on r.season_id = f.season_id and r.round = f.round where f.id = p_fixture $$`); };
+// Day 1 of round r is yesterday: 13:00 IST has passed whatever the clock says.
+const pastDeadline = async r => { await su(); await db.query('update rounds set day1=current_date - 1, day2=current_date where season_id=$1 and round=$2', [sid, r]); };
 const reveal = async r => { await su(); await db.query('update rounds set day1=current_date, day2=current_date + 1 where season_id=$1 and round=$2', [sid, r]); };
 const seenBy = async (email, r) => { await as(email); return (await q('select l.team_id from lineups l join fixtures f on f.id=l.fixture_id where f.season_id=$1 and f.round=$2', [sid, r])).map(x => x.team_id); };
 
@@ -179,8 +184,9 @@ for (let r = 0; r < 9; r++) {
     ok('R2 after the deadline: late Team 04 sees no lineup', (await seenBy(capEmail(t4), 1)).length === 0);
     const s3 = await seenBy(capEmail(third), 1);
     ok("R2 after the deadline: a third team cannot see Team 04's opponent", s3.length === 8 && !s3.includes(opp4), `${s3.length} seen`);
+    await pinForfeit();
     const m = await submit(capEmail(t4), f4.id, t4.id, lineupFor(t4, 1));
-    await su();
+    await unpinForfeit();
     ok('R2: Team 04 sends late; the lineup is marked late', !m && (await q('select late from lineups where fixture_id=$1 and team_id=$2', [f4.id, t4.id]))[0]?.late === true, m);
     ok('R2: after the late lineup the third team sees all 10', (await seenBy(capEmail(third), 1)).length === 10);
     await as(capEmail(t4));
@@ -192,7 +198,9 @@ for (let r = 0; r < 9; r++) {
   }
   if (r === 2) {
     const t6 = T('Team 06'), f6 = fixOf(fx, t6);
+    await pinForfeit();
     await submit(capEmail(t6), f6.id, t6.id, lineupFor(t6, 2));
+    await unpinForfeit();
     await as(HOST);
     await expectOk('R3: host waives the late penalty of Team 06', 'update lineups set late=false where fixture_id=$1 and team_id=$2', [f6.id, t6.id]);
   }
@@ -237,22 +245,23 @@ for (let r = 0; r < 9; r++) {
   }
   if (r === 6) {
     const t3 = T('Team 03'), f = fixOf(fx, t3), side = f.home_team === t3.id ? 'h' : 'a';
-    await su();
+    await pastDeadline(r);
     let S = await loadLG(), x = S.fx[f.id];
-    ok('R7: Team 03 missing; the forfeit waits for a host', !R.matchScore(S, x.r, x.i).done && R.forfeitDue(S, x.r, x.i) === side);
+    ok('R7: Team 03 missing; the forfeit is automatic at 13:00 IST, no host action needed', R.autoForfeit(S, x.r, x.i) === side && R.forfeit(S, x.r, x.i) === side && R.matchScore(S, x.r, x.i).done && R.forfeitDue(S, x.r, x.i) === null);
     const opp = teams.find(t => t.id === (side === 'h' ? f.away_team : f.home_team));
     await as(capEmail(opp));
     await err('update fixtures set forfeit=$2 where id=$1', [f.id, side]);
     await su();
     ok("R7: the opponent's captain cannot confirm the forfeit", (await q('select forfeit from fixtures where id=$1', [f.id]))[0].forfeit === null);
     await as(HOST);
-    await expectOk('R7: host confirms the forfeit of Team 03', 'update fixtures set forfeit=$2 where id=$1', [f.id, side]);
+    await expectOk('R7: a host may still set the same forfeit explicitly', 'update fixtures set forfeit=$2 where id=$1', [f.id, side]);
     forfeits[f.id] = side;
   }
   if (r === R_BOTH) {
     const f = fixOf(fx, T9);
+    await pastDeadline(r);
     const S = await loadLG(), x = S.fx[f.id];
-    ok(`R${r + 1}: Team 09 v Team 10, no lineups: forfeit due for both`, R.forfeitDue(S, x.r, x.i) === 'both');
+    ok(`R${r + 1}: Team 09 v Team 10, no lineups: both forfeit automatically at 13:00 IST`, R.autoForfeit(S, x.r, x.i) === 'both' && R.forfeit(S, x.r, x.i) === 'both' && R.matchScore(S, x.r, x.i).done);
     await as(HOST);
     await expectOk(`R${r + 1}: host confirms a double forfeit`, "update fixtures set forfeit='both' where id=$1", [f.id]);
     forfeits[f.id] = 'both';
@@ -303,9 +312,9 @@ ok('R8: the board without a result counts 0 for both after the round closes', (a
 exp[T('Team 04').id].late = 1;
 const table = R.standings(LG);
 const tblErr = table.filter(x => { const e = exp[LG.teams[x.i].id];
-  return x.W !== e.W || x.D !== e.D || x.L !== e.L || x.BP !== e.BP || x.Pts !== 2 * e.W + e.D - e.late || (x.ff || 0) !== e.ff; }).map(x => x.name);
+  return x.W !== e.W || x.D !== e.D || x.L !== e.L || x.BP !== e.BP || x.Pts !== e.BP - 2 * e.late || (x.ff || 0) !== e.ff; }).map(x => x.name);
 ok('league table: W, D, L, board points, forfeits and team points match for all 10 teams', !tblErr.length, tblErr.join(','));
-ok('late penalties: Team 04 = 1, Team 06 = 0 (waived)', table.find(x => x.name === 'Team 04').pen === 1 && !table.find(x => x.name === 'Team 06').pen);
+ok('late penalties: Team 04 = 1 late x 2 points, Team 06 = 0 (waived)', table.find(x => x.name === 'Team 04').late === 1 && table.find(x => x.name === 'Team 04').pen === 2 && !table.find(x => x.name === 'Team 06').pen);
 const w = R.walk(LG, LG.tIdx[T('Team 07').id]);
 ok("the app's sequence walk of Team 07 agrees: option, earned 3 A/B, Joker", w.kinds[1] === 'cdfirst' && w.kinds[5] === 'reward' && w.kinds[7] === 'joker' && w.kinds[8] === 'comp', JSON.stringify(w.kinds));
 ok('board points show quarter points in full (79.25, not 79.3)', R.fmt(79.25) === '79.25' && R.fmt(55.75) === '55.75' && R.fmt(8.5) === '8.5' && R.fmt(4) === '4' && R.fmt(-1) === '-1');

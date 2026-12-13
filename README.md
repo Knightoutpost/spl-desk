@@ -23,7 +23,8 @@ Rules: `js/rules.js` (lineups, scoring, standings, slots). Permissions and locks
 - Each round has two playing days. Round colours: green = completed, wood = in progress, outline = upcoming. The selected round has a dark bar.
 - Lineups are due by 23:30 IST on the day before the round's first playing day. Until then a lineup is visible only to its own team and the hosts. After 23:30 a team sees other lineups only after it has sent its own, and a match's lineups only when both are in. Changes need a substitution. A late lineup is accepted and costs the team 1 team point (season setting); a host can waive it.
 - Results close at 23:00 IST on playing day 2; the Telegram bot ignores result messages after that. Boards without a result when the host closes the round are discarded (0 for both).
-- Only a team's own captain (a player on that team) or a host can change the team's lineup.
+- Only a team's own captain or vice-captain (players on that team) or a host can change the team's lineup.
+- Team points = board points + team-battle bonus − late penalties (2 per late lineup). A league team with no lineup at 13:00 IST on playing day 1 forfeits; a host can undo it.
 - The host closes a round when it is over (**Close Round N** on the Fixtures tab). Captains and players cannot change lineups, slots or results of a closed round or of a completed season. The database enforces this. A host can still correct them.
 - A completed season cannot be deleted.
 - **Setup → Copy roster from that season** fills the roster box from an earlier season. **Download season backup (JSON)** saves a full copy of a season.
@@ -159,8 +160,8 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 1. Sign in with a host email. The sign-in link arrives by email.
 2. **Seasons** tab → **Start a new season**: name, Joker / 3 C/D / substitution limits, number of teams (4–30, odd or even), players per team (even, 4–12: half from pots A/B, half from C/D), league boards (4, or players − 2 from 8 players), league legs (1 = single, 2 = double round robin with home and away swapped in leg 2) and the board minimum. The form shows the highest possible minimum: each team plays M = legs × (teams − 1) league matches, and the minimum cannot be above floor(M / players per team). The number of teams, players per team, league boards and legs change on **Setup** while the season is upcoming, and are fixed once it starts. League matches have the season's league boards (4 by default); playoff matches have one board per player. With an odd number of teams one team rests (a bye) in each round: n rounds per leg instead of n − 1, nothing is scored for the rest, and the Fixtures tab shows "Rests: team". A 4-player season has no Joker, no 3 C/D option and no substitutions (replacements still work). Lineup split with B league boards and h = B/2: normal h + h; Joker (h+1) + (h−1) then (h−1) + (h+1); 3 C/D option (h−1) + (h+1), earning one (h+1) + (h−1) lineup. Default league board points: board k = B − 0.5 (k − 1). Default playoff points: 4 players 4, 3.5, 3, 2.5; 6 players 4, 3.5, 3, 2.5, 2, 2; 8 or more players n − 0.5 (k − 1). Changing the players or the league boards on Setup resets the default points. The app fills in the short name from the name.
 3. **Setup** tab → paste the roster, one player per line:
-   `team, player, lichess username, pot (A–D), email, c, @telegram` — `c` marks the captain. Rows copied from a spreadsheet with these 7 columns also work.
-4. **Import roster**. The number of teams must equal the season's number of teams. Each team needs exactly the season's players per team (6 by default: 3 A/B and 3 C/D; for 4: 2 and 2; for 8: 4 and 4).
+   `team, player, lichess username, pot (A–D), email, role, @telegram` — role `c` = captain, `vc` = vice-captain, `host` = host of this season (organizers only), or empty. **Download template** gives the headings. Rows copied from a spreadsheet with these 7 columns also work.
+4. **Check roster**, fix any line it names, then **Import**. Every player needs an email. The number of teams must equal the season's number of teams. Each team needs exactly the season's players per team (6 by default: 3 A/B and 3 C/D; for 4: 2 and 2; for 8: 4 and 4).
 5. **Generate fixtures** (legs × (teams − 1) rounds; leg 2 repeats leg 1 with home and away swapped). Set the two playing days of each round, and each match's colour code from the colour table.
 6. Optional: **Add mock round 1** and **Add mock round 2**, set their playing days, and announce them. Captains and players can now sign in and play them.
 7. **Start season**. It refuses when the roster does not fit the season, or when the board minimum is above the highest possible one. It closes the mock rounds. This completes the season in progress. Captains and players can now sign in with the email in the roster.
@@ -177,7 +178,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1 |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |

@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   roundRobin, homeWhite, validateLineup, checkSubstitution, matchScore,
-  standings, coverage, needText, agree, parseRoster, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
+  standings, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
 } from '../js/rules.js';
 
 const POT_OF = ['A', 'A', 'B', 'C', 'C', 'D'];
@@ -202,7 +202,7 @@ describe('standings', () => {
   const fx = rounds => rounds.map((r, ri) => r.map(([h, a], i) => ({ id: `${ri}-${i}`, h, a, col: 1, date: '' })));
   const order = rows => rows.map(r => r.i);
 
-  test('2/1/0 points and bonus via bonusPlaces', () => {
+  test('team points = board points + bonus (rule of 13 Dec 2026)', () => {
     assert.equal(bonusPts(mkS(), 0), 0);
     assert.equal(bonusPts(mkS(), 3), 2);
     const S = mkS({
@@ -213,49 +213,70 @@ describe('standings', () => {
     });
     const rows = standings(S);
     const by = Object.fromEntries(rows.map(r => [r.i, r]));
-    assert.equal(by[0].Pts, 2);
+    assert.equal(by[0].Pts, 13);
     assert.equal(by[1].Pts, 0);
-    assert.equal(by[2].Pts, 1);
+    assert.equal(by[2].Pts, 6.5);
     assert.equal(by[3].bonus, 4 + 2);
-    assert.equal(by[3].Pts, 1 + 6);
-    assert.equal(rows[0].i, 3);
+    assert.equal(by[3].Pts, 6.5 + 6);
+    assert.deepEqual(order(rows), [0, 3, 2, 1]);
   });
 
-  test('order by Pts, then W, then D', () => {
-    // t0: W+L (2), t1: W+L (2), t2: D+D (2), t3: D+D (2)
-    const S = mkS({
-      n: 4,
-      fixtures: fx([[[0, 1], [2, 3]], [[0, 1], [2, 3]]]),
-      results: {
-        '0|0': ['H', 'H', 'H', 'H'], '1|0': ['A', 'A', 'A', 'A'],
-        '0|1': ['D', 'D', 'D', 'D'], '1|1': ['D', 'D', 'D', 'D'],
-      },
-    });
-    const rows = standings(S);
-    assert.deepEqual(rows.map(r => r.Pts), [2, 2, 2, 2]);
-    assert.deepEqual(order(rows).slice(0, 2).sort(), [0, 1]);
-    assert.deepEqual(order(rows).slice(2).sort(), [2, 3]);
-  });
-
-  test('order by D when Pts and W equal', () => {
-    // t0: 1 W (2 pts, D0). t1: 2 D (2 pts, W0)? W differs. Use: t0: 2 D = 2 pts, t1: 1 W 1 L = 2 pts -> W wins.
-    // For D: t0 W1 L1 D0 =2 vs t2 W0... Pts parity makes W/D tie hard; check D via Pts=3: W1+D1 vs D3.
+  test('equal points: head-to-head board points beat matches won', () => {
+    // t0 beat t1 7.5-5.5 but won 1 match; t1 won 2. Both 20.5 points (t0 has a +2 bonus).
     const S = mkS({
       n: 4,
       fixtures: fx([[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]]),
       results: {
-        '0|0': ['H', 'H', 'H', 'H'], '0|1': ['D', 'D', 'D', 'D'],
-        '1|0': ['D', 'D', 'D', 'D'], '1|1': ['A', 'A', 'A', 'A'],
-        '2|0': ['D', 'D', 'D', 'D'], '2|1': ['D', 'D', 'D', 'D'],
+        '0|0': ['H', 'H', 'A', 'A'], '0|1': ['D', 'D', 'D', 'D'],
+        '1|0': ['A', 'A', 'H', 'H'], '1|1': ['H', 'H', 'A', 'A'],
+        '2|0': ['A', 'A', 'H', 'H'], '2|1': ['H', 'H', 'A', 'A'],
       },
+      bonus: { 0: [3] },
     });
     const rows = standings(S);
-    const by = Object.fromEntries(rows.map(r => [r.i, r]));
-    // t0: W1 D2 = 4; t1: L1 W? '1|1' h=1,a=3 'A' -> t3 wins; t1 L. t3: W1 D2=4 ... both W1 D2.
-    assert.equal(by[0].Pts, 4);
-    assert.equal(by[3].Pts, 4);
-    assert.equal(by[0].D, 2);
-    assert.equal(by[0].W, 1);
+    assert.deepEqual(rows.slice(0, 2).map(r => [r.i, r.Pts, r.W]), [[0, 20.5, 1], [1, 20.5, 2]]);
+    assert.ok(!rows[0].tie);
+  });
+
+  test('equal points, never met: matches won decides', () => {
+    const S = mkS({ n: 4, fixtures: fx([[[0, 1], [2, 3]]]), results: { '0|0': ['H', 'H', 'A', 'A'], '0|1': ['D', 'D', 'D', 'D'] }, bonus: { 2: [5] } });
+    const rows = standings(S);
+    assert.deepEqual(rows.slice(0, 2).map(r => [r.i, r.Pts]), [[0, 7.5], [2, 7.5]]);
+  });
+
+  test('automatic forfeit at 13:00 IST on day 1: opponent 13 minus its own late penalty, forfeiter 0', () => {
+    const S = mkS({ n: 4, fixtures: fx([[[0, 1], [2, 3]]]), lineups: { '1|0': normal(1), '2|0': normal(2), '3|0': normal(3) } });
+    S.rounds = { 0: { day1: '2026-01-09', day2: '2026-01-10' } };
+    S.submitted = new Set(['1|0', '2|0', '3|0']);
+    S.late = new Set(['1|0']);
+    S.season.latePenalty = 2;
+    const at = Date.UTC(2026, 0, 9, 7, 30);
+    assert.equal(autoForfeit(S, 0, 0, at - 1), null, 'not before 13:00 IST');
+    assert.equal(autoForfeit(S, 0, 0, at), 'h');
+    assert.equal(autoForfeit(S, 0, 1, at), null);
+    const rows = standings(S), by = Object.fromEntries(rows.map(r => [r.i, r]));
+    assert.equal(by[1].BP, 13);
+    assert.equal(by[1].Pts, 11);
+    assert.equal(by[0].Pts, 0);
+    S.fixtures[0][0].ff = 'none';
+    assert.equal(forfeit(S, 0, 0, at), null, 'a host undid it');
+    delete S.fixtures[0][0].ff;
+    S.submitted.delete('1|0'); S.late.clear();
+    assert.equal(autoForfeit(S, 0, 0, at), 'both');
+    const both = standings(S), b2 = Object.fromEntries(both.map(r => [r.i, r]));
+    assert.deepEqual([b2[0].Pts, b2[1].Pts], [0, 0]);
+  });
+
+  test('player leaderboard: board points per player, forfeits left out', () => {
+    const S = mkS({ n: 4, fixtures: fx([[[0, 1], [2, 3]]]), lineups: { '0|0': normal(0), '1|0': normal(1), '2|0': normal(2), '3|0': normal(3) },
+      results: { '0|0': ['H', 'D', 'A', 'X'], '0|1': ['H', 'H', 'H', 'H'] } });
+    S.fixtures[0][1].ff = 'h';
+    const P = playerBoard(S), by = Object.fromEntries(P.map(x => [x.id, x]));
+    assert.equal(P.length, 6, 'boards 1-3 of match 0 only');
+    assert.deepEqual([by[pid(0, 0)].BP, by[pid(0, 3)].BP, by[pid(1, 3)].BP, by[pid(1, 1)].BP], [0 + 4, 1.75, 1.75, 3]);
+    assert.equal(P[0].id, pid(0, 0));
+    assert.equal(by[pid(0, 0)].pct, 1);
+    assert.equal(by[pid(1, 1)].W, 1);
   });
 
   test('order by board points, then head-to-head', () => {
@@ -716,4 +737,57 @@ test('mock table with live = true counts board points of a match in play', () =>
   const row = standings(S, true).find(x => x.i === S.fixtures[0][0].h);
   assert.equal(row.BP, 4);
   assert.equal(row.W, 0);
+});
+
+// Roster roles, emails and clear errors (13 Dec 2026).
+describe('roster roles and checks', () => {
+  const POTS = ['A', 'A', 'B', 'C', 'C', 'D'];
+  const text = (n = 8, edit) => {
+    const out = ['team,player,lichess,pot,email,role'];
+    for (let t = 0; t < n; t++) for (let k = 0; k < 6; k++) {
+      const row = [`Team${t}`, `Name ${t} ${k}`, `user_${t}_${k}`, POTS[k], `u${t}${k}@x.org`, k === 0 ? 'c' : k === 1 ? 'vc' : ''];
+      if (edit) edit(row, t, k);
+      out.push(row.join(','));
+    }
+    return out.join('\n');
+  };
+  test('c, vc and host roles', () => {
+    const r = parseRoster(text(8, (row, t, k) => { if (t === 0 && k === 2) row[5] = 'host'; if (t === 1 && k === 0) row[5] = 'c + host'; }), { nTeams: 8, requireEmail: true });
+    assert.equal(r.error, null);
+    assert.deepEqual([r.rows[0].captain, r.rows[1].vice, r.rows[2].host], [true, true, true]);
+    assert.deepEqual([r.rows[6].captain, r.rows[6].host, r.rows[6].vice], [true, true, false]);
+    assert.equal(r.rows[0].line, 2);
+  });
+  test('10 teams pasted into an 8-team season: error with the arithmetic', () => {
+    const r = parseRoster(text(10), { nTeams: 8, teamSize: 6 });
+    assert.match(r.error, /This season has 8 teams, but the roster has 10\. The season expects 8 teams × 6 players = 48 players; the roster has 60 players in 10 teams\./);
+    assert.deepEqual(r.summary, { teams: 10, players: 60, nTeams: 8, teamSize: 6 });
+  });
+  test('missing email blocks when required, with the line and name', () => {
+    const r = parseRoster(text(8, (row, t, k) => { if (t === 0 && k === 3) row[4] = ''; }), { requireEmail: true });
+    assert.match(r.error, /Line 5 \(Name 0 3\): no email/);
+    assert.equal(parseRoster(text(8, (row, t, k) => { if (t === 0 && k === 3) row[4] = ''; })).error, null);
+  });
+  test('repeated email, bad email, two vice-captains, captain+vice on one row, unknown role', () => {
+    const r = parseRoster(text(8, (row, t, k) => {
+      if (t === 1 && k === 4) row[4] = 'U00@x.org';
+      if (t === 2 && k === 3) row[4] = 'not-an-email';
+      if (t === 3 && k === 5) row[5] = 'vc';
+      if (t === 4 && k === 0) row[5] = 'c vc';
+    }));
+    assert.equal(r.problems.length, 5, r.problems.join('\n'));
+    assert.match(r.problems.join('\n'), /Line 2 and Line 12: the email u00@x\.org is used twice/);
+    assert.match(r.problems.join('\n'), /not an email address/);
+    assert.match(r.problems.join('\n'), /Team3 has more than one vice-captain/);
+    assert.match(r.problems.join('\n'), /captain and vice-captain\. Pick one/);
+    assert.match(parseRoster(text(8, (row, t, k) => { if (t === 0 && k === 5) row[5] = 'boss'; })).error, /Line 7: unknown role "boss"/);
+  });
+  test('host without email', () => {
+    assert.match(parseRoster(text(8, (row, t, k) => { if (t === 0 && k === 5) { row[5] = 'host'; row[4] = ''; } })).error, /marked as host but has no email/);
+  });
+  test('every wrong team is listed, with its count', () => {
+    const r = parseRoster(text(8, (row, t, k) => { if ((t === 2 || t === 5) && k === 0) row[3] = 'C'; }));
+    assert.equal(r.problems.filter(x => /needs exactly 6/.test(x)).length, 2);
+    assert.match(r.error, /Team2 needs exactly 6 players: 3 A\/B and 3 C\/D\. It has 6: 2 A\/B and 4 C\/D\./);
+  });
 });
