@@ -306,8 +306,9 @@ export function demoStore() {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); localStorage.setItem(KEY + '-as', actAs); } catch { /* ignore */ } };
   save();
   const fail = m => { throw new Error(m); };
-  const isAdmin = () => actAs === 'admin';
-  const meId = () => (actAs !== 'admin' && actAs !== 'guest' ? actAs : null);
+  // 'host:<person id>' = an organizer who also plays on a team (playing host, migration 012).
+  const isAdmin = () => actAs === 'admin' || actAs.startsWith('host:');
+  const meId = () => (actAs.startsWith('host:') ? actAs.slice(5) : actAs !== 'admin' && actAs !== 'guest' ? actAs : null);
   const isMember = t => db.season_players.some(x => x.team_id === t && x.person_id === meId());
   // Captain of the team and a player on it, as is_captain() in the database.
   const isCaptain = t => !!meId() && isMember(t) && db.teams.some(x => x.id === t && (x.captain_id === meId() || x.vice_captain_id === meId()));
@@ -318,8 +319,11 @@ export function demoStore() {
   const myTeamSubmitted = f => roundFx(f).some(x => db.lineups.some(l => l.fixture_id === x.id && isMember(l.team_id)));
   const roundComplete = f => !!roundOf(f)?.closed || seasonOf(f).status === 'completed'
     || db.lineups.filter(l => roundFx(f).some(x => x.id === l.fixture_id)).length === 2 * roundFx(f).length;
+  // Same as plays_fixture() and host_of_fixture() in the database: no host rights in a match of one's own team.
+  const playsFx = fid => { const f = fixture(fid); return !!meId() && (isMember(f.home_team) || isMember(f.away_team)); };
+  const hostOf = fid => isAdmin() && !playsFx(fid);
   const visible = (fid, team) => { const f = fixture(fid);
-    return isAdmin() || isMember(team) || isCaptain(team)
+    return hostOf(fid) || isMember(team) || isCaptain(team)
       || (isRevealed(f) && (roundComplete(f) || (myTeamSubmitted(f) && nLineups(fid) === 2))); };
   // Joker and 3 C/D sequence over the whole season, as lineup_sequence_error() in the database.
   const seqErr = (sid, team) => {
@@ -336,7 +340,7 @@ export function demoStore() {
   const nLineups = id => db.lineups.filter(l => l.fixture_id === id).length;
     // Same locks as the database trigger: only hosts change a completed season or a closed round.
   const guard = f => {
-    if (isAdmin()) return;
+    if (hostOf(f.id)) return;
     if (seasonOf(f).status === 'completed') fail('This season is completed. Only a host can change it.');
     if (db.rounds.some(x => x.season_id === f.season_id && x.round === f.round && x.closed)) fail(`Round ${f.round + 1} is completed. Only a host can change it.`);
     // Mock rounds also run while the season is upcoming, as season_open_for() in the database.
@@ -391,8 +395,8 @@ export function demoStore() {
     async me() {
       if (actAs === 'guest') return null;
       const p = db.people.find(x => x.id === meId());
-      return { email: isAdmin() ? 'host@example.com' : db.contacts.find(c => c.person_id === meId())?.email, personId: meId(),
-        name: isAdmin() ? 'Host' : p?.name, isAdmin: isAdmin(), allSeasons: isAdmin(), hostSeasons: [], captainOf: db.teams.filter(t => meId() && (t.captain_id === meId() || t.vice_captain_id === meId())).map(t => t.id) };
+      return { email: actAs === 'admin' ? 'host@example.com' : db.contacts.find(c => c.person_id === meId())?.email, personId: meId(),
+        name: actAs === 'admin' ? 'Host' : p?.name, isAdmin: isAdmin(), allSeasons: isAdmin(), hostSeasons: [], captainOf: db.teams.filter(t => meId() && (t.captain_id === meId() || t.vice_captain_id === meId())).map(t => t.id) };
     },
     async signIn() { fail('Demo mode: pick who you are in the "Demo: act as" menu.'); },
     async signOut() { actAs = 'guest'; save(); },
@@ -509,7 +513,7 @@ export function demoStore() {
     async submitLineup(fid, team, boards) {
       const f = fixture(fid);
       if (![f.home_team, f.away_team].includes(team)) fail('That team does not play this match.');
-      if (!(isAdmin() || isCaptain(team))) fail('Only the team captain or a host can submit this lineup.');
+      if (!(hostOf(fid) || isCaptain(team))) fail('Only the team captain or a host can submit this lineup.');
       guard(f);
       const mock = f.round < 0, filled = boards.filter(Boolean), n = isPO(f) ? (seasonOf(f).team_size ?? 6) : (seasonOf(f).league_boards ?? 4);
       if (boards.length !== n || (!mock && filled.length !== n)) fail(`Pick a player for all ${n} boards.`);
@@ -518,15 +522,15 @@ export function demoStore() {
       if (filled.some(x => !db.season_players.some(sp => sp.person_id === x && sp.team_id === team))) fail('A player on this lineup is not on the team.');
       const gone = filled.find(x => !playsIn(f.season_id, team, x, f.round));
       if (gone) fail(`${db.people.find(p => p.id === gone)?.name} does not play for the team in this round (left the team, or a replacement from a later round).`);
-      if (!isAdmin() && isRevealed(f) && db.lineups.some(x => x.fixture_id === fid && x.team_id === team)) fail('The lineup deadline has passed. Use a substitution instead.');
+      if (!hostOf(fid) && isRevealed(f) && db.lineups.some(x => x.fixture_id === fid && x.team_id === team)) fail('The lineup deadline has passed. Use a substitution instead.');
       // 13:00 IST on playing day 1: a missing league lineup is a forfeit (as submit_lineup() in the database).
       const ffAt = forfeitAt({ rounds: { [f.round]: { day1: roundOf(f)?.day1 } } }, f.round);
-      if (!isAdmin() && !mock && !isPO(f) && ffAt && Date.now() >= ffAt.getTime() && !db.lineups.some(x => x.fixture_id === fid && x.team_id === team))
+      if (!hostOf(fid) && !mock && !isPO(f) && ffAt && Date.now() >= ffAt.getTime() && !db.lineups.some(x => x.fixture_id === fid && x.team_id === team))
         fail('It is past 13:00 IST on playing day 1, so the missing lineup is a forfeit. Only a host can change that.');
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team), old = l && [...l.boards];
       if (l) Object.assign(l, { boards: [...boards], submitted_at: new Date().toISOString() });
       else db.lineups.push({ fixture_id: fid, team_id: team, boards: boards.map(x => x || null), late: isRevealed(f) && !mock && !isPO(f), submitted_at: new Date().toISOString() });
-      const e = !isAdmin() && !mock && !isPO(f) && seqErr(f.season_id, team);
+      const e = !hostOf(fid) && !mock && !isPO(f) && seqErr(f.season_id, team);
       if (e) { if (l) l.boards = old; else db.lineups.pop(); fail(e); }
       save();
     },
@@ -534,9 +538,9 @@ export function demoStore() {
       const f = fixture(fid), s = seasonOf(f);
       if (isPO(f)) fail(`All ${s.team_size ?? 6} players play in a playoff match. Use a Destiny Swap to change boards.`);
       if ((s.team_size ?? 6) === 4) fail('Substitutions are not used in 4-player seasons: every lineup is 2 A/B + 2 C/D.');
-      if (!(isAdmin() || isCaptain(team))) fail('Only the team captain or a host can substitute.');
+      if (!(hostOf(fid) || isCaptain(team))) fail('Only the team captain or a host can substitute.');
       guard(f);
-      if (!isAdmin() && !isRevealed(f)) fail('Before the deadline, change the lineup itself. Substitutions start at 23:30 on the deadline day.');
+      if (!hostOf(fid) && !isRevealed(f)) fail('Before the deadline, change the lineup itself. Substitutions start at 23:30 on the deadline day.');
       if (!db.lineups.some(x => x.fixture_id === fid && x.team_id === team)) fail('There is no lineup to change.');
       if (board < 0 || board >= (s.league_boards ?? 4)) fail('Pick a board.');
       const mock = f.round < 0;
@@ -551,7 +555,7 @@ export function demoStore() {
         fail(`A substitute must come from the same pool group (A/B or C/D) unless the Joker or an earned ${(s.league_boards ?? 4) / 2 + 1} A/B option is used.`);
       const old = l.boards;
       l.boards = nb;
-      const e = !isAdmin() && !mock && seqErr(s.id, team);
+      const e = !hostOf(fid) && !mock && seqErr(s.id, team);
       if (e) { l.boards = old; fail(e); }
       db.substitutions.push({ id: Date.now(), fixture_id: fid, team_id: team, board, out_person: out, in_person: inId });
       const side = team === f.home_team ? 'h' : 'a';
@@ -563,7 +567,7 @@ export function demoStore() {
       guard(f);
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team) || fail('The lineup is not in yet.');
       if (!l.boards[board]) fail('Nobody plays on this board.');
-      if (!(isAdmin() || isCaptain(team) || l.boards[board] === meId())) fail('Only the player on this board, the captain or a host can set these slots.');
+      if (!(hostOf(fid) || isCaptain(team) || l.boards[board] === meId())) fail('Only the player on this board, the captain or a host can set these slots.');
       if (times.some(t => !/^[12] ([01][0-9]|2[0-2]):[0-5][0-9]$/.test(t))) fail('Each slot needs a playing day (1 or 2) and a time before 23:00.');
       const side = team === f.home_team ? 'h' : 'a';
       db.slots = db.slots.filter(x => !(x.fixture_id === fid && x.board === board && x.side === side));
@@ -576,9 +580,9 @@ export function demoStore() {
       guard(f);
       if (nLineups(fid) !== 2) fail('Both lineups must be in first.');
       if (db.lineups.some(l => l.fixture_id === fid && !l.boards[board])) fail('There is no game on this board.');
-      if (!isAdmin() && !resultsOpen({ rounds: { [f.round]: { day2: roundOf(f)?.day2 } } }, f.round))
+      if (!hostOf(fid) && !resultsOpen({ rounds: { [f.round]: { day2: roundOf(f)?.day2 } } }, f.round))
         fail('Results closed at 23:00 on the second playing day. Ask a host to record this result.');
-      if (!(isAdmin() || isCaptain(f.home_team) || isCaptain(f.away_team) || db.lineups.some(l => l.fixture_id === fid && l.boards[board] === meId())))
+      if (!(hostOf(fid) || isCaptain(f.home_team) || isCaptain(f.away_team) || db.lineups.some(l => l.fixture_id === fid && l.boards[board] === meId())))
         fail('Only the two players, their captains or a host can record this result.');
       if (url && !/^https:\/\/lichess\.org\//.test(url)) fail('The game link must start with https://lichess.org/');
       const old = db.results.find(x => x.fixture_id === fid && x.board === board);
@@ -718,13 +722,13 @@ export function demoStore() {
     async destinySwap(fid, team, a, b) {
       const f = fixture(fid), s = seasonOf(f);
       if (!isPO(f)) fail('A Destiny Swap is for playoff matches only.');
-      if (!(isAdmin() || isCaptain(team))) fail('Only the team captain or a host can use a Destiny Swap.');
+      if (!(hostOf(fid) || isCaptain(team))) fail('Only the team captain or a host can use a Destiny Swap.');
       guard(f);
       const nb = s.team_size ?? 6;
       if (a === b || a < 0 || b < 0 || a >= nb || b >= nb) fail('Pick two different boards.');
       if (db.destiny_swaps.filter(x => x.team_id === team && fixture(x.fixture_id).season_id === s.id).length >= s.destiny_swaps) fail('No Destiny Swaps left this season.');
       const LG = fullState(s.id), x = LG.fx[fid];
-      if (!isAdmin()) { const w = destinyWindow(LG.po, x.r, x.i); if (!w.open) fail(w.why); }
+      if (!hostOf(fid)) { const w = destinyWindow(LG.po, x.r, x.i); if (!w.open) fail(w.why); }
       const l = db.lineups.find(y => y.fixture_id === fid && y.team_id === team) || fail('There is no lineup to change.');
       [l.boards[a], l.boards[b]] = [l.boards[b], l.boards[a]];
       db.destiny_swaps.push({ id: Date.now(), fixture_id: fid, team_id: team, board_a: a, board_b: b });
@@ -735,7 +739,7 @@ export function demoStore() {
     // Same checks as set_tiebreak_player() in the database.
     async setTiebreakPlayer(fid, team, game, person) {
       const f = fixture(fid), s = seasonOf(f);
-      if (!(isAdmin() || isCaptain(team))) fail('Only the team captain or a host can pick the tiebreak player.');
+      if (!(hostOf(fid) || isCaptain(team))) fail('Only the team captain or a host can pick the tiebreak player.');
       guard(f);
       const LG = fullState(s.id), x = LG.fx[fid], P = LG.po, t = LG.tIdx[team];
       if (!isPO(f) || !playoffTied(P, x.r, x.i)) fail('A tiebreak game is played only when a playoff match ends level.');
@@ -762,14 +766,15 @@ export function demoStore() {
         if (!g[k]) { const c = tiebreakCandidates(LG, x.r, x.i, LG.tIdx[tm], game); if (c.length === 1) g[k] = c[0].id; }
       });
       if (!g.home_person || !g.away_person) { save(); fail('A captain must pick the tiebreak player first: two or more players share the fewest league games.'); }
-      if (!(isAdmin() || isCaptain(f.home_team) || isCaptain(f.away_team) || [g.home_person, g.away_person].includes(meId())))
+      if (!(hostOf(fid) || isCaptain(f.home_team) || isCaptain(f.away_team) || [g.home_person, g.away_person].includes(meId())))
         fail('Only the two players, their captains or a host can record this result.');
       if (outcome && !['H', 'D', 'A'].includes(outcome)) fail('Unknown result.');
       g.outcome = outcome || null;
       save();
     },
-    async updateFixture(id, patch) { needAdmin(); const f = fixture(id); Object.assign(f, patch); save(); },
-    async setLate(fid, team, late) { needAdmin(); db.lineups.find(x => x.fixture_id === fid && x.team_id === team).late = late; save(); },
+    async updateFixture(id, patch) { needAdmin(); const f = fixture(id);
+      if ('forfeit' in patch && (patch.forfeit ?? null) !== (f.forfeit ?? null) && playsFx(id)) fail('You play in this match, so another host must change its forfeit.'); Object.assign(f, patch); save(); },
+    async setLate(fid, team, late) { needAdmin(); if (playsFx(fid)) fail('You play in this match, so another host must waive its penalty.'); db.lineups.find(x => x.fixture_id === fid && x.team_id === team).late = late; save(); },
     async setCaptain(teamId, personId) {
       needAdmin();
       if (personId && !db.season_players.some(x => x.team_id === teamId && x.person_id === personId && x.left_round == null)) fail('The captain must be a player on the team. A player who left cannot be captain.');

@@ -34,7 +34,7 @@ Rules: `js/rules.js` (lineups, scoring, standings, slots). Permissions and locks
 Before the league starts, the hosts run practice rounds, normally 2.
 
 - The host adds them on **Setup → Mock rounds** (**Add mock round N**). Teams are paired at random. The host sets the two playing days and colour codes as for league rounds.
-- Mock rounds show as dashed chips **M1**, **M2** before **R1** on the Fixtures, My games and Captain tabs.
+- Mock rounds show as dashed chips **M1**, **M2** before **R1** on the Fixtures and My team games tabs.
 - Taking part is optional. A captain may field 1 to the league boards (4 by default) players from any pots. With an odd number of teams one team rests in each mock round. A board with no player on either side has no game.
 - Captains and players can use mock rounds while the season is upcoming.
 - The deadline, reveal, time slots, results cutoff, round close and Telegram bot work as in the league.

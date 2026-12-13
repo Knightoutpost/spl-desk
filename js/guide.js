@@ -10,12 +10,13 @@ const PLAYERS = `
 </ol>
 <h3>Play your game</h3>
 <ol>
-<li>Open the <b>My games</b> tab.</li>
-<li>Find your board, your colour, your opponent and the playing days. Tap the opponent's Lichess link.</li>
+<li>Tap <b>My team</b>. It shows the previous and the selected round of your team: both lineups, every player's time windows and the agreed times.</li>
+<li>Open <b>Your game</b> in the round card. Find your board, your colour and your opponent. Tap the opponent's Lichess link.</li>
 <li>Give up to 3 start windows. Each window is 40 minutes. Use either playing day. Each window must start before 23:00 IST.</li>
+<li>A changed time, result, day or colour is not saved at once. It is outlined, and a bar at the bottom shows the unsaved changes. Tap <b>Save changes</b> in the bar.</li>
 <li>The app sets the agreed start at the earliest overlap of both players' windows.</li>
 <li>Play a rated 10+5 game on Lichess.</li>
-<li>Record the result in <b>My games</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
+<li>Record the result in <b>Your game</b> under <b>My team</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
 <li>Or post the result in the Telegram group. Example: <code>aarav10 1-0 neha22</code>.</li>
 </ol>
 <h3>Facts</h3>
@@ -24,7 +25,7 @@ const PLAYERS = `
 <li>A board with no result at round close scores 0 for both players.</li>
 <li>Mock rounds are optional practice. They do not count in the league.</li>
 <li>Resting players get no reminders.</li>
-<li>With an odd number of teams, one team rests in each round (a bye). The Fixtures tab shows <b>Rests: team</b>. A rest scores nothing.</li>
+<li>With an odd number of teams, one team rests in each round (a bye). <b>Fixtures</b> shows <b>Rests: team</b>. A rest scores nothing.</li>
 <li>A host can fix a wrong result at any time.</li>
 </ul>`;
 
@@ -41,14 +42,14 @@ const CAPTAINS = `
 </ul>
 <h3>Lineup rules</h3>
 <ul>
-<li>A league match has 4 boards by default. Some seasons use 6, 8 or 10 boards. The number of boards is B. Half of B is h. The Captain tab shows the numbers of your season.</li>
+<li>A league match has 4 boards by default. Some seasons use 6, 8 or 10 boards. The number of boards is B. Half of B is h. <b>Captain tools</b> under My team show the numbers of your season.</li>
 <li>A normal lineup has h A/B players and h C/D players. With 4 boards: 2 A/B + 2 C/D.</li>
 <li>The Joker is a lineup with h+1 A/B players and h−1 C/D players. With 4 boards: 3 A/B + 1 C/D. Use it by your second-last league match.</li>
 <li>The lineup after the Joker must have h−1 A/B players and h+1 C/D players. With 4 boards: 1 A/B + 3 C/D.</li>
 <li>The 3 C/D option is a lineup with h−1 A/B players and h+1 C/D players, by choice. It earns one later lineup with h+1 A/B players.</li>
 <li>A team of 4 players has no Joker, no 3 C/D option and no substitution. Every lineup is 2 A/B + 2 C/D.</li>
 <li>A round in which your team rests (odd number of teams) needs no lineup. An owed lineup carries to your next match.</li>
-<li>The <b>Captain</b> tab shows your season path and what is left.</li>
+<li><b>Captain tools</b> under <b>My team</b> show your season path and what is left. Set the lineup, make substitutions and fill in time windows for your players there.</li>
 </ul>
 <h3>Substitutions and games</h3>
 <ul>
@@ -84,7 +85,7 @@ const HOSTS = `
 <ul>
 <li>The 3 organizers have host rights in every season. The top bar shows <b>· organizer</b>.</li>
 <li>Only organizers create or delete a season.</li>
-<li>An organizer adds a season host for one season with <b>Add season host</b> on the <b>Seasons</b> tab. The season host has host rights only in that season. The top bar shows <b>· host</b>.</li>
+<li>An organizer adds a season host for one season with <b>Add season host</b> under <b>More → Seasons</b>. The season host has host rights only in that season. The top bar shows <b>· host</b>.</li>
 <li>In this guide, "host" means an organizer or a season host.</li>
 </ul>
 <h3>Start a new season</h3>
@@ -102,11 +103,17 @@ const HOSTS = `
 <ul>
 <li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; tap <b>Undo forfeit</b> only for a genuine reason. In the playoffs, tap <b>Confirm forfeit</b>.</li>
 <li><b>Fixtures</b>: record late results. Fix a wrong result at any time.</li>
-<li><b>Captain</b>: correct any lineup. Tap <b>Save correction (host)</b>. Handle substitutions.</li>
+<li><b>My team games</b>: pick the team, open <b>Captain tools</b>, correct any lineup. Tap <b>Save correction (host)</b>. Handle substitutions.</li>
 <li><b>League table</b>: tap <b>Waive penalty</b>. Set the team-battle bonus places.</li>
 <li><b>Playoffs</b>: tap <b>Create match</b>. Set the days and the colours.</li>
 <li><b>Rules</b>: tap <b>Edit rules</b>. Paste the rulebook.</li>
 <li><b>Setup</b>: tap <b>Download season backup (JSON)</b> after each round.</li>
+</ul>
+<h3>A host who plays</h3>
+<ul>
+<li>In a match of your own team you are a player, or the captain if you are one. You see the opponent's lineup only after 23:30 IST on the deadline day, once your team's lineup is in.</li>
+<li>In your own match you make no host corrections: no lineup correction, no result correction, no forfeit change, no penalty waiver. Another host does these.</li>
+<li>In every other match you keep all host rights.</li>
 </ul>
 <h3>Replace a player</h3>
 <ol>
@@ -137,6 +144,7 @@ const HOSTS = `
 export function guideHtml(role) {
   const open = (r) => (role === r || (role !== 'captain' && role !== 'host' && r === 'player') ? ' open' : '');
   return `<p class="sub">SPL League Desk manages lineups, time slots and results for the chess league. Open it at https://knightoutpost.github.io/spl-league-desk/.</p>
+<p class="sub">Five buttons: <b>Home</b> (your tasks and deadlines), <b>My team</b> (your team's games, your game, captain tools), <b>Fixtures</b> (League, Mock rounds, Playoffs), <b>Table</b> (Teams, Players, Board coverage), <b>More</b> (Rules, Guide, Seasons, Setup for hosts).</p>
 <details${open('player')}><summary><b>Players</b></summary>${PLAYERS}</details>
 <details${open('captain')}><summary><b>Captains</b></summary>${CAPTAINS}</details>
 <details${open('host')}><summary><b>Organizers and hosts</b></summary>${HOSTS}</details>`;
