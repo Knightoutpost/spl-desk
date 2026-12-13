@@ -1,7 +1,7 @@
 // Data layer. Two stores with the same API:
 //   SupabaseStore: the shared league database (production).
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
-import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow } from './rules.js';
+import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
 export function buildState(rows) {
@@ -12,6 +12,7 @@ export function buildState(rows) {
     bp: s.board_points.map(Number), bonusPlaces: s.bonus_places.map(Number),
     poFormat: s.playoff_format || 'none', poTeams: Number(s.playoff_teams ?? 0), destinySwaps: Number(s.destiny_swaps ?? 2),
     teamSize: Number(s.team_size ?? 6), legs: Number(s.legs ?? 1), leagueBoards: Number(s.league_boards ?? 4), nTeams: s.n_teams == null ? null : Number(s.n_teams),
+    entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
     pbp: (s.playoff_board_points || defaultPlayoffPoints(Number(s.team_size ?? 6))).map(Number),
   };
   const teams = [...rows.teams].sort((a, b) => a.name.localeCompare(b.name))
@@ -224,6 +225,15 @@ export async function supabaseStore(url, key) {
       if (!place) ok(await sb.from('bonus').delete().eq('team_id', teamId).eq('battle', battle));
       else ok(await sb.from('bonus').upsert({ season_id: seasonId, team_id: teamId, battle, place }));
     },
+    // Season entries (migration 014). entryList works without sign-in.
+    async entryList(seasonId) { return ok(await sb.rpc('entry_list', { p_season: seasonId })) || []; },
+    async myEntry(seasonId) { return (ok(await sb.rpc('my_entry', { p_season: seasonId })) || [])[0] || null; },
+    async joinSeason(seasonId, captain, host, hash) { ok(await sb.rpc('join_season', { p_season: seasonId, p_captain: !!captain, p_host: !!host, p_rules_hash: hash })); },
+    async leaveSeason(seasonId) { ok(await sb.rpc('leave_season', { p_season: seasonId })); },
+    async setEntries(seasonId, open) { ok(await sb.rpc('set_entries', { p_season: seasonId, p_open: !!open })); },
+    async setTeamCount(seasonId, n) { ok(await sb.rpc('set_team_count', { p_season: seasonId, p_n: n })); },
+    async declineTeam(seasonId) { ok(await sb.rpc('decline_team', { p_season: seasonId })); },
+    async entryExport(seasonId) { return ok(await sb.rpc('entry_export', { p_season: seasonId })) || []; },
     async contacts(seasonId) {
       const ps = ok(await sb.from('season_players').select('person_id').eq('season_id', seasonId)).map(x => x.person_id);
       if (!ps.length) return {};
@@ -235,7 +245,7 @@ export async function supabaseStore(url, key) {
 
 // ------------------------------------------------------------------ Demo (browser only)
 
-const KEY = 'spl-desk-demo-v9';
+const KEY = 'spl-desk-demo-v10';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
 const NAMES = ['Aarav', 'Vihaan', 'Ishaan', 'Kabir', 'Rohan', 'Arjun', 'Meera', 'Ananya', 'Diya', 'Kavya', 'Nikhil', 'Pranav',
   'Sneha', 'Tanvi', 'Rahul', 'Siddharth', 'Neha', 'Pooja', 'Varun', 'Aditi', 'Karan', 'Riya', 'Manav', 'Isha', 'Dev', 'Nisha',
@@ -248,7 +258,7 @@ function rng(seed) { return () => { seed = (seed * 1103515245 + 12345) % 2147483
 
 function demoSeed() {
   const db = { hosts: [{ email: 'host@example.com', permanent: true, season_id: null }, { email: 'league@example.com', permanent: true, season_id: null }], people: [], contacts: [], seasons: [], teams: [], season_players: [], rounds: [], fixtures: [], lineups: [],
-    substitutions: [], slots: [], results: [], bonus: [], tiebreaks: [], destiny_swaps: [] };
+    substitutions: [], slots: [], results: [], bonus: [], tiebreaks: [], destiny_swaps: [], entries: [] };
   NAMES.forEach((n, k) => {
     const id = uid();
     db.people.push({ id, name: n, lichess: n.toLowerCase() + (10 + k) });
@@ -315,6 +325,22 @@ function demoSeed() {
     });
     if (i === 0) db.results.push({ fixture_id: f.id, board: 0, outcome: 'H', game_url: null, source: 'app' }, { fixture_id: f.id, board: 2, outcome: 'D', game_url: null, source: 'telegram' });
   });
+  // Season 4 is upcoming with entries open: 8 teams planned, 6 players per team, 56 entrants.
+  // 48 are in, 6 are pending (one more team is on offer), 2 are waiting. Demo Players 1, 49 and 55 can be played in "Demo: act as".
+  // Their rules hash is a placeholder, so they see "The rules changed" until they accept the rules again.
+  const s4 = { id: uid(), name: 'Season 4', slug: 'season-4', status: 'setup', jokers: 1, cd_swaps: 1, subs: 2, late_penalty: 2,
+    board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date(2025 + db.seasons.length, 0, 1).toISOString(),
+    playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, playoff_board_points: [4, 3.5, 3, 2.5, 2, 2], n_teams: 8, team_size: 6, legs: 1, league_boards: 4,
+    entries_open: true, entries_closed_at: null, declined_teams: null };
+  db.seasons.push(s4);
+  const t0 = Date.now() - 60 * 3600e3;
+  for (let n = 1; n <= 56; n++) {
+    const id = uid();
+    db.people.push({ id, name: 'Demo Player ' + n, lichess: 'demoplayer' + n, chesscom: 'demoplayer' + n, sample: true, actor: [1, 49, 55].includes(n) });
+    db.contacts.push({ person_id: id, email: `demo${n}@example.com`, telegram: 'demo' + n });
+    db.entries.push({ season_id: s4.id, person_id: id, entered_at: new Date(t0 + n * 3600e3).toISOString(), captain_volunteer: n % 7 === 0, host_volunteer: n === 20,
+      rules_hash: '00000000', rules_at: new Date(t0 + n * 3600e3).toISOString(), withdrawn_at: null });
+  }
   return db;
 }
 
@@ -322,7 +348,7 @@ export function demoStore() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db || !db.seasons) db = demoSeed();
-  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= [];
+  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= [];
   db.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
   let actAs = 'admin';
   try { actAs = localStorage.getItem(KEY + '-as') || 'admin'; } catch { /* private mode */ }
@@ -405,6 +431,23 @@ export function demoStore() {
       return `Each team needs exactly ${size} players: ${size / 2} A/B and ${size / 2} C/D.`;
     return null;
   };
+  // Season entries (migration 014): active entries in order, with position and status from R.entryStatus (same rule as the SQL).
+  const activeEntries = sid => db.entries.map((e, i) => ({ e, i })).filter(x => x.e.season_id === sid && !x.e.withdrawn_at)
+    .sort((a, b) => a.e.entered_at.localeCompare(b.e.entered_at) || a.i - b.i).map(x => x.e);
+  const entryRows = sid => {
+    const s = db.seasons.find(x => x.id === sid), list = activeEntries(sid);
+    if (!s) return [];
+    const st = entryStatus(list.length, s.n_teams ?? 0, s.team_size ?? 6, s.declined_teams, !!s.entries_closed_at);
+    return list.map((e, k) => ({ e, p: db.people.find(x => x.id === e.person_id), pos: k + 1, status: st.status(k + 1) }));
+  };
+  // Host of the season, as person_hosts() in the database.
+  const personHosts = (sid, pid) => actAs.startsWith('host:') && pid === meId() || db.hosts.some(h => (h.season_id == null || h.season_id === sid) && h.email === db.contacts.find(c => c.person_id === pid)?.email);
+  const entryHost = sid => {
+    const s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
+    if (!isAdmin()) fail('Only a host of this season can do this.');
+    if (s.status !== 'setup') fail('This season has started. Entries are fixed.');
+    return s;
+  };
   // The whole season as a host sees it, for rule checks.
   const fullState = sid => {
     const fixtures = db.fixtures.filter(f => f.season_id === sid), ids = new Set(fixtures.map(f => f.id));
@@ -421,7 +464,7 @@ export function demoStore() {
     demo: true,
     get actAs() { return actAs; },
     setActAs(v) { actAs = v; save(); },
-    people() { return db.people; },
+    people() { return db.people.filter(p => !p.sample || p.actor); },
     async me() {
       if (actAs === 'guest') return null;
       const p = db.people.find(x => x.id === meId());
@@ -626,7 +669,7 @@ export function demoStore() {
       needAdmin();
       if (db.seasons.some(s => s.slug === row.slug)) fail('A season with that short name already exists.');
       const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date().toISOString(),
-        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, ...row };
+        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, entries_open: false, entries_closed_at: null, declined_teams: null, ...row };
       // As the insert trigger in the database: no points of its own gets the default points of the size.
       if (!row.playoff_board_points) s.playoff_board_points = defaultPlayoffPoints(s.team_size);
       if (!row.board_points) s.board_points = defaultLeaguePoints(s.league_boards);
@@ -675,7 +718,7 @@ export function demoStore() {
       if (db.seasons.find(s => s.id === id).status === 'completed') fail('A completed season cannot be deleted. Its record is kept.');
       const fx = new Set(db.fixtures.filter(f => f.season_id === id).map(f => f.id));
       db.seasons = db.seasons.filter(s => s.id !== id);
-      ['teams', 'season_players', 'rounds', 'fixtures', 'bonus', 'replacements', 'hosts'].forEach(t => (db[t] = db[t].filter(x => x.season_id !== id)));
+      ['teams', 'season_players', 'rounds', 'fixtures', 'bonus', 'replacements', 'hosts', 'entries'].forEach(t => (db[t] = db[t].filter(x => x.season_id !== id)));
       ['lineups', 'substitutions', 'slots', 'results', 'tiebreaks', 'destiny_swaps'].forEach(t => (db[t] = db[t].filter(x => !fx.has(x.fixture_id))));
       save();
     },
@@ -839,6 +882,61 @@ export function demoStore() {
       db.bonus = db.bonus.filter(x => !(x.team_id === teamId && x.battle === battle));
       if (place) db.bonus.push({ season_id: sid, team_id: teamId, battle, place });
       save();
+    },
+    // Season entries, same rules as migration 014.
+    async entryList(sid) { return entryRows(sid).map(({ e, p, pos, status }) => ({ pos, person_id: p.id, name: p.name, lichess: p.lichess, entered_at: e.entered_at,
+      captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, status, is_me: p.id === meId() })); },
+    async myEntry(sid) {
+      const e = db.entries.find(x => x.season_id === sid && x.person_id === meId());
+      if (!e) return null;
+      const r = entryRows(sid).find(x => x.e === e);
+      return { pos: r?.pos ?? null, status: r?.status ?? 'withdrawn', captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, rules_hash: e.rules_hash, rules_at: e.rules_at, withdrawn: !!e.withdrawn_at };
+    },
+    async joinSeason(sid, captain, host, hash) {
+      const me = meId(), s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
+      if (!me) fail('Register as a player first.');
+      if (s.status !== 'setup' || !s.entries_open || s.entries_closed_at) fail(`Entries for ${s.name} are not open.`);
+      if (captain && host) fail('Volunteer as captain or as host, not both. A host cannot be a captain.');
+      if (captain && personHosts(sid, me)) fail('You are a host of this season. A host or organizer cannot be a captain.');
+      if (!hash || !/^[0-9a-f]{8,64}$/.test(hash)) fail('Read and accept the rules first.');
+      const e = db.entries.find(x => x.season_id === sid && x.person_id === me), now = new Date().toISOString();
+      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now, withdrawn_at: null });
+      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now });
+      else Object.assign(e, { captain_volunteer: !!captain, host_volunteer: !!host, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
+      save();
+    },
+    async leaveSeason(sid) {
+      const e = db.entries.find(x => x.season_id === sid && x.person_id === meId() && !x.withdrawn_at);
+      if (!meId()) fail('Sign in first.');
+      if (!e) fail('You have not entered this season.');
+      if (db.seasons.find(x => x.id === sid).status !== 'setup' || db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Ask a host: a player who leaves now is replaced.');
+      e.withdrawn_at = new Date().toISOString(); save();
+    },
+    async setEntries(sid, open) {
+      const s = entryHost(sid);
+      if (open) {
+        if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Entries cannot open again.');
+        if (s.n_teams == null) fail('Set the planned number of teams first.');
+        s.entries_open = true; s.entries_closed_at = null;
+      } else { s.entries_open = false; s.entries_closed_at ||= new Date().toISOString(); }
+      save();
+    },
+    async setTeamCount(sid, n) {
+      const s = entryHost(sid), have = activeEntries(sid).length;
+      if (!Number.isInteger(n) || n < 4) fail('A season needs at least 4 teams.');
+      if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. The number of teams is fixed.');
+      if (n > (s.n_teams ?? 0) && n * s.team_size > have) fail(`${n} teams need ${n * s.team_size} players; ${have} have entered.`);
+      s.n_teams = n; save();
+    },
+    async declineTeam(sid) {
+      const s = entryHost(sid), have = activeEntries(sid).length, t = s.n_teams ?? 0;
+      s.declined_teams = t + Math.max(Math.floor((have - t * s.team_size) / s.team_size), 0); save();
+    },
+    async entryExport(sid) {
+      if (!isAdmin()) fail('Only a host of this season can export the entries.');
+      return entryRows(sid).map(({ e, p, pos, status }) => { const c = db.contacts.find(x => x.person_id === p.id);
+        return { pos, status, name: p.name, lichess: p.lichess, email: c?.email || '', telegram: c?.telegram || '', chesscom: p.chesscom || '', entered_at: e.entered_at,
+          captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, rules_at: e.rules_at }; });
     },
     async contacts(sid) {
       const ps = new Set(db.season_players.filter(x => x.season_id === sid).map(x => x.person_id));

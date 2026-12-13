@@ -19,6 +19,23 @@ const PLAYERS = `
 <li>Record the result in <b>Your game</b> under <b>My team</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
 <li>Or post the result in the Telegram group. Example: <code>aarav10 1-0 neha22</code>.</li>
 </ol>
+<h3>Join a season</h3>
+<ol>
+<li>Sign in. Register first if you are new.</li>
+<li>When a season is open for entries, tap <b>Join</b> on <b>Home</b>.</li>
+<li>Read the season rules and the auction rules. Tick <b>I have read and accept the rules</b>.</li>
+<li>Tick <b>Volunteer as captain</b> or <b>Volunteer as host</b> if you want. You cannot tick both. A host cannot be a captain.</li>
+<li>Tap <b>Join</b>. Home shows your place and your status.</li>
+<li>Tap <b>Withdraw</b> to leave. You can withdraw until the teams are set.</li>
+</ol>
+<h3>The waitlist</h3>
+<ul>
+<li><b>In</b>: your place is inside the planned teams.</li>
+<li><b>Pending</b>: enough players joined for one more team. A host decides.</li>
+<li><b>Waiting</b>: you are on the waitlist. You get a place if enough players join to fill one more team. A host may also pick you as a mid-season replacement. Waitlisted players come first, in entry order.</li>
+<li>When the rules change, the app asks you to accept them again. You keep your place.</li>
+<li>The entrant list is on <b>More → Seasons</b>.</li>
+</ul>
 <h3>Facts</h3>
 <ul>
 <li>Results close at 23:00 IST on playing day 2. After that time, ask a host.</li>
@@ -100,6 +117,17 @@ const HOSTS = `
 <li>Open <b>Mock rounds</b>. Set up the practice rounds.</li>
 <li>Tap <b>Start season</b>.</li>
 </ol>
+<h3>Entries</h3>
+<ol>
+<li>Open <b>Setup → Entries</b>. Tap <b>Open entries</b>. The planned teams must be set.</li>
+<li>Read the counts line: in, pending, waiting, and how many more players make one more team.</li>
+<li>When enough players fill one more team, the screen shows <b>Approve one more team</b> and <b>Decline</b>. Approve raises the planned teams by 1. Decline keeps the extra players on the waitlist.</li>
+<li>With fewer entrants than planned, use <b>Reduce teams</b>. The minimum is 4 teams.</li>
+<li>Tap <b>Close entries</b> when the players are final. Closing fixes the team count and the players. Pending entrants then wait.</li>
+<li>Tap <b>Download entries (TSV)</b> for a list of every entrant with contacts. The auction puts the players into teams. Only for a season without the in-app auction: fill the team and pot columns and paste the rows into <b>Roster</b>.</li>
+<li>A season host can be added when the season is created, or later under <b>More → Seasons</b>.</li>
+<li>A host or organizer cannot volunteer as captain.</li>
+</ol>
 <h3>Regular work</h3>
 <ul>
 <li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; tap <b>Undo forfeit</b> only for a genuine reason. In the playoffs, tap <b>Confirm forfeit</b>.</li>
@@ -120,6 +148,7 @@ const HOSTS = `
 <ol>
 <li>Open <b>Setup</b>. Open <b>Replace a player</b>.</li>
 <li>Pick the team and the player who leaves.</li>
+<li>To use a waitlisted entrant, pick him in <b>Waitlisted entrants come first</b>. The list is in entry order.</li>
 <li>Pick the reason: Disqualified or Withdrew.</li>
 <li>Pick the first round the player misses. The replacement plays from that round.</li>
 <li>Enter the replacement's name and Lichess ID. The email is optional.</li>

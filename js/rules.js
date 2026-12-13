@@ -698,3 +698,17 @@ export function destinyWindow(P, r, i, now = Date.now()) {
   if (now < start) return { open: false, why: 'The lineups are not shown yet.', start, end };
   return now < end ? { open: true, start, end } : { open: false, why: 'The 2 hours for a Destiny Swap have passed.', start, end };
 }
+
+// Season entries (migration 014, part 17). Mirrors entry_positions() in SQL.
+// n active entrants in entry order, t approved teams, k team size, declined = possible team count when a host
+// last declined, closed = entries closed. Returns counts and the status of position pos (1-based).
+export const entryStatus = (n, t, k, declined = null, closed = false) => {
+  const inN = Math.min(n, t * k);
+  const possible = t + Math.max(Math.floor((n - t * k) / k), 0);
+  const from = Math.max(t, declined || 0);
+  const offer = closed ? 0 : Math.max(possible - from, 0);   // extra teams to approve now
+  const status = pos => pos <= t * k ? 'in' : (!closed && pos <= possible * k && pos > from * k) ? 'pending' : 'waiting';
+  const pending = offer * k;
+  return { in: inN, pending, waiting: n - inN - pending, possible, full: Math.floor(n / k), offer, short: Math.max(t * k - n, 0),
+    toNext: (n - t * k) >= 0 ? k - ((n - t * k) % k) : t * k - n, status };
+};

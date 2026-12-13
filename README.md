@@ -155,6 +155,16 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 - GitHub may delay scheduled jobs by several minutes. Reminders can arrive late.
 - GitHub stops scheduled workflows after 60 days without a commit. Re-enable them on the Actions tab if that happens.
 
+## Season entries (migration 014)
+
+- An organizer creates a season with the planned teams (required) and players per team. The form also takes an optional season host email.
+- **Setup → Entries** (hosts): **Open entries** / **Close entries**. Closing fixes the team count and the players. The counts line reads "48 in · 6 pending · 2 waiting · 4 more for one more team".
+- A registered player taps **Join** on Home while entries are open. He reads the season rules and the auction rules, ticks "I have read and accept the rules", and may volunteer as captain or as host (not both; a host cannot be captain). The app stores a hash of the rules text he saw. When the rules change, he accepts again and keeps his place.
+- The first teams × players entrants are **in**. Each further full block of players is **pending**: a host taps **Approve one more team** or **Decline**. Later entrants are **waiting** (the waitlist). With fewer entrants than planned, a host can **Reduce teams** (minimum 4).
+- A player withdraws until the teams are set. A waitlisted entrant is first in line for a mid-season replacement (**Setup → Replace a player** lists the waitlist in entry order).
+- **Download entries (TSV)**: the first 7 columns follow the roster import order (team, player, Lichess, pot, email, role, Telegram). The auction puts the players into teams. Only for a season without the in-app auction: fill team and pot, then paste the rows into the roster import.
+- The entrant list is on **More → Seasons**. The demo has Season 4 with 56 entrants (8 teams × 6 players planned): act as Demo Player 1, 49 or 55 to see the in, pending and waiting states.
+
 ## Start a season
 
 1. Sign in with a host email. The sign-in link arrives by email.

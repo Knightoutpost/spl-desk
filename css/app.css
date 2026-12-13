@@ -269,3 +269,11 @@ table.mini tr.mine td { background: var(--sq); font-weight: 700; }
 /* More */
 .menu { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 .menu .card b { display: block; font: 800 18px Archivo, sans-serif; } .menu .card span { color: var(--mute); font-size: 14px; }
+/* Season entries (migration 014) */
+.card.entry { margin: 12px 0; }
+.home .card.entry { margin: 0; }
+.entry .big { margin: 4px 0 6px; }
+.entrules { margin: 8px 0; }
+.entrules .rulesbody { max-height: 240px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.entform .fld.chk { margin: 6px 0; }
+table.ent td:nth-child(2) { white-space: normal; }

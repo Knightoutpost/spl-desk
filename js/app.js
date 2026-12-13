@@ -13,6 +13,8 @@ const RES_TXT = { H: '1–0', D: '½–½', A: '0–1', X: 'Both absent', Z: 'Di
 // LG = the loaded season (league rounds, with LG.mock = mock rounds).
 // S  = the part the current screen shows: LG, or LG.mock when a mock round is selected on a round screen.
 let store, me = null, seasons = [], LG = null, S = null, loadedAt = 0, hosts = [];
+// EN = season entries of the loaded season (migration 014): list = entrants in order, mine = own entry, hash = hash of the rules text the player sees.
+let EN = { list: [], mine: null, hash: '' };
 const ui = { view: 'fixtures', slug: '', t: 0, r: 0, pr: 0, mock: false, p: '', draft: {}, msg: '', err: false, open: {}, subb: '', subp: '', busy: false };
 
 // ------------------------------------------------------------------ helpers
@@ -82,6 +84,7 @@ async function reload() {
   ui.slug = s.slug;
   LG = await store.loadSeason(s.id);
   loadedAt = Date.now();
+  await loadEntries();
   // Organizers (hosts.permanent) are hosts of every season; a season host only of his own season.
   if (me) me.isAdmin = !!me.allSeasons || (me.hostSeasons || []).includes(LG.season.id);
   if (ui.t >= LG.teams.length) ui.t = 0;
@@ -241,11 +244,15 @@ const todo = (ic, title, sub, p, to) => `<a class="todo" href="${to}"><span clas
 // The league round a person should look at: the first round that is not completed.
 const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.roundStatus(LG, r) !== 'done'); return k < 0 ? LG.fixtures.length - 1 : k; };
 
+// Home of any other season: a link to each upcoming season with open entries.
+const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && x.status === 'setup' && x.entries_open && !x.entries_closed_at)
+  .map(x => `<a class="card entry" href="#/${esc(x.slug)}/home"><h3>Entries are open for ${esc(x.name)}</h3><p class="sub">Read the rules and join.</p></a>`).join('');
+
 function vHome() {
-  if (!LG.fixtures.length) return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${S.teams.length ? miniTable(null) : ''}</section>`;
+  if (!LG.fixtures.length) return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${entriesCard()}${S.teams.length ? miniTable(null) : ''}</section>`;
   const t = myTeam() ?? (me ? S.teams.findIndex(T => me.captainOf.includes(T.id)) : -1), mine = t != null && t >= 0 ? t : null;
   const r = homeRound();
-  return `<section class="band home">${statusNote()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with the email the hosts have for you. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
+  return `<section class="band home">${statusNote()}${otherEntriesCard()}${entriesCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with the email the hosts have for you. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
   ${roundList(r)}${miniTable(mine)}</section>`;
 }
 
@@ -685,6 +692,144 @@ function rulesHtml(md) {
   return out + (list ? '</ul>' : '');
 }
 
+// ------------------------------------------------------------------ season entries (migration 014, auction phase 1)
+
+// Auction rules for players (user decisions 13 Dec 2026). A player reads them, with the season rules, before he joins.
+const AUCTION = [
+  'One lot is one player. Captains are not lots.',
+  'Each team has two wallets: one for pots A/B and one for pots C/D. The hosts set both wallets.',
+  'The base price of a captain comes out of the wallet of his group.',
+  'A team is half A/B players and half C/D players, with at least 1 player of each pot.',
+  'Lots come in batches of 5: A/B first, then C/D. Inside a group, the pot with the larger share left comes first.',
+  'The draw is random. The app shows the hash of the seed before lot 1 and reveals the seed after the auction. Anyone can check it.',
+  'Bidding is open and starts at the base price. Each bid adds 25,000 (A/B) or 20,000 (C/D).',
+  'A 15-second clock runs. Each bid resets it. The server sells the lot when the clock ends.',
+  'Your maximum bid is your wallet minus the money reserved for every open slot. The app shows it live.',
+  'No lot sells below its base price.',
+  'Spill-over: when a group is full, the rest of that wallet moves to the other wallet.',
+  'Round 2 offers the lots that had no bid.',
+  'Then a pick round runs: 60 seconds per pick. After that the app picks the cheapest legal player. When only one team can take a player, the app sells him to that team.',
+  'A host can pause the auction and undo the last sale before the next lot. The app logs the reason.',
+  'Every bid is in a public log.',
+];
+const auctionMd = () => '## Auction\n' + AUCTION.map(x => '- ' + x).join('\n');
+const auctionHtml = () => rulesHtml(auctionMd());
+// The season rules text the player sees: the host's own rules (HTML) or the standard rules of this season.
+function seasonRulesMd() {
+  const keep = S;
+  S = LG;
+  try { return LG.season.rules && LG.season.rules.trim() ? LG.season.rules : defaultRules(); } finally { S = keep; }
+}
+async function sha256Hex(text) {
+  const b = new TextEncoder().encode(text);
+  if (globalThis.crypto?.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
+  let h = 0x811c9dc5;   // No secure context (no crypto.subtle): a 32-bit hash still fits the 8 to 64 hex digits that the server accepts.
+  for (const x of b) { h ^= x; h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+// Hash of the rules text the player sees: season rules, a line break, auction rules. The server stores it with the entry.
+const rulesHash = () => sha256Hex(seasonRulesMd() + '\n' + auctionMd());
+
+async function loadEntries() {
+  EN = { list: [], mine: null, hash: '' };
+  const s = LG.season;
+  if (s.status === 'completed') return;
+  try {
+    EN.hash = await rulesHash();
+    EN.list = await store.entryList(s.id);
+    if (me?.personId && s.status === 'setup') EN.mine = await store.myEntry(s.id);
+  } catch { /* migration 014 is not applied yet: no entries to show */ }
+}
+
+const WAIT_MSG = 'You are on the waitlist. You get a place if enough players join to fill one more team, or a host may pick you as a mid-season replacement.';
+const PEND_MSG = 'You are in line for one more team. A host decides.';
+const ENT_PILL = { in: ['ok', 'In'], pending: ['warn', 'Pending'], waiting: ['', 'Waiting'] };
+const entryText = (st, pos) => (st === 'in' ? `You are in. Your place is ${pos}.` : st === 'pending' ? PEND_MSG : WAIT_MSG);
+const teamsSet = () => LG.teams.some(T => T.players.length);
+const entryCounts = () => { const s = LG.season; return R.entryStatus(EN.list.length, s.nTeams ?? 0, s.teamSize, s.declinedTeams, !!s.entriesClosedAt); };
+const entriesOpen = () => !!LG.season.entriesOpen && !LG.season.entriesClosedAt;
+
+// The join or edit form. A new entry, and an entry made under other rules, needs the rules read and accepted.
+function entryForm(mine) {
+  const s = LG.season, stale = !!mine && mine.rules_hash !== EN.hash, need = !mine || stale;
+  const rulesBox = need ? `<details class="entrules" open><summary><b>Season rules</b></summary><div class="rulesbody">${rulesHtml(seasonRulesMd())}</div></details>
+    <details class="entrules" open><summary><b>Auction rules</b></summary><div class="rulesbody">${auctionHtml()}</div></details>
+    <label class="fld chk"><input type="checkbox" name="accept" required> I have read and accept the rules</label>` : '';
+  return `<form data-form="join" class="cfg entform">
+    ${stale ? '<p class="msg err">The rules changed. Read them and accept again.</p>' : ''}${rulesBox}
+    ${me.isAdmin ? '<p class="note">You are a host of this season. A host or organizer cannot volunteer as captain.</p>' : `<label class="fld chk"><input type="checkbox" name="captain" data-act="tick"${mine?.captain_volunteer ? ' checked' : ''}> Volunteer as captain</label>`}
+    <label class="fld chk"><input type="checkbox" name="host" data-act="tick"${mine?.host_volunteer ? ' checked' : ''}> Volunteer as host</label>
+    <p class="note">Pick captain or host, not both.</p>
+    <div class="row"><button>${!mine ? `Join ${esc(s.name)}` : stale ? 'Accept the rules again' : 'Save'}</button>${!mine ? '<button type="button" class="ghost" data-act="joincancel">Cancel</button>' : ''}</div></form>`;
+}
+
+// Home card: join while entries are open; own place and status afterwards.
+function entriesCard() {
+  const s = LG.season;
+  if (s.status !== 'setup') return '';
+  const open = entriesOpen(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
+  if (!open && !mine) return s.entriesClosedAt ? `<div class="card entry"><h3>${esc(s.name)} entries</h3><p class="sub">Entries are closed.</p></div>` : '';
+  const link = `<p class="note"><a href="${href('seasons')}">See all entrants</a></p>`;
+  let body;
+  if (!me) body = `<p class="sub">Sign in to join ${esc(s.name)}. New players register first.</p><div class="row"><button data-act="register">New player? Register</button></div>`;
+  else if (!me.personId) body = `<p class="sub">Register as a player to join ${esc(s.name)}.</p><div class="row"><button data-act="register">Register</button></div>`;
+  else if (mine) {
+    const [cls, lab] = ENT_PILL[mine.status] || ['', mine.status];
+    body = `<p class="big">Place ${mine.pos} <span class="pill ${cls}">${lab}</span></p><p class="sub">${esc(entryText(mine.status, mine.pos))}</p>
+      ${mine.captain_volunteer ? '<p class="note">You volunteered as captain.</p>' : mine.host_volunteer ? '<p class="note">You volunteered as host.</p>' : ''}
+      ${open ? entryForm(mine) : ''}
+      ${teamsSet() ? '' : `<div class="row"><button class="ghost danger" data-act="withdraw">Withdraw from ${esc(s.name)}</button></div>`}`;
+  } else if (ui.joining) body = entryForm(null);
+  else body = `<p class="sub">Entries are open. Read the rules, accept them and join.</p><div class="row"><button data-act="joinopen">Join ${esc(s.name)}</button></div>`;
+  return `<div class="card entry"><h3>${esc(s.name)} entries</h3>${body}${link}</div>`;
+}
+
+// Entrant list for everyone: place, name, Lichess, volunteer mark, status. The own row is marked.
+function entrantList() {
+  if (!EN.list.length) return '';
+  const s = LG.season;
+  return `<details data-k="entrants"${ui.open.entrants ? ' open' : ''}><summary><b>Entrants · ${esc(s.name)} (${EN.list.length})</b></summary>
+    <div class="scroll"><table class="tg ent"><thead><tr><th>#</th><th>Name</th><th>Lichess</th><th>Volunteer</th><th>Status</th></tr></thead><tbody>${EN.list.map(x => {
+      const [cls, lab] = ENT_PILL[x.status] || ['', x.status];
+      return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td>${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td></tr>`; }).join('')}</tbody></table></div></details>`;
+}
+
+// Setup → Entries (hosts of the season).
+function entriesBox() {
+  const s = LG.season, t = s.nTeams ?? 0, k = s.teamSize, n = EN.list.length, e = entryCounts(), open = entriesOpen(), closed = !!s.entriesClosedAt, set = teamsSet();
+  const dis = set ? ' disabled' : '';
+  const line = `${e.in} in · ${e.pending} pending · ${e.waiting} waiting · ${e.short ? `${e.short} short of ${t} teams` : `${e.toNext} more for one more team`}`;
+  const lower = Array.from({ length: Math.max(t - 4, 0) }, (_, i) => 4 + i), pre = Math.min(Math.max(Math.floor(n / k), 4), t - 1);
+  return `<h3 id="su-entries">Entries</h3>
+  <p class="sub">Players join this season here while entries are open. The first ${t} × ${k} = ${t * k} entrants are in. Closing entries fixes the team count and the players.</p>
+  <div class="stats"><span>Entries: ${open ? 'open' : closed ? 'closed' : 'not open yet'}</span><span>Planned teams: ${t || 'not set'}</span><span>${k} players per team</span></div>
+  <p class="big">${esc(line)}</p>
+  ${set ? '<p class="note">The teams are set. The number of teams and the entries are fixed.</p>' : ''}
+  ${open && e.offer > 0 ? `<div class="card entry"><p><b>${e.pending} more players can make ${e.offer === 1 ? `team ${t + 1}` : `${e.offer} more teams`}.</b></p><div class="row"><button data-act="entapprove"${dis}>Approve one more team</button><button class="ghost" data-act="entdecline"${dis}>Decline</button></div></div>` : ''}
+  ${e.short && lower.length && !set ? `<form class="row" data-form="reduceteams"><label class="fld">Reduce teams to<select name="n">${lower.map(x => `<option value="${x}"${x === pre ? ' selected' : ''}>${x} teams</option>`).join('')}</select></label><button>Reduce teams</button></form>` : ''}
+  <div class="row">${open ? `<button class="ghost" data-act="entclose"${dis}>Close entries</button>` : `<button data-act="entopen"${dis}${t ? '' : ' disabled'}>${closed ? 'Open entries again' : 'Open entries'}</button>`}<button class="ghost" data-act="entexport">Download entries (TSV)</button></div>
+  <p class="note">The TSV lists every entrant with contacts, for your records. The auction puts the players into teams. Only for a season without the in-app auction: fill team and pot, then paste the rows into the roster import (the first 7 columns follow its order).</p>
+  ${entrantList()}`;
+}
+
+// Waitlisted entrants of the loaded season, in entry order, who are not on a team yet. n = place on the waitlist.
+const waitlist = () => EN.list.filter(x => x.status === 'waiting').map((x, i) => ({ ...x, n: i + 1 })).filter(x => !LG.pm[x.person_id]);
+
+// Entry list as a TSV for hosts. The first 7 columns follow the roster import order. Joined at in IST (UTC + 5:30).
+function entriesTsv(rows) {
+  const clean = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  const ist = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  const head = ['Team', 'Player', 'Lichess', 'Pot', 'Email', 'Role', 'Telegram', 'Chess.com', 'Joined (IST)', 'Position', 'Status', 'Captain volunteer', 'Host volunteer'];
+  return [head, ...rows.map(r => ['', r.name, r.lichess, '', r.email, '', (r.telegram || '').replace(/^@/, ''), r.chesscom, ist(r.entered_at), r.pos, r.status, r.captain_volunteer ? 'yes' : '', r.host_volunteer ? 'yes' : ''])]
+    .map(r => r.map(clean).join('\t')).join('\n') + '\n';
+}
+async function downloadEntries() {
+  const rows = await store.entryExport(LG.season.id);
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([entriesTsv(rows)], { type: 'text/tab-separated-values' })), download: `spl-entries-${LG.season.slug}.tsv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 // Everyone reads the rules. Only hosts edit them (the database allows season writes to hosts only).
 function vRules() {
   const s = S.season, custom = !!(s.rules && s.rules.trim()), md = custom ? s.rules : defaultRules(), host = !!me?.isAdmin;
@@ -698,16 +843,16 @@ function vRules() {
     <div class="row"><button type="button" data-act="rulessave">Save rules</button><button type="button" class="ghost" data-act="rulescancel">Cancel</button>${custom ? '<button type="button" class="ghost" data-act="rulesreset">Use the standard rules again</button>' : ''}<button type="button" class="ghost danger" data-act="rulesclear">Clear all</button></div>
     ${custom ? '' : '<p class="note">Until you save, the rules follow this season&#39;s settings (Jokers, substitutions, late penalty). After you save, change the numbers in the text yourself when you change a setting.</p>'}</section>`;
   }
-  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}<div class="rulesbody">${rulesHtml(md)}</div></section>`;
+  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}<div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
 }
 
 // Season shape: number of teams, players per team, league boards, league legs. Fixed once the season starts.
 // blank = a "from the roster" option for n_teams (older seasons). The note under the board minimum updates live.
 const boardOptions = (size, lb) => R.leagueBoardOptions(size).map(k => `<option value="${k}"${lb === k ? ' selected' : ''}>${k} boards${k === 4 ? ' (default)' : ''}</option>`).join('');
-function shapeFields(v, dis = '', blank = false) {
+function shapeFields(v, dis = '', blank = false, planned = false) {
   const n = v.n_teams ?? '', size = +(v.team_size ?? 6), legs = +(v.legs ?? 1), lb = +(v.league_boards ?? 4);
   const counts = Array.from({ length: 27 }, (_, k) => 4 + k);
-  return `<label class="fld">Number of teams (4 to 30; with an odd number one team rests in each round)<select name="n_teams"${dis}>${blank ? `<option value=""${n === '' ? ' selected' : ''}>Count the roster</option>` : ''}${counts.map(k => `<option value="${k}"${+n === k ? ' selected' : ''}>${k} teams</option>`).join('')}</select></label>
+  return `<label class="fld">${planned ? 'Planned teams (required; 4 to 30; the hosts can approve more later; with an odd number one team rests in each round)' : 'Number of teams (4 to 30; with an odd number one team rests in each round)'}<select name="n_teams"${dis}${planned ? ' required' : ''}>${blank ? `<option value=""${n === '' ? ' selected' : ''}>Count the roster</option>` : ''}${counts.map(k => `<option value="${k}"${+n === k ? ' selected' : ''}>${k} teams</option>`).join('')}</select></label>
     <label class="fld">Players per team (half from pots A/B, half from C/D; 4 players: no Joker, no 3 C/D option, no substitutions)<select name="team_size" data-act="tsize"${dis}>${[4, 6, 8, 10, 12].map(k => `<option value="${k}"${size === k ? ' selected' : ''}>${k} players</option>`).join('')}</select></label>
     <label class="fld">Boards in a league match (4, or players − 2 from 8 players)<select name="league_boards"${dis}>${boardOptions(size, lb)}</select></label>
     <label class="fld">League legs<select name="legs"${dis}><option value="1"${legs === 1 ? ' selected' : ''}>1: single round robin</option><option value="2"${legs === 2 ? ' selected' : ''}>2: double round robin (home and away)</option></select></label>`;
@@ -740,13 +885,15 @@ function vSeasons() {
   const st = { setup: 'Upcoming', active: 'In progress', completed: 'Completed' };
   return `<section class="band"><h2>Seasons</h2><p class="sub">Every season keeps its own teams, lineups, results and table. Completed seasons are locked and stay readable.</p>
   <div class="scroll"><table class="ss"><thead><tr><th>Season</th><th>Status</th><th>Jokers</th><th>3 C/D options</th><th>Subs</th><th>Playoffs</th><th></th></tr></thead><tbody>${seasons.map(s => `<tr><td>${esc(s.name)}</td><td>${st[s.status]}</td><td>${s.jokers}</td><td>${s.cd_swaps}</td><td>${s.subs}</td><td>${s.playoff_format && s.playoff_format !== 'none' ? `${s.playoff_teams} teams, ${poMatches(s.playoff_format, s.playoff_teams)} matches` : 'None'}</td><td><a href="#/${esc(s.slug)}/table">Table</a> · <a href="#/${esc(s.slug)}/fixtures">Fixtures</a></td></tr>`).join('')}</tbody></table></div>
+  ${entrantList()}
   ${me?.allSeasons ? `<h3>Start a new season</h3><form class="cfg" data-form="newseason" data-roster-n="">
     <label class="fld">Name<input name="name" id="newname" required autocomplete="off" placeholder="Season ${seasons.length + 1}"></label>
     <label class="fld">Short name for links (filled in from the name; a–z, 0–9, -)<input name="slug" id="newslug" required pattern="[a-z0-9\\-]+" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="season-${seasons.length + 1}"></label>
     <label class="fld">Jokers per team<input name="jokers" type="number" min="0" max="5" value="${seasons[0]?.jokers ?? 1}"></label>
     <label class="fld">3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${seasons[0]?.cd_swaps ?? 1}"></label>
     <label class="fld">Substitutions per team<input name="subs" type="number" min="0" max="10" value="${seasons[0]?.subs ?? 2}"></label>
-    ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? 4, legs: seasons[0]?.legs ?? 1 })}
+    ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? 4, legs: seasons[0]?.legs ?? 1 }, '', false, true)}
+    <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${seasons[0]?.board_min ?? 1}"></label>
     ${shapeNote(+(seasons[0]?.n_teams ?? 8), +(seasons[0]?.team_size ?? 6), +(seasons[0]?.legs ?? 1), +(seasons[0]?.board_min ?? 1))}
     <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1); playoff board k = players − 0.5 (k − 1) from 8 players.</p>
@@ -779,6 +926,7 @@ function vReplace() {
   const done = S.replacements.map(x => `<li>${esc(S.pm[x.out]?.name)} (${esc(S.teams[x.t].name)}) ${x.reason === 'disqualified' ? 'was disqualified' : 'withdrew'} from ${esc(dbLabel(x.from))}. ${x.in ? `Replacement: ${esc(S.pm[x.in]?.name)}.` : '<b>No replacement yet.</b>'}</li>`).join('');
   return `<h3 id="su-replace">Replace a player</h3><p class="sub">Use this when a player is disqualified (for example for cheating) or must leave the team in an emergency. The replacement takes the player's pot. In lineups of the chosen round and later, the replacement takes the player's board. Earlier games and results stay. A replacement does not use a substitution. If the player was captain, pick a new captain above.</p>
   <form class="cfg" data-form="replace">
+    ${waitlist().length ? `<label class="fld">Waitlisted entrants come first, in entry order<select data-act="rppick"><option value="">Someone else (type below)</option>${waitlist().map(x => `<option value="${x.n}">Waitlist #${x.n} · ${esc(x.name)} · ${esc(x.lichess)}</option>`).join('')}</select></label>` : ''}
     <label class="fld">Player who leaves<select name="out" required><option value="">Choose player</option>${S.teams.map(T => `<optgroup label="${esc(T.name)}">${T.players.filter(p => p.left == null || waiting.includes(p.id)).map(opt).join('')}</optgroup>`).join('')}</select></label>
     <label class="fld">Reason<select name="reason" required><option value="disqualified">Disqualified</option><option value="withdrew">Withdrew (emergency or other reason)</option></select></label>
     <label class="fld">First round the player misses (ignored for a player who already left)<select name="from">${open.map(([d, l]) => `<option value="${d}">${esc(l)}</option>`).join('')}</select></label>
@@ -811,7 +959,7 @@ function vSetup() {
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button>${setup && me.allSeasons ? `<button class="ghost danger" data-act="delseason">Delete this season</button>` : ''}</div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
-  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
+  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
@@ -828,6 +976,7 @@ function vSetup() {
     ${playoffFields({ playoff_format: s.poFormat, playoff_teams: s.poTeams, destiny_swaps: s.destinySwaps }, done || LG.po.fixtures.length ? ' disabled' : '')}
     ${LG.po.fixtures.length && !done ? '<p class="note">The playoffs have started, so their format is fixed.</p>' : ''}
     ${done ? '' : '<div class="row"><button>Save rules</button></div>'}</form>
+  ${setup ? entriesBox() : ''}
   <h3 id="su-roster">Roster</h3>${setup ? rosterBox(s, others) : `<p class="sub">The roster is fixed once the season starts.</p>`}
   ${N ? `<h3 id="su-captains">Captains and vice-captains</h3><p class="sub">The vice-captain has the same rights as the captain: lineups, substitutions and time slots of the team.</p><form class="capt" data-form="captains">${S.teams.map(T => { const opts = sel => T.players.filter(p => p.left == null).map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     return `<fieldset class="ct"><legend>${esc(T.name)}</legend><label class="fld">Captain<select name="c:${T.id}"${done ? ' disabled' : ''}><option value="">No captain</option>${opts(T.captainId)}</select></label><label class="fld">Vice-captain<select name="v:${T.id}"${done ? ' disabled' : ''}><option value="">No vice-captain</option>${opts(T.viceId)}</select></label></fieldset>`; }).join('')}
@@ -1031,6 +1180,8 @@ document.addEventListener('change', e => {
   if (!a) return;
   if (a === 'season') { if (!leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
   if (a === 'actas') { if (!leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
+  if (a === 'tick') { const o = el.form?.elements[el.name === 'captain' ? 'host' : 'captain']; if (el.checked && o) o.checked = false; return; }   // captain and host exclude each other
+  if (a === 'rppick') { const x = waitlist().find(w => String(w.n) === el.value), f = el.form; if (x) { f.elements.name.value = x.name; f.elements.lichess.value = x.lichess; } return; }
   if (PEND_ACTS.has(a)) { markPending(el); return; }
   if (a === 'team') { ui.t = +el.value; ui.subb = ui.subp = ''; if (ui.view === 'team' && !S.isMock && captainTeams().includes(ui.t) && nextOpen(ui.t) != null) ui.r = nextOpen(ui.t); }
   else if (a === 'pick') ui.draft[(S.isMock ? 'm' : '') + ui.t + '|' + ui.r][+el.dataset.b] = el.value;
@@ -1119,6 +1270,13 @@ document.addEventListener('submit', e => {
     return act(() => store.replacePlayer(S.season.id, v.out, v.reason, v.from === '' || v.from == null ? null : +v.from, r.lichess ? r : null),
       r.lichess ? `${r.name} replaces ${S.pm[v.out]?.name} on ${S.teams[S.pm[v.out]?.t]?.name}.` : `${S.pm[v.out]?.name} has left the team. Add the replacement with the same form when you know who it is.`);
   }
+  if (k === 'join') {
+    if (form.elements.accept && !v.accept) { say('Tick "I have read and accept the rules" first.', true); return render(); }
+    const mine = EN.mine && !EN.mine.withdrawn;
+    return act(async () => { await store.joinSeason(LG.season.id, !!v.captain && !me.isAdmin, !!v.host, EN.hash); ui.joining = false; },
+      mine ? 'Your entry is saved.' : `You joined ${LG.season.name}.`);
+  }
+  if (k === 'reduceteams') return act(() => store.setTeamCount(LG.season.id, +v.n), `Planned teams: ${v.n}.`);
   if (k === 'signin') return act(() => store.signIn(v.email.trim()), 'Check your email for the sign-in link. Open it on this device.');
   if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
   if (k === 'cfg' && shapeRefuse(form)) return;
@@ -1130,9 +1288,14 @@ document.addEventListener('submit', e => {
     const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, board_min: +v.board_min,
       n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, board_points: R.defaultLeaguePoints(+v.league_boards),
       playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...poPatch(v) });
+    // A season host is added after the season exists (organizers only, same store method as the Hosts screen).
+    const hostEmail = (v.host_email || '').trim();
+    let note = '';
+    if (hostEmail) { try { await store.addHost(hostEmail, s.id); hosts = await store.listHosts(); } catch (x) { note = ` The season host was not added: ${x.message}`; } }
     ui.newPo = null;
     ui.slug = s.slug; location.hash = `#/${s.slug}/setup`;
-  }, 'Season created. Add the roster next.');
+    say('Season created.' + (hostEmail && !note ? ' The season host is added.' : '') + (note || ' Open entries or add the roster next.'), !!note);
+  });
 });
 
 document.addEventListener('click', e => {
@@ -1234,6 +1397,19 @@ document.addEventListener('click', e => {
       a === 'closeround' ? `${rl(r)} is completed.` : `${rl(r)} is open again.`);
   }
   if (a === 'export') { exportSeason(); return; }
+  if (a === 'joinopen' || a === 'joincancel') { ui.joining = a === 'joinopen'; render(); return; }
+  if (a === 'withdraw') {
+    if (!confirmTwice(el, `Tap again: withdraw from ${LG.season.name}`)) return;
+    return act(() => store.leaveSeason(LG.season.id), 'You withdrew. You can join again while entries are open: you go to the back of the line.');
+  }
+  if (a === 'entopen') return act(() => store.setEntries(LG.season.id, true), 'Entries are open.');
+  if (a === 'entclose') {
+    if (!confirmTwice(el, 'Tap again: closing fixes the team count and the players')) return;
+    return act(() => store.setEntries(LG.season.id, false), 'Entries are closed. Pending entrants now wait.');
+  }
+  if (a === 'entapprove') return act(() => store.setTeamCount(LG.season.id, (LG.season.nTeams ?? 0) + 1), `Team ${(LG.season.nTeams ?? 0) + 1} is approved.`);
+  if (a === 'entdecline') return act(() => store.declineTeam(LG.season.id), 'The extra team is declined. Those entrants wait.');
+  if (a === 'entexport') return act(downloadEntries);
   if (a === 'register' || a === 'register-cancel') { ui.reg = a === 'register'; render(); return; }
   if (a === 'rmhost') {
     if (!confirmTwice(el, `Tap again to remove ${el.dataset.email} as host`)) return;

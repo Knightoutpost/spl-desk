@@ -25,8 +25,9 @@ grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
 
-// Organizer ORG plays on no team. Team 1 player 3 (a1_3) is a season host; Team 2 player 1 is an organizer who plays.
-const ORG = 'org@x.com', PH = 'a1_3@x.com', PORG = 'a2_1@x.com';
+// Organizer ORG plays on no team. Team 1 player 3 (a1_3) is a season host; Team 2 player 2 is an organizer who plays
+// (not captain: a host or organizer can never be captain or vice-captain, migration 014).
+const ORG = 'org@x.com', PH = 'a1_3@x.com', PORG = 'a2_2@x.com';
 await db.exec(`insert into hosts (email, permanent) values ('${ORG}', true), ('${PORG}', true)`);
 const roster = []; for (let t = 1; t <= 4; t++) for (let k = 1; k <= 6; k++)
   roster.push({ team: 'Team ' + t, name: `a${t}_${k}`, lichess: `a${t}_${k}`, pot: ['A', 'B', 'A', 'C', 'D', 'C'][k - 1], email: `a${t}_${k}@x.com`, captain: k === 1, vice: false, host: t === 1 && k === 3 });
@@ -84,7 +85,10 @@ await expectErr('playing host cannot write a result row in own match', 'insert i
 await as(PORG);
 ok('playing organizer: no host rights in own match', await one('select host_of_fixture($1)', [own0]) === false);
 ok('playing organizer: host rights elsewhere', await one('select host_of_fixture($1)', [other0]) === true);
-await expectOk('playing organizer (captain) still submits own lineup', 'select submit_lineup($1,$2,$3::uuid[])', [own0, T[2], await lineup(2)]);
+await expectErr('playing organizer (not captain) cannot submit own team lineup', 'select submit_lineup($1,$2,$3::uuid[])', [own0, T[2], await lineup(2)]);
+await as('a2_1@x.com');
+await expectOk('Team 2 captain submits the lineup', 'select submit_lineup($1,$2,$3::uuid[])', [own0, T[2], await lineup(2)]);
+await as(PORG);
 ok('playing organizer: Team 1 lineup in own match hidden', await one('select count(*)::int from lineups where fixture_id=$1 and team_id=$2', [own0, T[1]]) === 0);
 
 // ---- migration runs again
