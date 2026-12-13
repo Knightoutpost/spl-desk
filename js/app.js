@@ -380,7 +380,7 @@ function myGame(t, r, i, f, L, oL) {
   const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '', W = home ? 'H' : 'A', Lo = home ? 'A' : 'H';
   const url = (S.urls[r + '|' + i] || [])[b] || '', edit = editableIn(r, f);
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
-    ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated 10+5 game.</p>` : ''}
+    ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then tap Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
     ${oid ? (edit ? `<form class="row" data-form="result" data-r="${r}" data-i="${i}" data-b="${b}"><select name="outcome" aria-label="Result">${[['', 'Not played yet'], [W, 'Won'], ['D', 'Draw'], [Lo, 'Lost'], ['X', 'Neither played']].map(([v, l]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input name="url" type="url" placeholder="https://lichess.org/… (game link)" value="${esc(url)}" aria-label="Lichess game link"><button>Save result</button></form>` : `<p>Result: ${cur ? esc(resFor(cur, home)) : 'not played yet'}</p>`) : ''}</details>`;
 }
@@ -596,13 +596,20 @@ function vMock() {
   <div class="row"><button data-act="copymock" class="ghost">Copy mock table for WhatsApp</button></div></section>`;
 }
 
+// Time controls a season may use (migration 015).
+const TCS = ['10+5', '15+10'];
+const tcText = tc => { const [m, s] = String(tc).split('+'); return `${m} minutes each, plus ${s} seconds a move`; };
+const tcField = (v, dis = '') => `<label class="fld">Time control (fixed once the season starts)<select name="time_control"${dis}>${TCS.map(t => `<option value="${t}"${t === v ? ' selected' : ''}>${t} (${tcText(t)})</option>`).join('')}</select></label>`;
+// Custom rules are saved text: warn the hosts when the text names another time control than the season's.
+const tcMismatch = (md, tc) => TCS.filter(t => t !== tc && String(md).includes(t));
+
 // The standard tournament rules, with this season's settings filled in. Lines: "## heading", "- rule".
 function defaultRules() {
   const s = S.season, c = s.cfg, N = S.teams.length || s.nTeams || 8, bp = s.bp, pl = n => (n === 1 ? '' : 's'), M = R.leagueMatches(N, s.legs), size = s.teamSize,
     RN = R.leagueRounds(N, s.legs), B = s.leagueBoards, h = B / 2, four = size === 4;
   const sec = (h, items) => `## ${h}\n${items.map(x => '- ' + x).join('\n')}\n\n`;
   return `  ${sec('Format', [
-    'All games are rated 10+5 on Lichess. Each player keeps the same Lichess account for the whole tournament.',
+    `All games are rated ${s.timeControl} on Lichess (${tcText(s.timeControl)}). Each player keeps the same Lichess account for the whole tournament.`,
     `Each team has ${size} players: ${size / 2} from Pools A/B and ${size / 2} from Pools C/D.`,
     `With ${N} teams there are ${RN} league rounds. ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first leg with home and away swapped.' : ''}`,
     ...(N % 2 ? [`With an odd number of teams, one team rests in each round (a bye). Each team rests once in each leg and plays ${M} league matches. A rest scores nothing: no match points, no board points, no change in the table. A rest counts as no lineup, so a lineup owed after the Joker carries to the team's next match.`] : []),
@@ -843,7 +850,7 @@ function vRules() {
     <div class="row"><button type="button" data-act="rulessave">Save rules</button><button type="button" class="ghost" data-act="rulescancel">Cancel</button>${custom ? '<button type="button" class="ghost" data-act="rulesreset">Use the standard rules again</button>' : ''}<button type="button" class="ghost danger" data-act="rulesclear">Clear all</button></div>
     ${custom ? '' : '<p class="note">Until you save, the rules follow this season&#39;s settings (Jokers, substitutions, late penalty). After you save, change the numbers in the text yourself when you change a setting.</p>'}</section>`;
   }
-  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}<div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
+  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}${host && custom && tcMismatch(md, s.timeControl).length ? `<p class="msg err">The rules text names ${tcMismatch(md, s.timeControl).join(' and ')}, but this season plays ${esc(s.timeControl)}. Edit the rules.</p>` : ''}<div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
 }
 
 // Season shape: number of teams, players per team, league boards, league legs. Fixed once the season starts.
@@ -893,6 +900,7 @@ function vSeasons() {
     <label class="fld">3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${seasons[0]?.cd_swaps ?? 1}"></label>
     <label class="fld">Substitutions per team<input name="subs" type="number" min="0" max="10" value="${seasons[0]?.subs ?? 2}"></label>
     ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? 4, legs: seasons[0]?.legs ?? 1 }, '', false, true)}
+    ${tcField(seasons[0]?.time_control ?? '10+5')}
     <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${seasons[0]?.board_min ?? 1}"></label>
     ${shapeNote(+(seasons[0]?.n_teams ?? 8), +(seasons[0]?.team_size ?? 6), +(seasons[0]?.legs ?? 1), +(seasons[0]?.board_min ?? 1))}
@@ -940,7 +948,7 @@ function vReplace() {
 
 function vGuide() {
   const role = !me ? null : me.isAdmin || me.allSeasons || me.hostSeasons?.length ? 'host' : me.captainOf?.length ? 'captain' : 'player';
-  return `<section class="band guide"><h2>Guide</h2>${guideHtml(role)}</section>`;
+  return `<section class="band guide"><h2>Guide</h2>${guideHtml(role, S?.season?.timeControl)}</section>`;
 }
 
 // Playing days and colour codes of each round of one part (league or mock). data-r is the database round number.
@@ -967,6 +975,7 @@ function vSetup() {
     <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>Jokers per team<input name="jokers" type="number" min="0" max="5" value="${s.cfg.jokers}"${done ? ' disabled' : ''}></label>
     <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
     <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
+    ${tcField(s.timeControl, s.status !== 'setup' ? ' disabled' : '')}
     <label class="fld">Team points lost per late lineup<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${s.latePenalty}"${done ? ' disabled' : ''}></label>
     ${shapeFields({ n_teams: s.nTeams ?? '', team_size: s.teamSize, league_boards: s.leagueBoards, legs: s.legs }, s.status !== 'setup' ? ' disabled' : '', true)}
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${s.boardMin}"${done || s.status !== 'setup' ? ' disabled' : ''}></label>
@@ -1281,12 +1290,12 @@ document.addEventListener('submit', e => {
   if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
   if (k === 'cfg' && shapeRefuse(form)) return;
   if (k === 'newseason' && shapeRefuse(form)) return;
-  if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}),
+  if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),
     ...(v.team_size != null ? { n_teams: v.n_teams ? +v.n_teams : null, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs } : {}),
     ...(v.playoff_format ? poPatch(v) : {}) }), 'Rules saved.');
   if (k === 'newseason') return act(async () => {
     const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, board_min: +v.board_min,
-      n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, board_points: R.defaultLeaguePoints(+v.league_boards),
+      n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, time_control: v.time_control || '10+5', board_points: R.defaultLeaguePoints(+v.league_boards),
       playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...poPatch(v) });
     // A season host is added after the season exists (organizers only, same store method as the Hosts screen).
     const hostEmail = (v.host_email || '').trim();

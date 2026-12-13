@@ -12,7 +12,7 @@ export function buildState(rows) {
     bp: s.board_points.map(Number), bonusPlaces: s.bonus_places.map(Number),
     poFormat: s.playoff_format || 'none', poTeams: Number(s.playoff_teams ?? 0), destinySwaps: Number(s.destiny_swaps ?? 2),
     teamSize: Number(s.team_size ?? 6), legs: Number(s.legs ?? 1), leagueBoards: Number(s.league_boards ?? 4), nTeams: s.n_teams == null ? null : Number(s.n_teams),
-    entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
+    timeControl: s.time_control || '10+5', entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
     pbp: (s.playoff_board_points || defaultPlayoffPoints(Number(s.team_size ?? 6))).map(Number),
   };
   const teams = [...rows.teams].sort((a, b) => a.name.localeCompare(b.name))
@@ -245,7 +245,7 @@ export async function supabaseStore(url, key) {
 
 // ------------------------------------------------------------------ Demo (browser only)
 
-const KEY = 'spl-desk-demo-v10';
+const KEY = 'spl-desk-demo-v11';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
 const NAMES = ['Aarav', 'Vihaan', 'Ishaan', 'Kabir', 'Rohan', 'Arjun', 'Meera', 'Ananya', 'Diya', 'Kavya', 'Nikhil', 'Pranav',
   'Sneha', 'Tanvi', 'Rahul', 'Siddharth', 'Neha', 'Pooja', 'Varun', 'Aditi', 'Karan', 'Riya', 'Manav', 'Isha', 'Dev', 'Nisha',
@@ -331,7 +331,7 @@ function demoSeed() {
   const s4 = { id: uid(), name: 'Season 4', slug: 'season-4', status: 'setup', jokers: 1, cd_swaps: 1, subs: 2, late_penalty: 2,
     board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date(2025 + db.seasons.length, 0, 1).toISOString(),
     playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, playoff_board_points: [4, 3.5, 3, 2.5, 2, 2], n_teams: 8, team_size: 6, legs: 1, league_boards: 4,
-    entries_open: true, entries_closed_at: null, declined_teams: null };
+    entries_open: true, entries_closed_at: null, declined_teams: null, time_control: '15+10' };
   db.seasons.push(s4);
   const t0 = Date.now() - 60 * 3600e3;
   for (let n = 1; n <= 56; n++) {
@@ -669,7 +669,7 @@ export function demoStore() {
       needAdmin();
       if (db.seasons.some(s => s.slug === row.slug)) fail('A season with that short name already exists.');
       const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date().toISOString(),
-        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, entries_open: false, entries_closed_at: null, declined_teams: null, ...row };
+        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, entries_open: false, entries_closed_at: null, declined_teams: null, time_control: '10+5', ...row };
       // As the insert trigger in the database: no points of its own gets the default points of the size.
       if (!row.playoff_board_points) s.playoff_board_points = defaultPlayoffPoints(s.team_size);
       if (!row.board_points) s.board_points = defaultLeaguePoints(s.league_boards);

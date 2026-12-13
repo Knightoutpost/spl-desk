@@ -15,7 +15,7 @@ const PLAYERS = `
 <li>Give up to 3 start windows. Each window is 40 minutes. Use either playing day. Each window must start before 23:00 IST.</li>
 <li>A changed time, result, day or colour is not saved at once. It is outlined, and a bar at the bottom shows the unsaved changes. Tap <b>Save changes</b> in the bar.</li>
 <li>The app sets the agreed start at the earliest overlap of both players' windows.</li>
-<li>Play a rated 10+5 game on Lichess.</li>
+<li>Play a rated game on Lichess at the season&#39;s time control ({TC}; see <b>Rules</b>).</li>
 <li>Record the result in <b>Your game</b> under <b>My team</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
 <li>Or post the result in the Telegram group. Example: <code>aarav10 1-0 neha22</code>.</li>
 </ol>
@@ -171,11 +171,11 @@ const HOSTS = `
 <li>In a tiebreak, a host can pick the player if several players share the fewest league games.</li>
 </ul>`;
 
-export function guideHtml(role) {
+export function guideHtml(role, tc = '10+5') {
   const open = (r) => (role === r || (role !== 'captain' && role !== 'host' && r === 'player') ? ' open' : '');
   return `<p class="sub">SPL League Desk manages lineups, time slots and results for the chess league. Open it at https://knightoutpost.github.io/spl-league-desk/.</p>
 <p class="sub">Five buttons: <b>Home</b> (your tasks and deadlines), <b>My team</b> (your team's games, your game, captain tools), <b>Fixtures</b> (League, Mock rounds, Playoffs), <b>Table</b> (Teams, Players, Board coverage), <b>More</b> (Rules, Guide, Seasons, Setup for hosts).</p>
-<details${open('player')}><summary><b>Players</b></summary>${PLAYERS}</details>
+<details${open('player')}><summary><b>Players</b></summary>${PLAYERS.replace('{TC}', tc)}</details>
 <details${open('captain')}><summary><b>Captains</b></summary>${CAPTAINS}</details>
 <details${open('host')}><summary><b>Organizers and hosts</b></summary>${HOSTS}</details>`;
 }

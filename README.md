@@ -201,3 +201,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 - Playoffs: one board per player (4 to 12), bracket, Destiny Swap, tiebreak player choice. Default board points: board k = players − 0.5 (k − 1), for example 6 players 6, 5.5, 5, 4.5, 4, 3.5; 8 players 8 down to 4.5.
 - Disruption claims with screenshot upload and host decisions.
 - Lineup deadline (the day before the match) is shown, not enforced.
+
+## Time control
+
+Each season plays 10+5 or 15+10 (migration 015). The organizer picks it when creating the season; hosts can change it until the season starts. The standard rules, the game card and the Guide show it.
