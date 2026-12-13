@@ -1,6 +1,6 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import * as R from './rules.js';
-import { supabaseStore, demoStore } from './data.js';
+import { supabaseStore, demoStore, fetchLichessRatings } from './data.js';
 import { sanitizeHtml, textToHtml, isHtmlRules } from './sanitize.js';
 import { guideHtml } from './guide.js';
 
@@ -378,6 +378,15 @@ function myGame(t, r, i, f, L, oL) {
     ${oid ? (edit ? `<form class="row" data-form="result" data-r="${r}" data-i="${i}" data-b="${b}"><select name="outcome" aria-label="Result">${[['', 'Not played yet'], [W, 'Won'], ['D', 'Draw'], [Lo, 'Lost'], ['X', 'Neither played']].map(([v, l]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input name="url" type="url" placeholder="https://lichess.org/… (game link)" value="${esc(url)}" aria-label="Lichess game link"><button>Save result</button></form>` : `<p>Result: ${cur ? esc(resFor(cur, home)) : 'not played yet'}</p>`) : ''}</details>`;
 }
 
+// "Last saved by Neha (VC) at 21:14 on Sat 20 Dec." (mockup 4, migration 013). Empty when unknown.
+function savedLine(t, r) {
+  const k = t + '|' + r, w = S.savedBy?.[k], at = S.sentAt?.[k];
+  if (!w || !at) return '';
+  const d = new Date(at), when = `${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST on ${fmtDate(d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }))}`;
+  const who = w.name ? esc(w.name) + (w.role && w.role !== 'host' ? ` (${w.role})` : w.role === 'host' ? ' (host)' : '') : 'a host';
+  return `Last saved by ${who} at ${when}. `;
+}
+
 // Captain tools for the selected round: lineup, substitution and everyone's windows. Captain, vice-captain, host with rights.
 function captainPanel(t, r) {
   if (!S.fixtures[r]) return '';
@@ -404,11 +413,11 @@ function captainPanel(t, r) {
   <p class="sub">${esc(T.name)} vs ${esc(opp.name)}${roundDays(r) ? ' on ' + esc(roundDays(r)) : ''}. Lineup due by ${esc(deadline(r))}. Until then only your team and the hosts can see it. At that time every team sees every lineup of the round.</p>
   ${S.isMock ? '' : noJk ? `<p class="note">4-player season: every lineup is 2 A/B + 2 C/D. There is no Joker, no 3 C/D option and no substitution.</p>` : `<p class="sub">Season path (A/B + C/D)</p><div class="path">${S.fixtures.map((_, k) => `<span class="${k === r ? 'on' : ''} ${hs.kinds[k] === 'bad' ? 'x' : ''}">R${k + 1}<b>${hs.kinds[k] ? lab[hs.kinds[k]] : '–'}</b></span>`).join('')}</div>
   ${noJk ? '' : `<div class="stats"><span>A/B ${ab} · C/D ${cd}</span><span>Jokers left ${Math.max(0, cfg.jokers - hs.jk)}</span><span>3 C/D options left ${Math.max(0, cfg.cdSwaps - hs.cd)}</span>${hs.credit > 0 ? `<span>Earned ${h + 1} A/B lineups ${hs.credit}</span>` : ''}${hs.forced ? `<span>Next lineup: ${h - 1} A/B + ${h + 1} C/D</span>` : ''}<span>Substitutions left ${Math.max(0, cfg.subs - R.subsUsed(S, t))}</span></div>`}`}
-  ${leftMsg}<h3>Who plays on which board</h3>${pub ? `<p class="note">The deadline has passed, so boards are locked.${noJk ? '' : ' Use a substitution if someone cannot play.'}</p>${nx != null && nx !== r ? `<div class="row"><button class="ghost" data-act="round" data-r="${nx}">Set the next lineup: ${rl(nx)}</button></div>` : ''}` : ro ? '' : `<p class="note">${rev ? `The deadline has passed. A lineup sent now is late. ${penaltyText()} Until you send it, your team sees no other lineup of this round.` : `You can change the lineup until ${esc(deadline(r))}. After that a lineup is late. ${penaltyText()}`}</p>`}
+  ${leftMsg}<h3>Who plays on which board</h3>${pub ? `<p class="note">${savedLine(t, r)}The deadline has passed, so boards are locked.${noJk ? '' : ' Use a substitution if someone cannot play.'}</p>${nx != null && nx !== r ? `<div class="row"><button class="ghost" data-act="round" data-r="${nx}">Set the next lineup: ${rl(nx)}</button></div>` : ''}` : ro ? '' : `<p class="note">${rev ? `The deadline has passed. A lineup sent now is late. ${penaltyText()} Until you send it, your team sees no other lineup of this round.` : `You can change the lineup until ${esc(deadline(r))}. After that a lineup is late. ${penaltyText()}`}</p>`}
   ${rows}
   ${hostFix && !ro ? `${v.e.length ? `<ul class="bad">${v.e.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<div class="row"><button data-act="submit"${v.ok ? '' : ' disabled'}>Save correction (host)</button></div><p class="note">Host correction: changes the lineup after the deadline without using a substitution.</p>` : ''}
   ${!pub && !ro ? `${v.e.length ? `<ul class="bad">${v.e.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${v.n.length ? `<ul class="ok">${v.n.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="row"><button data-act="submit"${v.ok ? '' : ' disabled'}>${L ? 'Update lineup' : 'Submit lineup'}</button></div><p class="note">${L ? 'Submitted. ' : ''}${S.submitted.has((home ? f.a : f.h) + '|' + r) ? esc(opp.name) + ' has submitted.' : esc(opp.name) + ' has not submitted yet.'}</p>` : ''}
+    <div class="row"><button data-act="submit"${v.ok ? '' : ' disabled'}>${L ? 'Update lineup' : 'Submit lineup'}</button></div><p class="note">${L ? 'Submitted. ' + savedLine(t, r) : ''}${S.submitted.has((home ? f.a : f.h) + '|' + r) ? esc(opp.name) + ' has submitted.' : esc(opp.name) + ' has not submitted yet.'}</p>` : ''}
   ${pub && !ro && active() && !noJk ? `<h3>Substitution</h3><p class="sub">${S.isMock ? 'Mock round: any player of your team, also on an empty board. It does not use a league substitution.' : `Same pool group (A/B or C/D), unless the lineup becomes ${h + 1} A/B + ${h - 1} C/D with the Joker or an earned ${h + 1} A/B option.`}</p><div class="row"><select data-act="subb" aria-label="Board"><option value="">Board</option>${S.season.bp.map((_, b) => `<option value="${b}"${ui.subb === String(b) ? ' selected' : ''}>Board ${b + 1}: ${esc(S.pm[L.b[b]]?.name || 'empty')}</option>`).join('')}</select><select data-act="subp" aria-label="Replacement"><option value="">Replacement</option>${rest.map(p => `<option value="${p.id}"${ui.subp === p.id ? ' selected' : ''}>${esc(p.name)} · Pot ${p.pot}</option>`).join('')}</select><button data-act="sub">Substitute</button></div>` : ''}
   ${L && L.subs.length ? `<p class="note">Substitutions this round: ${L.subs.map(s => `${esc(S.pm[s.in]?.name)} for ${esc(S.pm[s.out]?.name)} on board ${s.b + 1}`).join(', ')}.</p>` : ''}
   ${L ? `<h3>Time windows for your players</h3><p class="sub">Fill in up to 3 windows of 40 minutes for any player who told you when they can play. Then tap Save changes.</p>${S.season.bp.map((_, b) => (L.b[b] ? slotRow(r, i, b, t, home ? 'h' : 'a', L.b[b], oppL ? oppL.b[b] : null, !ro && active()) : '')).join('')}` : ''}
@@ -448,9 +457,17 @@ function vTable() {
 // Player leaderboard: board points per player in league games (user request, 13 Dec 2026).
 function vPlayers() {
   if (!S.teams.length) return noFixtures();
-  const rows = R.playerBoard(S), mine = me?.personId;
-  return `<section class="band">${statusNote()}<h2>Player leaderboard · ${esc(S.season.name)}</h2><p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
-  ${rows.length ? `<div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>G</th><th>W</th><th>D</th><th>L</th><th>Score %</th><th>Board pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em></td><td>${esc(x.team)}</td><td>${x.G}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${Math.round(x.pct * 100)}%</td><td><b>${R.fmt(x.BP)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">No league games with a result yet.</p>'}</section>`;
+  const rows = R.playerBoard(S), mine = me?.personId, hot = R.hotForm(S), hotIds = new Set(hot.map(x => x.id)), rated = S.teams.some(T => T.players.some(p => p.rating));
+  return `<section class="band">${statusNote()}<h2>Player leaderboard · ${esc(S.season.name)}</h2>${hotBox(hot, rated, mine)}<p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
+  ${rows.length ? `<div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>G</th><th>W</th><th>D</th><th>L</th><th>Score %</th><th>Board pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em>${hotIds.has(x.id) ? ' <span class="pill hot">Hot</span>' : ''}</td><td>${esc(x.team)}</td><td>${x.G}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${Math.round(x.pct * 100)}%</td><td><b>${R.fmt(x.BP)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">No league games with a result yet.</p>'}</section>`;
+}
+
+// Hot form (user decision, 13 Dec 2026): players above the board points their Lichess rating predicts. No marker below.
+function hotBox(hot, rated, mine) {
+  if (!rated) return '';
+  return `<h3>Hot form</h3><p class="sub">Players who score more board points than their Lichess rapid rating predicts (rating stored at the season start). Expected = board points × the Elo expected score against each opponent. Top ${hot.length || 10}.</p>
+  ${hot.length ? `<div class="scroll"><table class="lt hotf"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Rating</th><th>Opp. avg</th><th>G</th><th>Board pts</th><th>Expected</th><th>Above</th></tr></thead><tbody>${hot.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em></td><td>${esc(x.team)}</td><td>${x.rating}</td><td>${x.oppAvg}</td><td>${x.G}</td><td>${R.fmt(x.BP)}</td><td>${R.fmt(Math.round(x.xBP * 100) / 100)}</td><td><b>+${R.fmt(Math.round(x.plus * 100) / 100)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Nobody is above the rating yet.</p>'}
+  <h3>All players</h3>`;
 }
 
 // ------------------------------------------------------------------ playoffs
@@ -794,7 +811,7 @@ function vSetup() {
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button>${setup && me.allSeasons ? `<button class="ghost danger" data-act="delseason">Delete this season</button>` : ''}</div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
-  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
+  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
@@ -815,6 +832,7 @@ function vSetup() {
   ${N ? `<h3 id="su-captains">Captains and vice-captains</h3><p class="sub">The vice-captain has the same rights as the captain: lineups, substitutions and time slots of the team.</p><form class="capt" data-form="captains">${S.teams.map(T => { const opts = sel => T.players.filter(p => p.left == null).map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     return `<fieldset class="ct"><legend>${esc(T.name)}</legend><label class="fld">Captain<select name="c:${T.id}"${done ? ' disabled' : ''}><option value="">No captain</option>${opts(T.captainId)}</select></label><label class="fld">Vice-captain<select name="v:${T.id}"${done ? ' disabled' : ''}><option value="">No vice-captain</option>${opts(T.viceId)}</select></label></fieldset>`; }).join('')}
     ${done ? '' : '<div class="row"><button>Save captains</button></div>'}</form>` : ''}
+  ${N ? ratingsBox(s, done) : ''}
   ${N ? `<h3 id="su-fixtures">Fixtures</h3>${!S.fixtures.length ? `<p class="sub">Generate a ${s.legs === 2 ? 'double' : 'single'} round robin: ${R.leagueRounds(N, s.legs)} rounds.${N % 2 ? ' With an odd number of teams one team rests in each round.' : ''} ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first with home and away swapped.' : ''} Then set each round's two playing days and each match's colour code from the colour table.</p><div class="row"><button data-act="genfix">Generate fixtures</button></div>` : `<p class="sub">Colour 1: first-listed team is White on boards ${whiteBoards(s.leagueBoards)}. Colour 2: the reverse. Each round has two playing days. The Telegram bot reads results and sends reminders only on those days.</p>${setup ? '<div class="row"><button class="ghost" data-act="regenfix">Delete and regenerate fixtures</button></div>' : ''}
     ${fixtureRows(S, done)}`}` : ''}
   ${N && !done ? `<h3 id="su-mock">Mock rounds</h3><p class="sub">Practice rounds before the league starts, normally 2. Taking part is optional for teams and players. Teams are paired at random. Mock results show on Fixtures → Mock rounds and never count in the league table. Starting the season closes all mock rounds.</p>
@@ -822,6 +840,16 @@ function vSetup() {
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
   </section>`;
+}
+
+// Lichess rapid ratings for Hot form (migration 013). Stored at the season start; after the start only players
+// without a rating (replacements) get one, so the start ratings stay.
+function ratingsBox(s, done) {
+  const ps = S.teams.flatMap(T => T.players), has = ps.filter(p => p.rating).length, miss = ps.filter(p => !p.rating);
+  return `<h3 id="su-ratings">Lichess ratings (Hot form)</h3><p class="sub">The app reads each player's Lichess rapid rating and stores it. Player leaderboard → Hot form then lists the players who score more board points than their rating predicts. ${s.status === 'setup' ? 'Fetch the ratings just before you start the season. You can fetch again until the start.' : 'The season has started: a fetch fills only players without a rating, such as replacements.'}</p>
+  <div class="stats"><span>${has} of ${ps.length} players have a rating</span></div>
+  ${miss.length && has ? `<p class="note">No rating: ${miss.map(p => esc(p.name) + ' (' + esc(p.li) + ')').join(', ')}.</p>` : ''}
+  ${done ? '' : `<div class="row"><button class="ghost" data-act="ratings"${s.status !== 'setup' && !miss.length ? ' disabled' : ''}>Fetch Lichess ratings</button></div>`}${ui.ratingMsg ? `<p class="note">${esc(ui.ratingMsg)}</p>` : ''}`;
 }
 
 // Roster import in 3 steps: paste, check, import (user request, 13 Dec 2026). Nothing is imported until the check passes.
@@ -1171,6 +1199,12 @@ document.addEventListener('click', e => {
     a2.click(); URL.revokeObjectURL(a2.href); return;
   }
   if (a === 'copyroster') return act(copyRoster);
+  if (a === 'ratings') return act(async () => {
+    const ps = S.teams.flatMap(T => T.players).filter(p => S.season.status === 'setup' || !p.rating);
+    const got = await fetchLichessRatings(ps.map(p => p.li));
+    const n = Object.keys(got.ratings).length ? await store.setRatings(S.season.id, got.ratings) : 0;
+    ui.ratingMsg = `${n} ratings stored.${got.missing.length ? ` Not found or no rapid games on Lichess: ${got.missing.join(', ')}.` : ''}${got.prov.length ? ` Provisional (few rapid games): ${got.prov.join(', ')}.` : ''}`;
+  }, 'Lichess ratings fetched.');
   if (a === 'genfix' || a === 'regenfix') {
     if (a === 'regenfix' && !confirmTwice(el, 'Tap again: deletes all fixtures and lineups of this season')) return;
     // Shuffle team order so the draw is not alphabetical.

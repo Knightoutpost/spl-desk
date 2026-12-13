@@ -95,6 +95,7 @@ const HOSTS = `
 <li>Open <b>Setup</b>. Complete <b>Season rules</b>.</li>
 <li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram. Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Tap <b>Check roster</b>. Fix any line the check names. Tap <b>Import</b>.</li>
 <li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Tap <b>Save captains</b>.</li>
+<li>Open <b>Lichess ratings</b>. Tap <b>Fetch Lichess ratings</b> just before the start. The app stores each player's Lichess rapid rating for <b>Hot form</b> (Table → Players). After the start a fetch fills only players without a rating.</li>
 <li>Open <b>Fixtures</b>. Tap <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
 <li>Open <b>Mock rounds</b>. Set up the practice rounds.</li>
 <li>Tap <b>Start season</b>.</li>

@@ -337,6 +337,39 @@ export function playerBoard(S) {
     .sort((x, y) => y.BP - x.BP || y.pct - x.pct || y.W - x.W || x.name.localeCompare(y.name));
 }
 
+// Elo expected score of a player rated r against a player rated o.
+export const expectedScore = (r, o) => 1 / (1 + 10 ** ((o - r) / 400));
+
+// Hot form (user decision, 13 Dec 2026): players who score more board points than their Lichess rapid rating
+// (stored at the season start) predicts. Same games as playerBoard; a game counts only when both players have
+// a rating. Expected board points = board points × Elo expected score. Plus = board points − expected.
+// Only players with a plus above 0 are listed: nobody is marked for playing below the rating.
+// formRows returns every rated player (plus may be negative: for checks only, never shown).
+// hotForm keeps plus > 0. Order: plus, then games, then name. Returns at most `top` rows.
+export const hotForm = (S, top = 10) => formRows(S).filter(x => x.plus > 0.005).slice(0, top);
+export function formRows(S) {
+  const rows = {};
+  const row = (pid, t) => (rows[pid] ||= { id: pid, name: S.pm[pid]?.name || '?', t, team: S.teams[t]?.name || '', pot: S.pm[pid]?.pot || '', rating: S.pm[pid]?.rating, G: 0, BP: 0, xBP: 0, opp: 0 });
+  S.fixtures.forEach((m, r) => m.forEach((f, i) => {
+    if (forfeit(S, r, i)) return;
+    const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
+    if (!Lh || !La) return;
+    const res = S.results[r + '|' + i] || [];
+    S.season.bp.forEach((pt, b) => {
+      const x = res[b], hp = Lh.b[b], ap = La.b[b];
+      if (!x || x === 'X' || !hp || !ap) return;
+      const hr = S.pm[hp]?.rating, ar = S.pm[ap]?.rating;
+      if (!hr || !ar) return;
+      const sh = x === 'H' ? 1 : x === 'D' ? 0.5 : 0;
+      [[row(hp, f.h), sh, hr, ar], [row(ap, f.a), 1 - sh, ar, hr]].forEach(([P, s, me, op]) => {
+        P.G++; P.BP += pt * s; P.xBP += pt * expectedScore(me, op); P.opp += op;
+      });
+    });
+  }));
+  return Object.values(rows).map(x => ({ ...x, plus: x.BP - x.xBP, oppAvg: Math.round(x.opp / x.G) }))
+    .sort((x, y) => y.plus - x.plus || y.G - x.G || x.name.localeCompare(y.name));
+}
+
 // Board coverage in the league phase. Every current player must play each board at least
 // season.boardMin times (0 = no minimum). A replacement takes over the boards that the player he replaced
 // (and that player's own predecessors) already played. Each player's own games stay his own record.

@@ -7,4 +7,5 @@ HANDOFF*.md
 tests/season1-players.mjs
 tests/season2-players.mjs
 tests/season3-players.mjs
+tests/season4-players.mjs
 private/

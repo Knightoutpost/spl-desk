@@ -21,7 +21,7 @@ export function buildState(rows) {
   rows.players.forEach(sp => {
     const t = tIdx[sp.team_id];
     if (t == null) return;
-    const p = { id: sp.person.id, name: sp.person.name, li: sp.person.lichess, pot: sp.pot,
+    const p = { id: sp.person.id, name: sp.person.name, li: sp.person.lichess, pot: sp.pot, rating: sp.rating ?? null,
       left: sp.left_round ?? null, reason: sp.left_reason || null, joined: sp.joined_round ?? null };
     teams[t].players.push(p);
     pm[p.id] = { ...p, t };
@@ -30,7 +30,7 @@ export function buildState(rows) {
   // League rounds (0 to 99) go to the main state. Mock rounds (round < 0) go to state.mock, indexed from 0
   // (Mock round 1). Playoff stages (round >= 100) go to state.po, indexed from 0. Every lookup below routes
   // a row to its own part by its fixture.
-  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, rounds: [], results: {}, urls: {}, sources: {}, slots: {} });
+  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, savedBy: {}, rounds: [], results: {}, urls: {}, sources: {}, slots: {} });
   const L = part(), M = part(), PO = { ...part(), tiebreaks: {}, destiny: [] }, fx = {};
   const partOf = round => (round < 0 ? [M, MOCK_BASE] : round >= PLAYOFF_BASE ? [PO, PLAYOFF_BASE] : [L, 0]);
   [...rows.fixtures].sort((a, b) => a.round - b.round || a.slot - b.slot).forEach(f => {
@@ -55,6 +55,8 @@ export function buildState(rows) {
     if (!x) return;
     x.P.submitted.add(tIdx[s.team_id] + '|' + x.r);
     if (s.submitted_at) x.P.sentAt[tIdx[s.team_id] + '|' + x.r] = s.submitted_at;
+    // Who last saved the lineup (migration 013): only for readers who may see the lineup.
+    if (s.saved_by || s.saved_role) x.P.savedBy[tIdx[s.team_id] + '|' + x.r] = { name: s.saved_by || '', role: s.saved_role || '' };
     if (s.late && x.P === L) x.P.late.add(tIdx[s.team_id] + '|' + x.r);
   });
   [[L, 0], [M, MOCK_BASE], [PO, PLAYOFF_BASE]].forEach(([P, base]) => {
@@ -94,6 +96,24 @@ export function buildState(rows) {
   const shared = { season, teams, pm, tIdx, fx, replacements };
   return { ...shared, ...L, bonus, isMock: false, isPlayoff: false, mock: { ...shared, ...M, bonus: {}, isMock: true },
     po: { ...shared, ...PO, season: { ...season, bp: season.pbp }, bonus: {}, isMock: false, isPlayoff: true } };
+}
+
+// Lichess rapid ratings of many players (public API, no key; at most 300 IDs per call).
+// Returns { ratings: { lichessId: rating }, missing: [ids not found, closed, or with no rapid rating], prov: [ids whose rating is provisional] }.
+// A provisional rating is still stored: it is the best number Lichess has.
+export async function fetchLichessRatings(ids, fetchFn = globalThis.fetch) {
+  const want = [...new Set(ids.map(x => String(x).toLowerCase()))], ratings = {}, prov = [];
+  for (let k = 0; k < want.length; k += 300) {
+    const res = await fetchFn('https://lichess.org/api/users', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: want.slice(k, k + 300).join(',') });
+    if (!res.ok) throw new Error(`Lichess answered ${res.status}. Try again in a minute.`);
+    (await res.json()).forEach(u => {
+      const rp = u.perfs?.rapid;
+      if (u.disabled || u.tosViolation || !rp?.rating || !rp.games) return;
+      ratings[u.id] = Math.round(rp.rating);
+      if (rp.prov) prov.push(u.id);
+    });
+  }
+  return { ratings, missing: want.filter(x => !(x in ratings)), prov };
 }
 
 // ------------------------------------------------------------------ Supabase
@@ -146,7 +166,7 @@ export async function supabaseStore(url, key) {
       const season = ok(await sb.from('seasons').select('*').eq('id', id).single());
       const [teams, players, fixtures, bonus, rounds, replacements] = await Promise.all([
         sb.from('teams').select('*').eq('season_id', id).then(ok),
-        sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,person:people(id,name,lichess)').eq('season_id', id).then(ok),
+        sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,rating,rating_at,person:people(id,name,lichess)').eq('season_id', id).then(ok),
         sb.from('fixtures').select('*').eq('season_id', id).then(ok),
         sb.from('bonus').select('*').eq('season_id', id).then(ok),
         sb.from('rounds').select('*').eq('season_id', id).then(ok),
@@ -197,6 +217,8 @@ export async function supabaseStore(url, key) {
     async setLate(fixture, team, late) { ok(await sb.from('lineups').update({ late }).eq('fixture_id', fixture).eq('team_id', team)); },
     async setCaptain(teamId, personId) { ok(await sb.from('teams').update({ captain_id: personId || null }).eq('id', teamId)); },
     // Captain and vice-captain in one write, so a swap of the two passes the "two different players" check.
+    // Lichess rapid ratings by Lichess ID (migration 013). Returns the number of players changed.
+    async setRatings(seasonId, ratings) { return ok(await sb.rpc('set_ratings', { p_season: seasonId, p_ratings: ratings })); },
     async setCaptains(teamId, captain, vice) { ok(await sb.from('teams').update({ captain_id: captain || null, vice_captain_id: vice || null }).eq('id', teamId)); },
     async setBonus(seasonId, teamId, battle, place) {
       if (!place) ok(await sb.from('bonus').delete().eq('team_id', teamId).eq('battle', battle));
@@ -247,7 +269,8 @@ function demoSeed() {
     order.forEach((p, k) => {
       const half = k < 24 ? 0 : 1, pos = k % 24, rd = Math.floor(pos / 8), slot = pos % 8;
       const t = teams[rd % 2 ? 7 - slot : slot];
-      db.season_players.push({ season_id: season.id, person_id: p.id, team_id: t.id, pot: (half ? 'CD' : 'AB')[rd === 2 ? 1 : 0] });
+      db.season_players.push({ season_id: season.id, person_id: p.id, team_id: t.id, pot: (half ? 'CD' : 'AB')[rd === 2 ? 1 : 0],
+        rating: (half ? 1300 : 1650) + ((k * 137 + seed * 31) % 400) });   // demo Lichess rapid ratings (hot form)
     });
     teams.forEach(t => { t.captain_id = db.season_players.find(sp => sp.team_id === t.id).person_id; });
     const rr = roundRobin(8);
@@ -338,6 +361,13 @@ export function demoStore() {
   const fixture = id => db.fixtures.find(f => f.id === id) || fail('Match not found.');
   const seasonOf = f => db.seasons.find(s => s.id === f.season_id);
   const nLineups = id => db.lineups.filter(l => l.fixture_id === id).length;
+  // Who last saved a lineup, as submitted_lineups() in the database (migration 013).
+  const savedBy = l => {
+    if (!visible(l.fixture_id, l.team_id) || !l.submitted_by) return { saved_by: null, saved_role: null };
+    const t = db.teams.find(x => x.id === l.team_id), p = db.people.find(x => x.id === l.submitted_by);
+    const role = l.submitted_by === t?.captain_id ? 'C' : l.submitted_by === t?.vice_captain_id ? 'VC' : l.by_host ? 'host' : null;
+    return { saved_by: p?.name || null, saved_role: role };
+  };
     // Same locks as the database trigger: only hosts change a completed season or a closed round.
   const guard = f => {
     if (hostOf(f.id)) return;
@@ -499,7 +529,7 @@ export function demoStore() {
         season, fixtures, rounds: db.rounds.filter(r => r.season_id === id),
         teams: db.teams.filter(t => t.season_id === id),
         players: db.season_players.filter(x => x.season_id === id).map(x => ({ ...x, person: db.people.find(p => p.id === x.person_id) })),
-        submitted: db.lineups.filter(l => ids.has(l.fixture_id)).map(l => ({ fixture_id: l.fixture_id, team_id: l.team_id, late: !!l.late, submitted_at: l.submitted_at })),
+        submitted: db.lineups.filter(l => ids.has(l.fixture_id)).map(l => ({ fixture_id: l.fixture_id, team_id: l.team_id, late: !!l.late, submitted_at: l.submitted_at, ...savedBy(l) })),
         lineups: db.lineups.filter(l => ids.has(l.fixture_id) && vis(l)),
         substitutions: db.substitutions.filter(x => ids.has(x.fixture_id) && visible(x.fixture_id, x.team_id)),
         results: db.results.filter(x => ids.has(x.fixture_id)),
@@ -528,8 +558,9 @@ export function demoStore() {
       if (!hostOf(fid) && !mock && !isPO(f) && ffAt && Date.now() >= ffAt.getTime() && !db.lineups.some(x => x.fixture_id === fid && x.team_id === team))
         fail('It is past 13:00 IST on playing day 1, so the missing lineup is a forfeit. Only a host can change that.');
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team), old = l && [...l.boards];
-      if (l) Object.assign(l, { boards: [...boards], submitted_at: new Date().toISOString() });
-      else db.lineups.push({ fixture_id: fid, team_id: team, boards: boards.map(x => x || null), late: isRevealed(f) && !mock && !isPO(f), submitted_at: new Date().toISOString() });
+      const by = { submitted_by: meId() || 'host', by_host: isAdmin() };
+      if (l) Object.assign(l, { boards: [...boards], submitted_at: new Date().toISOString(), ...by });
+      else db.lineups.push({ fixture_id: fid, team_id: team, boards: boards.map(x => x || null), late: isRevealed(f) && !mock && !isPO(f), submitted_at: new Date().toISOString(), ...by });
       const e = !hostOf(fid) && !mock && !isPO(f) && seqErr(f.season_id, team);
       if (e) { if (l) l.boards = old; else db.lineups.pop(); fail(e); }
       save();
@@ -779,6 +810,21 @@ export function demoStore() {
       needAdmin();
       if (personId && !db.season_players.some(x => x.team_id === teamId && x.person_id === personId && x.left_round == null)) fail('The captain must be a player on the team. A player who left cannot be captain.');
       db.teams.find(x => x.id === teamId).captain_id = personId || null; save();
+    },
+    // As set_ratings() in the database (migration 013).
+    async setRatings(sid, ratings) {
+      const s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
+      needAdmin();
+      if (s.status === 'completed') fail('This season is completed. Its ratings stay as stored.');
+      Object.entries(ratings).forEach(([k, v]) => { if (!Number.isInteger(v) || v < 400 || v > 3500) fail(`Rating of ${k} must be a whole number from 400 to 3500.`); });
+      const low = Object.fromEntries(Object.entries(ratings).map(([k, v]) => [k.toLowerCase(), v]));
+      let n = 0;
+      db.season_players.filter(x => x.season_id === sid).forEach(sp => {
+        const li = db.people.find(p => p.id === sp.person_id)?.lichess;
+        if (li in low && (s.status === 'setup' || sp.rating == null)) { sp.rating = low[li]; sp.rating_at = new Date().toISOString(); n++; }
+      });
+      save();
+      return n;
     },
     async setCaptains(teamId, captain, vice) {
       needAdmin();

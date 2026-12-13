@@ -165,6 +165,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 5. **Generate fixtures** (legs × (teams − 1) rounds; leg 2 repeats leg 1 with home and away swapped). Set the two playing days of each round, and each match's colour code from the colour table.
 6. Optional: **Add mock round 1** and **Add mock round 2**, set their playing days, and announce them. Captains and players can now sign in and play them.
 7. **Start season**. It refuses when the roster does not fit the season, or when the board minimum is above the highest possible one. It closes the mock rounds. This completes the season in progress. Captains and players can now sign in with the email in the roster.
+7a. Before the start: **Setup → Lichess ratings → Fetch Lichess ratings**. The app stores each player's Lichess rapid rating. **Table → Players → Hot form** lists players who score more board points than the rating predicts (no marker for players below it). After the start a fetch fills only players without a rating.
 8. After each round: **Fixtures → Close Round N**.
 9. After the last round and the bonus places: **Complete season**.
 
@@ -178,7 +179,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1 |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |
