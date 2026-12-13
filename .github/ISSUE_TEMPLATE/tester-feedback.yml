@@ -1,0 +1,72 @@
+name: Tester feedback
+description: Report a problem or an idea from testing SPL League Desk.
+labels: ["tester-feedback", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Do not write emails, phone numbers or other private data here: this repository is public.
+        If an open issue already covers your point, add a comment there instead.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Area of the app
+      options:
+        - Sign-in, registration, hosts, captains (identity-hosts)
+        - Seasons and Setup (seasons-setup)
+        - Joining a season, waitlist, seeding (entries-seeding)
+        - Auction (auction)
+        - Fixtures, rounds, mock rounds, time windows (fixtures-rounds)
+        - Lineups, Jokers, substitutions, replacements (lineups-jokers)
+        - Results, league table, leaderboard, Hot form (results-standings)
+        - Playoffs (playoffs)
+        - Telegram bot (bot)
+        - Navigation, Home, Rules, Guide, look and feel (ui-shell)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options:
+        - Something is wrong (bug)
+        - Hard to use or confusing (UX)
+        - Idea or request
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: I was using the app as
+      options:
+        - Visitor (not signed in)
+        - Player
+        - Captain or vice-captain
+        - Host
+        - Demo mode (act as)
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Android phone, Chrome
+  - type: textarea
+    id: steps
+    attributes:
+      label: What I did
+      description: Steps, in order. Give the screen name (for example Fixtures > R3).
+      placeholder: |
+        1. Open My team.
+        2. Tap R4.
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What I expected
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Add a screenshot if you can. Crop out private data first.
