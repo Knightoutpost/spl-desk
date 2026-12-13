@@ -99,7 +99,20 @@ const CAPTAINS = `
 <li>Tell a host if a player is disqualified or leaves for an emergency.</li>
 <li>The host adds the replacement.</li>
 <li>Pick lineups as usual.</li>
-</ol>`;
+</ol>
+<h3>Auction (captains)</h3>
+<ol>
+<li>Open <b>More → Auction</b>. Anyone can watch. Sign in as a captain to bid.</li>
+<li>The <b>Lot</b> tab shows the player, the pot, the base price, the price now, the leader and a 15-second clock. Each bid resets the clock.</li>
+<li>Tap <b>Bid</b>. The button shows the next price: base price first, then +0.25L (A/B) or +0.20L (C/D). A button that is grey shows the reason.</li>
+<li>Your max bid is on the screen. It is your wallet minus the money the app reserves for your open slots. <b>Pots</b> shows the numbers, so you can check it.</li>
+<li>When the clock ends, the server sells to the leader. <b>Sold</b> shows for 5 seconds. When only one team can take a player, the app sells him to that team at base price (auto-sale).</li>
+<li>A player without a bid comes up again in <b>Round 2</b>.</li>
+<li>Then the pick round runs. On your turn, tap <b>Pick</b> on a legal player. You have 60 seconds. After that the app picks the cheapest legal player for you.</li>
+<li><b>Teams</b> shows every team: pot counts, both wallets, reserves, max bid, average rating and players. <b>Log</b> shows every step and a TSV download.</li>
+<li>The seed hash is on every tab. After the auction, the seed shows and anyone can tap <b>Check draw</b>.</li>
+</ol>
+`;
 
 const HOSTS = `
 <h3>First sign-in</h3>
@@ -192,7 +205,18 @@ const HOSTS = `
 <ul>
 <li>Captains can use a Destiny Swap within 2 hours after the lineups show.</li>
 <li>In a tiebreak, a host can pick the player if several players share the fewest league games.</li>
-</ul>`;
+</ul>
+<h3>Auction (hosts)</h3>
+<ol>
+<li>Open <b>Setup → Seeding</b>. When every start check line passes, tap <b>Create teams</b>. The app makes one team per captain and shows the seed hash. Seeding is then fixed.</li>
+<li>Before the start you can undo the teams. Enter a public reason of at least 5 characters. Tap <b>Undo teams</b>.</li>
+<li>Tap <b>Start auction</b>. Open <b>More → Auction</b> to run it.</li>
+<li><b>Pause</b> stops the clock. <b>Resume</b> gives the lot its remaining time.</li>
+<li><b>Undo last sale</b> works after a sale (not an auto-sale), before the next lot. Pause first, so the form stays. Enter a public reason. The same player comes up again at his base price.</li>
+<li>You can bid or pick for any team. Choose the team. The log shows your name.</li>
+<li>After the auction, tap <b>Check draw</b>. The app recomputes every lot from the revealed seed.</li>
+</ol>
+`;
 
 export function guideHtml(role, tc = '10+5') {
   const open = (r) => (role === r || (role !== 'captain' && role !== 'host' && r === 'player') ? ' open' : '');

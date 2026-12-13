@@ -6,7 +6,7 @@ import { guideHtml } from './guide.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VIEWS = { home: 'Home', more: 'More', fixtures: 'Fixtures', team: 'My team games', boards: 'Board coverage', table: 'League table', players: 'Player leaderboard', playoffs: 'Playoffs', mock: 'Mock rounds', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', setup: 'Setup' };
+const VIEWS = { home: 'Home', more: 'More', fixtures: 'Fixtures', team: 'My team games', boards: 'Board coverage', table: 'League table', players: 'Player leaderboard', playoffs: 'Playoffs', mock: 'Mock rounds', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', auction: 'Auction', setup: 'Setup' };
 const RES = [['', 'Result'], ['H', '1–0'], ['D', '½–½'], ['A', '0–1'], ['X', 'Both absent']];
 const RES_TXT = { H: '1–0', D: '½–½', A: '0–1', X: 'Both absent', Z: 'Discarded' };
 
@@ -87,6 +87,7 @@ async function reload() {
   LG = await store.loadSeason(s.id);
   loadedAt = Date.now();
   await loadEntries();
+  if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else AU = { ...AU, st: null, sig: '' };
   // Organizers (hosts.permanent) are hosts of every season; a season host only of his own season.
   if (me) me.isAdmin = !!me.allSeasons || (me.hostSeasons || []).includes(LG.season.id);
   if (ui.t >= LG.teams.length) ui.t = 0;
@@ -228,11 +229,11 @@ const GROUPS = [
   { k: 'team', label: 'My team', ic: '♜', views: ['team'] },
   { k: 'fixtures', label: 'Fixtures', ic: '▦', views: ['fixtures', 'mock', 'playoffs'] },
   { k: 'table', label: 'Table', ic: '☰', views: ['table', 'players', 'boards'] },
-  { k: 'more', label: 'More', ic: '⋯', views: ['more', 'rules', 'guide', 'seasons', 'setup'] },
+  { k: 'more', label: 'More', ic: '⋯', views: ['more', 'rules', 'guide', 'seasons', 'auction', 'setup'] },
 ];
-const SHORT = { fixtures: 'League', mock: 'Mock rounds', playoffs: 'Playoffs', table: 'Teams', players: 'Players', boards: 'Board coverage', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', setup: 'Setup' };
+const SHORT = { fixtures: 'League', mock: 'Mock rounds', playoffs: 'Playoffs', table: 'Teams', players: 'Players', boards: 'Board coverage', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', auction: 'Auction', setup: 'Setup' };
 const groupOf = v => GROUPS.find(g => g.views.includes(v)) || GROUPS[0];
-const viewShown = v => (v !== 'setup' || !!me?.isAdmin) && (v !== 'mock' || hasMock());
+const viewShown = v => (v !== 'setup' || !!me?.isAdmin) && (v !== 'mock' || hasMock()) && (v !== 'auction' || !!AU.st);
 const href = v => `#/${esc(ui.slug)}/${v}`;
 function groupSwitch() {
   const vs = groupOf(ui.view).views.filter(v => v !== 'more' && viewShown(v));
@@ -251,10 +252,10 @@ const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && x.statu
   .map(x => `<a class="card entry" href="#/${esc(x.slug)}/home"><h3>Entries are open for ${esc(x.name)}</h3><p class="sub">Read the rules and join.</p></a>`).join('');
 
 function vHome() {
-  if (!LG.fixtures.length) return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${entriesCard()}${captainCard()}${S.teams.length ? miniTable(null) : ''}</section>`;
+  if (!LG.fixtures.length) return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${auctionCard()}${entriesCard()}${captainCard()}${S.teams.length ? miniTable(null) : ''}</section>`;
   const t = myTeam() ?? (me ? S.teams.findIndex(T => me.captainOf.includes(T.id)) : -1), mine = t != null && t >= 0 ? t : null;
   const r = homeRound();
-  return `<section class="band home">${statusNote()}${otherEntriesCard()}${entriesCard()}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with the email the hosts have for you. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
+  return `<section class="band home">${statusNote()}${otherEntriesCard()}${auctionCard()}${entriesCard()}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with the email the hosts have for you. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
   ${roundList(r)}${miniTable(mine)}</section>`;
 }
 
@@ -325,7 +326,7 @@ function miniTable(mine) {
 function vMore() {
   const items = [['rules', 'Rules', 'Tournament rules and this season’s settings.'], ['guide', 'Guide', 'How the app works for players, captains and hosts.'],
     ['boards', 'Board coverage', 'Games per board for every player of a team.'], ['players', 'Player leaderboard', 'Board points of every player.'],
-    ['seasons', 'Seasons', 'Every season, past and upcoming.'], ...(me?.isAdmin ? [['setup', 'Setup', 'Hosts: season rules, roster, captains, fixtures, hosts.']] : [])];
+    ['seasons', 'Seasons', 'Every season, past and upcoming.'], ...(AU.st ? [['auction', 'Auction', 'Live board: lot, teams, pots and the public log.']] : []), ...(me?.isAdmin ? [['setup', 'Setup', 'Hosts: season rules, roster, captains, fixtures, hosts.']] : [])];
   return `<section class="band"><h2>More</h2><div class="menu">${items.map(([v, t, d]) => `<a class="card" href="${href(v)}"><b>${t}</b><span>${d}</span></a>`).join('')}</div></section>`;
 }
 
@@ -957,7 +958,244 @@ function seedBox() {
     <div class="row"><button${dis}>Save pots, prices and wallets</button></div></form>
   <h4>Teams at the auction start</h4>${seedTeamsHtml()}
   <h4>Start check</h4>${seedCheckHtml()}
+  ${auctionSetup()}
   <h4>Seeding log</h4>${seedLogHtml()}`;
+}
+
+// ------------------------------------------------------------------ auction (migration 017, phases 3 and 4)
+
+// Poll every AUCTION_POLL_ACTIVE_MS for hosts and for captains of a team in this auction; every AUCTION_POLL_OTHER_MS for everyone else
+// (signed out or a plain player; Realtime also triggers a poll). Each own action polls once at once. auction_state is heavy on the free plan.
+const AUCTION_POLL_ACTIVE_MS = 2000;
+const AUCTION_POLL_OTHER_MS = 5000;
+const AUCTION_CLOCK_MS = 250;
+// AU = the auction state of the loaded season (null = no teams yet), offset = server clock minus local clock, log = auction_log rows, check = Check draw result.
+let AU = { st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null };
+const AUT = { sid: null, poll: null, clock: null, unsub: null, busy: false, last: 0 };
+const AU_TABS = [['lot', 'Lot'], ['teams', 'Teams'], ['pots', 'Pots'], ['log', 'Log']];
+const AU_HOW = { captain: 'captain', bid: 'bid', auto: 'auto-sale', pick: 'pick', timeout: 'pick (time out)' };
+const srvNow = () => Date.now() + AU.offset;
+const auStatus = () => AU.st?.auction.status || null;
+const auOpen = () => ['ready', 'live', 'paused'].includes(auStatus());
+const auTeam = id => AU.st?.teams.find(t => t.team_id === id);
+const auName = id => auTeam(id)?.name || '?';
+const auMine = () => (me && AU.st ? AU.st.teams.filter(t => me.captainOf.includes(t.team_id)) : []);
+const auActive = () => !!me && (!!me.isAdmin || auMine().length > 0);
+const auPhase = a => (a.status === 'done' ? 'Auction complete' : a.phase === 'r1' ? 'Round 1' : a.phase === 'r2' ? 'Round 2' : 'Pick round');
+const auPill = s => ({ ready: pill('warn', 'Ready'), live: pill('ok', 'Live'), paused: pill('warn', 'Paused'), done: pill('', 'Done') }[s] || '');
+const istSec = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
+const auTyping = () => { const el = document.activeElement; return !!el && !!el.closest?.('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); };
+
+// Loads the state. Returns true when it changed. A store without the auction (migration 017 missing) gives no auction.
+async function auctionLoad() {
+  if (!store.auctionState || !LG) return false;
+  if (AU.sid !== LG.season.id) AU = { st: null, sid: LG.season.id, sig: '', offset: 0, log: [], logV: -1, check: null };
+  let st = null;
+  try { st = await store.auctionState(LG.season.id); } catch (e) { if (AU.st) throw e; }
+  const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
+  AU.sig = sig; AU.st = st;
+  if (st) AU.offset = Date.parse(st.now) - Date.now();
+  if (st && ui.atab === 'log' && AU.logV !== st.auction.version) { AU.log = await store.auctionLog(LG.season.id); AU.logV = st.auction.version; }
+  return changed;
+}
+
+// After a load: when the auction ended, the teams changed, so load the season again.
+async function auctionSettled(prev) { if (prev && prev !== 'done' && auStatus() === 'done') await reload(); }
+
+// One own action (bid, pick, pause, undo, start): run it, then poll once at once.
+async function aact(fn, okMsg) {
+  if (ui.busy) return;
+  ui.busy = true;
+  const prev = auStatus();
+  try { await fn(); if (okMsg) say(okMsg); await auctionLoad(); await auctionSettled(prev); }
+  catch (e) { say(e.message || String(e), true); try { await auctionLoad(); } catch { /* keep the old screen */ } }
+  ui.busy = false;
+  render();
+}
+
+async function auctionPoll() {
+  if (AUT.busy || !AUT.sid || ui.busy) return;
+  AUT.busy = true; AUT.last = Date.now();
+  try {
+    const prev = auStatus(), changed = await auctionLoad();
+    await auctionSettled(prev);
+    if (changed && !auTyping()) render();
+  } catch { /* offline for a moment: the next poll tries again */ }
+  AUT.busy = false;
+}
+
+function auctionStop() {
+  clearTimeout(AUT.poll); clearInterval(AUT.clock);
+  try { AUT.unsub?.(); } catch { /* ignore */ }
+  Object.assign(AUT, { sid: null, poll: null, clock: null, unsub: null, busy: false });
+}
+
+// Timers and subscription run only while the Auction view is open and the auction is ready, live or paused.
+function auctionRun() {
+  const want = ui.view === 'auction' && LG && AU.st && auOpen() ? LG.season.id : null;
+  if (want === AUT.sid) return;
+  auctionStop();
+  if (!want) return;
+  AUT.sid = want;
+  AUT.clock = setInterval(clockTick, AUCTION_CLOCK_MS);
+  try { AUT.unsub = store.auctionListen ? store.auctionListen(want, () => auctionPoll()) : null; } catch { AUT.unsub = null; }
+  const loop = () => { AUT.poll = setTimeout(async () => { await auctionPoll(); if (AUT.sid === want) loop(); }, auActive() ? AUCTION_POLL_ACTIVE_MS : AUCTION_POLL_OTHER_MS); };
+  loop();
+}
+
+// Every 250 ms: redraw only the countdowns. When a clock reaches zero, poll at once so the result shows without a wait.
+function clockTick() {
+  const a = AU.st?.auction;
+  if (!a) return;
+  const ref = a.status === 'paused' && a.paused_at ? Date.parse(a.paused_at) : srvNow();
+  document.querySelectorAll('[data-cd]').forEach(el => {
+    const s = Math.max(0, (+el.dataset.cd - ref) / 1000);
+    el.textContent = s.toFixed(1) + ' s';
+    el.classList.toggle('low', s <= 5 && a.status === 'live');
+  });
+  const end = a.status !== 'live' ? null : a.phase === 'pick' ? a.pick_ends_at : a.lot_state === 'bidding' ? a.lot_ends_at : a.lot_state === 'closed' ? a.next_at : null;
+  if (end && srvNow() >= Date.parse(end) + 150 && Date.now() - AUT.last > 800) auctionPoll();
+}
+
+const cd = t => `<span class="cd" data-cd="${Date.parse(t)}">…</span>`;
+
+function auHost() {
+  if (!me?.isAdmin) return '';
+  const a = AU.st.auction, canUndo = ['live', 'paused'].includes(a.status) && a.phase !== 'pick' && a.lot_state === 'closed' && a.lot_result === 'sold';
+  const btns = a.status === 'ready' ? '<button data-act="aucstart">Start auction</button>' : a.status === 'live' ? '<button data-act="aucpause" data-on="1">Pause</button>'
+    : a.status === 'paused' ? '<button data-act="aucpause" data-on="0">Resume</button>' : '';
+  if (!btns && !canUndo) return '';
+  return `<div class="card"><div class="k">Host controls</div><div class="row">${btns}</div>
+    ${canUndo ? `<form class="cfg" data-form="aucundo"><label class="fld">Undo the last sale: reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off" value="${esc(ui.undoReason || '')}"></label>
+      <div class="row"><button class="ghost danger">Undo last sale</button></div><p class="note">A sale shows for 5 seconds. Pause first, so this form stays. The same player comes up again at his base price.</p></form>` : ''}</div>`;
+}
+
+function auDone() {
+  const a = AU.st.auction;
+  if (a.status !== 'done') return '';
+  const c = AU.check;
+  return `<div class="card"><h3>Auction complete</h3><p class="sub">The seed is revealed. Anyone can recompute every lot from it.</p><div class="row"><button data-act="auccheck">Check draw</button></div>
+    ${c ? `<div class="alert ${c.ok ? 'good' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}</div>`;
+}
+
+// The result of a closed lot, for 5 seconds.
+function auResult(a, lot) {
+  const who = a.lot_result === 'sold' ? auTeam(a.lot_leader) : AU.st.teams.find(t => t.players.some(p => p.person_id === lot.person_id));
+  const txt = a.lot_result === 'sold' ? `Sold to ${who?.name || '?'} for ${lakh(a.lot_price)}`
+    : a.lot_result === 'auto' ? `Auto-sale to ${who?.name || '?'} at ${lakh(lot.base)}: only this team can take him`
+      : a.phase === 'r1' ? 'Round 2: no bid. He comes up again at his base price.' : 'No bid. He goes to the pick round.';
+  return `<div class="result${a.lot_result === 'nobid' ? ' r2' : ''}">${esc(txt)}</div>${a.next_at ? `<p class="sub">Next lot in ${cd(a.next_at)}</p>` : ''}`;
+}
+
+// The team the signed-in person bids or picks for: own team(s); a host can use any team.
+function auChoice() {
+  const list = me?.isAdmin ? AU.st.teams : auMine();
+  const sel = list.find(t => t.team_id === ui.abid) || list[0] || null;
+  const pickSel = list.length > 1 ? `<label class="fld">For team<select data-act="aubidteam">${list.map(t => `<option value="${esc(t.team_id)}"${t === sel ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>` : '';
+  return { list, sel, pickSel, host: !!me?.isAdmin };
+}
+
+function auBidBox(a, lot) {
+  const { list, sel, pickSel, host } = auChoice();
+  if (!list.length) return `<p class="note">${me ? 'You are not a captain in this auction. You can watch.' : 'Read only. Captains sign in to bid.'}</p>`;
+  const next = lot.next_bid;
+  const why = a.status !== 'live' ? 'The auction is paused.' : a.lot_state !== 'bidding' ? 'This lot is closed.' : a.lot_leader === sel.team_id ? `${sel.name} leads.`
+    : sel.max_bid == null ? `${sel.name} cannot take this player (team shape or pot rule). See Pots.` : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
+  return `${pickSel}${host ? '<p class="note">You are a host. You bid on behalf of the team. The log shows your name.</p>' : ''}
+    <p><b>${esc(sel.name)}</b>: max bid on this lot <b>${sel.max_bid == null ? 'none (cannot take him)' : lakh(sel.max_bid)}</b>. Wallets A/B ${lakh(sel.wallet_ab)}, C/D ${lakh(sel.wallet_cd)}.</p>
+    <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}`;
+}
+
+function auPickBox(a) {
+  const st = AU.st, tid = a.pick_order?.[a.pick_turn - 1], team = auTeam(tid);
+  const order = (a.pick_order || []).map(id => (id === tid ? `<b>${esc(auName(id))}</b>` : esc(auName(id)))).join(', ');
+  if (!team) return `<div class="card"><div class="k">Pick round</div><p class="sub">No team can pick now.${a.status === 'paused' ? ' The auction is paused. A host checks the pots and the wallets.' : ''}</p><p class="note">Order: ${order}</p></div>`;
+  const legal = st.unsold.filter(u => (u.takers || []).includes(team.idx));
+  const can = a.status === 'live' && !!me && (me.isAdmin || me.captainOf.includes(tid));
+  return `<div class="card"><div class="k">Pick round · pick ${a.pick_no}</div><div class="big">${esc(team.name)} picks</div>
+    <div class="clock" data-cd="${Date.parse(a.pick_ends_at)}">…</div>
+    <p class="sub">The team picks one player at his base price. When the 60 seconds end, the app picks the cheapest legal player. Order: ${order}. ${st.unsold.length} players are left.</p>
+    ${can && me.isAdmin && !me.captainOf.includes(tid) ? '<p class="note">You are a host. You pick on behalf of the team. The log shows your name.</p>' : ''}
+    <div class="scroll"><table class="tg"><thead><tr>${can ? '<th></th>' : ''}<th>Player</th><th>Pot</th><th>Rank</th><th>Rating</th><th>Base</th></tr></thead><tbody>${legal.map(u =>
+      `<tr>${can ? `<td><button class="sm" data-act="aupick" data-team="${esc(tid)}" data-id="${esc(u.person_id)}">Pick</button></td>` : ''}<td>${esc(u.name)}</td><td>${potPill(u)}</td><td>${u.rank}</td><td>${u.rating ?? '–'}</td><td>${lakh(u.base)}</td></tr>`).join('')}</tbody></table></div>
+    ${legal.length ? '' : '<p class="note">This team has no legal pick.</p>'}</div>`;
+}
+
+function auLot() {
+  const st = AU.st, a = st.auction, lot = st.lot;
+  if (a.status === 'ready') return `<div class="card"><p class="sub">The auction has not started. ${me?.isAdmin ? 'Tap Start auction above.' : 'A host starts it. This page updates by itself.'}</p></div>`;
+  if (a.status === 'done') return '<div class="card"><p class="sub">The auction is complete. Teams shows the squads. Log shows every step.</p></div>';
+  if (a.phase === 'pick') return auPickBox(a);
+  if (!lot) return '<div class="card"><p class="sub">Waiting for the next lot…</p></div>';
+  const closed = a.lot_state === 'closed';
+  return `<div class="card"><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div>
+    <div class="row">${potPill(lot)}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
+    <div class="stats"><span>Base ${lakh(lot.base)}</span><span>Price ${a.lot_price == null ? 'no bid yet' : lakh(a.lot_price)}</span><span>Leader ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
+    ${closed ? auResult(a, lot) : `<div class="clock" data-cd="${Date.parse(a.lot_ends_at)}">…</div>${auBidBox(a, lot)}`}
+    ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+}
+
+function auTeams() {
+  const st = AU.st, a = st.auction, bidding = a.lot_state === 'bidding' && a.phase !== 'pick' && a.status !== 'done';
+  const mine = new Set(auMine().map(t => t.team_id));
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Team</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Wallet A/B</th><th>Wallet C/D</th><th>Reserve A/B</th><th>Reserve C/D</th><th>Max bid now</th><th>Avg rating</th></tr></thead><tbody>${st.teams.map(t =>
+    `<tr${mine.has(t.team_id) ? ' class="mine"' : ''}><td>${esc(t.name)}</td>${t.cnt.map(n => `<td>${n}</td>`).join('')}<td>${lakh(t.wallet_ab)}</td><td>${lakh(t.wallet_cd)}</td><td>${t.reserve_ab == null ? 'none' : lakh(t.reserve_ab)}</td><td>${t.reserve_cd == null ? 'none' : lakh(t.reserve_cd)}</td>
+    <td>${bidding ? (t.max_bid == null ? 'cannot' : lakh(t.max_bid)) : '–'}</td><td>${t.avg_rating ?? '–'}</td></tr>`).join('')}</tbody></table></div>
+  <p class="note">Wallets are what is left. Reserve = money the team must keep for its open slots. Max bid = wallet minus the reserve after this purchase.</p>
+  ${st.teams.map(t => `<details data-k="aut-${esc(t.team_id)}"${ui.open['aut-' + t.team_id] ? ' open' : ''}><summary><b>${esc(t.name)}</b> · ${esc(t.captain || '')} · ${t.players.length} players</summary><ul class="plist">${t.players.map(p =>
+    `<li>${esc(p.name)} (${esc(p.pot)}) · ${p.how === 'captain' ? 'captain' : `${lakh(p.price)} · ${esc(AU_HOW[p.how] || p.how)}`}</li>`).join('')}</ul></details>`).join('')}`;
+}
+
+function auPots() {
+  const st = AU.st;
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Base prices left (lakh)</th></tr></thead><tbody>${st.pots.map(p =>
+    `<tr><td>${esc(p.pot)}</td><td>${p.left}</td><td>${p.need}</td><td class="${p.spare < 0 ? 'bad' : ''}">${p.spare}</td><td class="wrap">${p.bases.map(lakh).join(', ') || '–'}</td></tr>`).join('')}</tbody></table></div>
+  <p class="note">Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the base price after the cheaper players that other teams may still take, plus one bid step.</p>`;
+}
+
+function auLogTsv(rows) {
+  const clean = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  const head = ['Id', 'Time (IST)', 'Kind', 'Lot', 'Phase', 'Pot', 'Team', 'Price', 'By', 'Detail', 'Reason', 'Candidates', 'Index', 'Previous close ms', 'Close ms'];
+  return [head, ...rows.map(r => [r.id, istSec(r.at), r.kind, r.lot_no, r.phase, r.pot, r.team_id ? auName(r.team_id) : '', r.price, r.by_name, r.detail, r.reason, r.n, r.idx, r.prev_ms, r.close_ms])]
+    .map(r => r.map(clean).join('\t')).join('\n') + '\n';
+}
+
+function auLog() {
+  const rows = [...AU.log].reverse(), shown = rows.slice(0, 150);
+  return `<div class="row"><button class="ghost sm" data-act="auclogdl">Download log (TSV)</button></div>
+  <div class="scroll"><table class="tg"><thead><tr><th>Lot</th><th>Time (IST)</th><th>By</th><th>Detail</th><th>Reason</th></tr></thead><tbody>${shown.map(l =>
+    `<tr><td>${l.lot_no ?? ''}</td><td>${esc(istSec(l.at).slice(5))}</td><td>${esc(l.by_name)}</td><td class="wrap">${esc(l.detail)}</td><td class="wrap">${esc(l.reason || '')}</td></tr>`).join('')}</tbody></table></div>
+  <p class="note">${rows.length > shown.length ? `Showing the newest ${shown.length} of ${rows.length} steps. The download has all of them.` : `${rows.length} steps.`}</p>`;
+}
+
+function vAuction() {
+  if (!AU.st) return `<section class="band"><h2>Auction</h2><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
+  const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
+  return `<section class="band auc"><div class="row sp"><h2>Auction · ${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
+  <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
+  <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
+  ${auHost()}${auDone()}
+  <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>
+  ${{ lot: auLot, teams: auTeams, pots: auPots, log: auLog }[tab]()}</section>`;
+}
+
+// Home: a card while the auction is ready, live or paused.
+const auctionCard = () => (AU.st && auOpen() ? `<a class="card entry" href="${href('auction')}"><h3>The auction is ${{ ready: 'ready', live: 'live', paused: 'paused' }[auStatus()]}</h3>
+  <p class="sub">${auStatus() === 'ready' ? 'The teams are set. Watch the auction here when it starts.' : `${esc(auPhase(AU.st.auction))}${AU.st.auction.lot_no ? `, lot ${AU.st.auction.lot_no}` : ''}. Tap to watch or bid.`}</p></a>` : '');
+
+// Setup → Seeding: create the teams, then start the auction.
+function auctionSetup() {
+  const a = AU.st?.auction;
+  if (!a) {
+    const bad = SD.check.filter(c => !c.ok), ok = !!SD.check.length && !bad.length && !seedLocked();
+    return `<h4>Create teams</h4><p class="sub">One team per accepted captain: Team A, Team B and so on, in captain rank order. Each team gets its two wallets. The server makes a secret seed and shows its hash. Seeding is then fixed. You can undo the teams until the auction starts.</p>
+      <div class="row"><button data-act="auccreate"${ok ? '' : ' disabled'}>Create teams</button></div>
+      ${ok ? '' : `<p class="note">${seedLocked() ? 'Teams already exist from a roster import, so the auction cannot create teams.' : bad.length ? `Not yet. ${bad.map(c => `${c.label}: ${c.detail}`).join(' ')}` : 'The start check has no result yet.'}</p>`}`;
+  }
+  return `<h4>Auction</h4><p class="sub">Teams created. Status: ${esc(a.status)}. Seed hash <code>${esc(a.seed_hash)}</code></p>
+    <div class="row">${a.status === 'ready' ? '<button data-act="aucstart">Start auction</button>' : ''}<a class="more" href="${href('auction')}">Open the auction</a></div>
+    ${a.status === 'ready' ? `<form class="cfg" data-form="aucundoteams"><label class="fld">Reason to undo the teams (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label>
+      <div class="row"><button class="ghost danger">Undo teams</button></div></form>` : ''}`;
 }
 
 // Bands from the form: [[to, lakh], ..., [null, lakh]]. The last row has no rank field.
@@ -1288,10 +1526,11 @@ function render() {
   if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); toast(); return; }
   const body = !S
     ? `<section class="band"><h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
-    : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, setup: vSetup }[ui.view] || vFixtures)();
+    : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = (S ? groupSwitch() : '') + body;
   reapplyPend();
   toast();
+  auctionRun();
 }
 
 // ------------------------------------------------------------------ actions
@@ -1321,6 +1560,7 @@ document.addEventListener('change', e => {
   if (!a) return;
   if (a === 'season') { if (!leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
   if (a === 'actas') { if (!leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
+  if (a === 'aubidteam') { ui.abid = el.value; render(); return; }
   if (a === 'tick') { const o = el.form?.elements[el.name === 'captain' ? 'host' : 'captain']; if (el.checked && o) o.checked = false; return; }   // captain and host exclude each other
   if (a === 'rppick') { const x = waitlist().find(w => String(w.n) === el.value), f = el.form; if (x) { f.elements.name.value = x.name; f.elements.lichess.value = x.lichess; } return; }
   if (PEND_ACTS.has(a)) { markPending(el); return; }
@@ -1347,6 +1587,7 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('input', e => {
+  if (e.target.name === 'reason' && e.target.form?.dataset.form === 'aucundo') ui.undoReason = e.target.value;
   if (e.target.id === 'csv') { ui.csv = e.target.value; if (ui.rc) { ui.rc = null; ui.rcDone = false; const b = $('#rcheck'); if (b) b.innerHTML = '<p class="note">The roster changed. Tap Check roster.</p>'; } }
   if (e.target.id === 'rulesed') ui.rulesDraft = e.target.innerHTML;
   // Season shape and board minimum: show the highest possible minimum while the host types.
@@ -1422,6 +1663,8 @@ document.addEventListener('submit', e => {
     if (!clear && !(rating >= 100 && rating <= 3500)) { say('A rating must be between 100 and 3500.', true); return render(); }
     return act(async () => { await store.seedOverride(LG.season.id, form.dataset.id, rating, v.reason); ui.seedOv = null; }, clear ? 'Override cleared. The formula rating counts again.' : 'Override saved.');
   }
+  if (k === 'aucundo') return aact(async () => { await store.auctionUndo(LG.season.id, v.reason); ui.undoReason = ''; }, 'Last sale undone. The same player comes up again at his base price.');
+  if (k === 'aucundoteams') return act(() => store.auctionUndoTeams(LG.season.id, v.reason), 'Teams undone. Seeding is open again.');
   if (k === 'seedunfreeze') return act(() => store.seedFreeze(LG.season.id, false, v.reason), 'Ratings unfrozen.');
   if (k === 'seedset') {
     const def = R.defaultPots(SD.table.length), raw = 'ABCD'.split('').map(c => v['pot' + c]);
@@ -1557,6 +1800,30 @@ document.addEventListener('click', e => {
     if (!confirmTwice(el, `Tap again: withdraw from ${LG.season.name}`)) return;
     return act(() => store.leaveSeason(LG.season.id), 'You withdrew. You can join again while entries are open: you go to the back of the line.');
   }
+  if (a === 'auccreate') return act(() => store.auctionCreateTeams(LG.season.id), 'Teams created. Check the seed hash below, then start the auction.');
+  if (a === 'aucstart') return aact(() => store.auctionStart(LG.season.id), 'The auction has started.').then(() => { if (ui.view !== 'auction' && !ui.err) location.hash = href('auction'); });
+  if (a === 'aucpause') return aact(() => store.auctionPause(LG.season.id, el.dataset.on === '1'), el.dataset.on === '1' ? 'Auction paused.' : 'Auction resumed.');
+  if (a === 'aubid') return aact(() => store.auctionBid(LG.season.id, el.dataset.team, +el.dataset.amount));
+  if (a === 'aupick') return aact(() => store.auctionPick(LG.season.id, el.dataset.team, el.dataset.id), 'Picked.');
+  if (a === 'auctab') {
+    ui.atab = el.dataset.tab;
+    if (ui.atab === 'log') store.auctionLog(LG.season.id).then(r => { AU.log = r; AU.logV = AU.st?.auction.version; render(); }, e => { say(e.message, true); render(); }); else render();
+    return;
+  }
+  if (a === 'auclogdl') return (async () => {
+    try {
+      const rows = await store.auctionLog(LG.season.id);
+      const x = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([auLogTsv(rows)], { type: 'text/tab-separated-values' })), download: `spl-auction-log-${LG.season.slug}.tsv` });
+      x.click(); setTimeout(() => URL.revokeObjectURL(x.href), 1000);
+    } catch (e) { say(e.message, true); render(); }
+  })();
+  if (a === 'auccheck') return (async () => {
+    try {
+      const x = AU.st.auction, [players, log, teams] = await Promise.all([store.auctionPlayers(LG.season.id), store.auctionLog(LG.season.id), store.auctionTeams(LG.season.id)]);
+      AU.check = await R.checkDraw({ seed: x.seed, seedHash: x.seed_hash, players, log, teams });
+    } catch (e) { say(e.message, true); }
+    render();
+  })();
   if (a === 'seedfetch') {
     const ps = SD.table.map(r => ({ person_id: r.person_id, lichess: r.lichess, chesscom: r.chesscom }));
     el.textContent = 'Fetching… (Chess.com is read one player at a time)'; el.disabled = true;
@@ -1684,6 +1951,7 @@ async function route() {
   if (h.view !== 'rules') { ui.editRules = false; ui.rulesDraft = null; }
   if (h.slug) ui.slug = h.slug;
   if (changed) { try { await reload(); } catch (e) { say(e.message, true); } }
+  if (newView && ui.view === 'auction' && LG) { try { await auctionLoad(); } catch (e) { say(e.message, true); } }
   pick();
   // My team games opens on the person's own team; a captain sees the next round that needs a lineup.
   if (ui.view === 'team' && newView && S && me) {

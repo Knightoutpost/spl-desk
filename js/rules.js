@@ -843,3 +843,80 @@ export const suggestWallets = (table, purse) => {
   const wab = Math.round(purse * ab / (ab + cd) / 25000) * 25000;
   return { wallet_ab: wab, wallet_cd: purse - wab };
 };
+
+// ---- Live auction (migration 017, part 19). Mirrors of the SQL draw rules, used by Check draw and the demo.
+
+// First 48 bits of SHA-256 of a text, as a number. SQL: auction_h.
+export const sha256Hex = async text => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
+  .map(b => b.toString(16).padStart(2, '0')).join('');
+export const auctionHash = async text => parseInt((await sha256Hex(text)).slice(0, 12), 16);
+export const auctionTeamName = i => 'Team ' + (i <= 26 ? String.fromCharCode(64 + i) : String(i));
+
+// Next pot of the round. st = { grp, batchN, lastAb, lastCd }; left, start = [A, B, C, D] players of this round.
+// Batches of 5: A/B, then C/D. In a group: larger share left; tie: more left; tie: the pot not drawn last; first: higher pot.
+// Returns { pot, grp, batchN } or null when the round is over. SQL: auction_next_pot.
+export const auctionNextPot = (st, left, start) => {
+  let g = st.grp, n = st.batchN;
+  const av = [left[0] + left[1], left[2] + left[3]];
+  if (av[0] + av[1] === 0) return null;
+  if (n >= 5 || av[g - 1] === 0) { if (av[2 - g] > 0) g = 3 - g; n = 0; }
+  const x = g === 1 ? 0 : 2, lx = left[x], ly = left[x + 1], sx = start[x], sy = start[x + 1], P = 'ABCD';
+  const last = g === 1 ? st.lastAb : st.lastCd;
+  const pot = ly === 0 ? P[x] : lx === 0 ? P[x + 1] : lx * sy > ly * sx ? P[x] : lx * sy < ly * sx ? P[x + 1]
+    : lx > ly ? P[x] : lx < ly ? P[x + 1] : last === P[x] ? P[x + 1] : P[x];
+  return { pot, grp: g, batchN: n + 1 };
+};
+
+// Check draw: recompute every lot from the revealed seed. players = auction_players rows (person_id, pot, rank, r2_eligible);
+// log = auction_log rows in id order; teams = auction_teams rows (team_id, idx). Returns { ok, lines: [text], bad: n }.
+export const checkDraw = async ({ seed, seedHash, players, log, teams = [] }) => {
+  const lines = [], say = (good, t) => { lines.push((good ? 'OK ' : 'FAIL ') + t); if (!good) bad++; };
+  let bad = 0;
+  if (!seed) return { ok: false, bad: 1, lines: ['The seed is revealed when the auction ends.'] };
+  say(await sha256Hex(seed) === seedHash, `SHA-256 of the seed = the hash shown before lot 1 (${seedHash.slice(0, 16)}…).`);
+  const closes = {};                                   // last close time of each lot (an undo closes a lot again)
+  for (const e of log) if (e.kind === 'close') closes[e.lot_no] = Number(e.close_ms);
+  const start = log.find(e => e.kind === 'start');
+  const P = 'ABCD', byRank = (a, b) => a.rank - b.rank;
+  let phase = 'r1', st = { grp: 1, batchN: 0, lastAb: null, lastCd: null };
+  const drawn = { r1: new Set(), r2: new Set() };
+  const pool = ph => [0, 1, 2, 3].map(i => players.filter(p => p.pot === P[i] && (ph === 'r1' || p.r2_eligible)));
+  for (const e of log) {
+    if (e.kind === 'round2') { phase = 'r2'; st = { grp: 1, batchN: 0, lastAb: null, lastCd: null }; continue; }
+    if (e.kind === 'pickorder') {
+      const ord = [];
+      for (const t of teams) ord.push({ t, h: await auctionHash(`${seed}:order:${t.idx}`) });
+      ord.sort((a, b) => a.h - b.h || a.t.idx - b.t.idx);
+      const want = 'Pick round. Order: ' + ord.map(o => auctionTeamName(o.t.idx)).join(', ') + '.';
+      say(e.detail.startsWith(want.slice(0, -1)), `Pick order = ${ord.map(o => auctionTeamName(o.t.idx)).join(', ')}.`);
+      continue;
+    }
+    if (e.kind === 'timeout' && e.n > 1) {
+      const pn = Number((e.detail.match(/^Pick (\d+)/) || [])[1]);
+      say((await auctionHash(`${seed}:pick:${pn}`)) % e.n === e.idx, `Pick ${pn}: tie of ${e.n} at the same price, drawn ${e.idx + 1}.`);
+      continue;
+    }
+    if (e.kind !== 'draw') continue;
+    const all = pool(phase), left = all.map(a => a.filter(p => !drawn[phase].has(p.person_id)).length), startN = all.map(a => a.length);
+    const np = auctionNextPot(st, left, startN);
+    const prev = e.lot_no === 1 ? Number(start?.close_ms) : closes[e.lot_no - 1];
+    const cand = all[P.indexOf(e.pot)].filter(p => !drawn[phase].has(p.person_id)).sort(byRank);
+    const ix = (await auctionHash(`${seed}:${e.lot_no}:${prev}`)) % cand.length;
+    const good = !!np && np.pot === e.pot && Number(e.prev_ms) === prev && cand.length === e.n && ix === e.idx && cand[ix]?.person_id === e.person_id;
+    say(good, `Lot ${e.lot_no}: pot ${e.pot}${np && np.pot !== e.pot ? ` (expected ${np.pot})` : ''}, ${ix + 1} of ${cand.length}.`);
+    if (np) st = { grp: np.grp, batchN: np.batchN, lastAb: 'AB'.includes(np.pot) ? np.pot : st.lastAb, lastCd: 'CD'.includes(np.pot) ? np.pot : st.lastCd };
+    drawn[phase].add(e.person_id);
+  }
+  return { ok: bad === 0, bad, lines };
+};
+
+// Max bid of team t (0-based) on a lot of pot p (0-based): wallet minus the safe reserve after the purchase. Null = the team cannot
+// take him (team guard, league pot guard, or its slots cannot be filled). cnt = [A, B, C, D] per team; bases = unsold base prices
+// per pot, sorted, including this lot; base = his base price; wallet = the wallet of his group. SQL: auction_max_bid.
+export const auctionMaxBid = (cnt, t, p, half, bases, wallet, base) => {
+  if (!canTake(cnt, t, p, half, bases[p].length)) return null;
+  const c2 = cnt.map((c, u) => (u === t ? c.map((x, i) => x + (i === p ? 1 : 0)) : c));
+  const b2 = bases.map((b, i) => { const k = i === p ? b.indexOf(base) : -1; return k < 0 ? b : [...b.slice(0, k), ...b.slice(k + 1)]; });
+  const res = safeReserve(c2, t, p < 2 ? 1 : 2, half, b2);
+  return res === Infinity ? null : wallet - res;
+};

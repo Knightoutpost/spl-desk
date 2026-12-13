@@ -176,6 +176,17 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 - The demo has Season 4 with sample ratings (some provisional, some blitz only, one with none: use **Override**). Demo Player 1 is asked to captain. The demo key is now `spl-desk-demo-v12`.
 - Server: `supabase/migrations/016_seeding.sql`; the rules are mirrored in `js/rules.js` (`seedTable`, `seedTeams`, `startCheck`).
 
+## Auction (migration 017, phases 3 and 4)
+
+- **Create teams** (Setup → Seeding, hosts): needs a passing start check. One team per accepted captain, "Team A" … in captain rank order. The captain joins his team in his pot. Seeding is then fixed. The server makes a secret seed and shows its SHA-256 hash. **Undo teams** (public reason) works until the auction starts.
+- **More → Auction**: four tabs (Lot, Teams, Pots, Log) and the seed hash on each tab. Signed-out visitors see everything read-only. A host starts, pauses and resumes the auction. A host can undo the last sale before the next lot, with a public reason; the same player then comes up again at his base price.
+- Lots come in batches of 5: A/B, then C/D. Inside a group, the pot with the larger share left comes first. Lot n = SHA-256(`seed:n:close time in ms of lot n−1`), first 48 bits, mod the unsold players of the pot in rank order.
+- Bids are open. The first bid is the base price, then +25,000 (A/B) or +20,000 (C/D). The 15 s clock runs on the server and each bid resets it. A bid must keep a legal team and stay within the max bid (wallet − safe reserve after the purchase). When only one team can take a player, the server sells him at base price (auto-sale).
+- Spill-over: a full group moves the rest of its wallet to the other wallet. Round 2 offers the lots that had no bid. Then the pick round runs: a seeded team order, 60 s per pick, base price; when the time runs out, the app picks the cheapest legal player.
+- At the end the seed is revealed. **Check draw** recomputes every lot in the browser.
+- The teams and players of a season with an auction change only through the auction. After the auction they cannot be deleted (a roster import is refused); renames and replacements still work. The season starts only after the auction is done.
+- Screens refresh through Realtime on the `auctions` row, plus a poll: 2 s for captains and hosts, 5 s for others. The demo runs the same auction in the browser (key `spl-desk-demo-v13`).
+
 ## Start a season
 
 1. Sign in with a host email. The sign-in link arrives by email.
@@ -200,7 +211,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check) |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw) |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |
