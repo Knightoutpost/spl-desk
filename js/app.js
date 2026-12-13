@@ -1418,6 +1418,7 @@ function vRegister() {
   const done = !!me, d = me?.pending || {};
   return `<section class="band"><h2>${done ? 'Complete your registration' : 'Register as a player'}</h2>
   <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Fill in your details. We check that your Lichess and Chess.com IDs are free, then email you a sign-in link. Open the link on this device to finish.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
+  <p class="note">Registering creates your player account only. You read and accept the season rules and the auction rules when you join a season. ${S ? `<a href="${href('rules')}">Read the rules now</a>.` : ''}</p>
   <form class="cfg" data-form="register">
     <label class="fld">Your name<input name="name" required maxlength="60" value="${esc(d.name || '')}"></label>
     ${done ? `<label class="fld">Email<input value="${esc(me.email)}" disabled></label>` : '<label class="fld">Email<input name="email" type="email" required></label>'}
@@ -1697,6 +1698,8 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('click', e => {
+  // A link (tab bar, menu card) leaves the register form. The same tab fires no hashchange, so close the form here.
+  if (ui.reg && e.target.closest('a[href^="#"]')) { ui.reg = false; if (e.target.closest('a').getAttribute('href') === location.hash) render(); }
   const el = e.target.closest('button[data-act]');
   if (!el) return;
   const a = el.dataset.act;
@@ -1948,6 +1951,7 @@ async function route() {
   if (changed && !leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
   ui.view = h.view;
+  ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
   if (h.view !== 'rules') { ui.editRules = false; ui.rulesDraft = null; }
   if (h.slug) ui.slug = h.slug;
   if (changed) { try { await reload(); } catch (e) { say(e.message, true); } }
