@@ -165,6 +165,17 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 - **Download entries (TSV)**: the first 7 columns follow the roster import order (team, player, Lichess, pot, email, role, Telegram). The auction puts the players into teams. Only for a season without the in-app auction: fill team and pot, then paste the rows into the roster import.
 - The entrant list is on **More → Seasons**. The demo has Season 4 with 56 entrants (8 teams × 6 players planned): act as Demo Player 1, 49 or 55 to see the in, pending and waiting states.
 
+## Seeding (migration 016, auction phase 2)
+
+- **Setup → Seeding** (hosts): **Fetch ratings** reads Lichess (one call for up to 300 players) and Chess.com (one player at a time) for every entrant who is "in". **Freeze ratings** needs closed entries and a rating for every player; it stores the offsets. **Unfreeze** needs a public reason.
+- True rating on the Lichess rapid scale: the first rating that is not provisional, in this order: Lichess rapid; Chess.com rapid + offset; Lichess blitz + offset; Chess.com blitz + offset. No bullet. None firm: the first provisional one, marked P. Chess.com provisional = rating deviation 110 or more. A host override with a public reason wins.
+- Offset = median of (Lichess rapid − other rating) over the "in" entrants with both ratings firm, rounded to 10. Fewer than 8 pairs: Chess.com rapid +250, Lichess blitz +200, Chess.com blitz +400. The screens show the pair count.
+- Rank: true rating high to low; equal rating, earlier entry first. Pots A to D by rank (default sizes: top half A/B, rest C/D; hosts can edit). Base price by rank band (default 2026 bands; shown in lakh, 8L = 8,00,000). Wallets A/B and C/D per team; a captain's base price comes out of his group wallet.
+- Captains: hosts pick from the "in" entrants. A volunteer is captain at once; anyone else sees **Accept** / **Decline** on Home. A host or organizer cannot be captain.
+- **Start check** (7 lines) and the team table (wallets, start reserves) show on Setup and on More → Seasons. Every host action goes to the public seeding log (time IST, by, action, detail, reason).
+- The demo has Season 4 with sample ratings (some provisional, some blitz only, one with none: use **Override**). Demo Player 1 is asked to captain. The demo key is now `spl-desk-demo-v12`.
+- Server: `supabase/migrations/016_seeding.sql`; the rules are mirrored in `js/rules.js` (`seedTable`, `seedTeams`, `startCheck`).
+
 ## Start a season
 
 1. Sign in with a host email. The sign-in link arrives by email.
@@ -189,7 +200,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check) |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |

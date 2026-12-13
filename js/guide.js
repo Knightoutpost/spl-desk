@@ -36,6 +36,14 @@ const PLAYERS = `
 <li>When the rules change, the app asks you to accept them again. You keep your place.</li>
 <li>The entrant list is on <b>More → Seasons</b>.</li>
 </ul>
+<h3>Seeding</h3>
+<ul>
+<li>After entries close, the hosts seed the players. <b>More → Seasons → Seeding</b> shows the table to everyone.</li>
+<li>Your <b>true rating</b> is on the Lichess rapid scale. The app uses your Lichess rapid rating. If it is provisional or missing, the app uses your Chess.com rapid rating, your Lichess blitz rating or your Chess.com blitz rating, each plus an offset. A rating that is not provisional comes first. <b>P</b> marks a provisional rating.</li>
+<li>Rank = true rating, high to low. Equal rating: the earlier entry ranks higher. Rank sets your pot (A to D) and your base price.</li>
+<li>A host can override a rating. The reason is public in the seeding log.</li>
+<li>If a host asks you to captain, a card on <b>Home</b> shows <b>Accept</b> and <b>Decline</b>. You can answer until the teams are set.</li>
+</ul>
 <h3>Facts</h3>
 <ul>
 <li>Results close at 23:00 IST on playing day 2. After that time, ask a host.</li>
@@ -128,6 +136,21 @@ const HOSTS = `
 <li>A season host can be added when the season is created, or later under <b>More → Seasons</b>.</li>
 <li>A host or organizer cannot volunteer as captain.</li>
 </ol>
+<h3>Seeding</h3>
+<ol>
+<li>Close the entries. Open <b>Setup → Seeding</b>.</li>
+<li>Tap <b>Fetch ratings</b>. The app reads Lichess and Chess.com for each player who is in. Chess.com is read one player at a time, so this takes time. Fetch again at any time before the freeze.</li>
+<li>Read the offsets line. With fewer than 8 pairs the app uses the default: Chess.com rapid +250, Lichess blitz +200, Chess.com blitz +400.</li>
+<li>If a player has no rating, tap <b>Override</b>. Enter a rating and a reason of at least 5 characters. The reason is public. <b>Clear override</b> also needs a reason.</li>
+<li>Tap <b>Freeze ratings</b>. The freeze stores the offsets. <b>Unfreeze</b> needs a public reason.</li>
+<li>Set the pot sizes (empty = default), the base price bands and the wallets A/B and C/D. <b>Suggest split</b> divides a purse by the base prices of each group.</li>
+<li>Tap <b>Pick captain</b> for each team. A volunteer is captain at once. Any other player is asked and must accept on <b>Home</b>. A host or organizer cannot be a captain.</li>
+<li>Read <b>Start check</b>. Every line must pass before the auction can start. A red wallet is below its start reserve.</li>
+</ol>
+<ul>
+<li>After the teams are set, seeding is fixed.</li>
+<li>Every host action is in the public seeding log.</li>
+</ul>
 <h3>Regular work</h3>
 <ul>
 <li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; tap <b>Undo forfeit</b> only for a genuine reason. In the playoffs, tap <b>Confirm forfeit</b>.</li>

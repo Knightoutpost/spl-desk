@@ -2,6 +2,7 @@
 //   SupabaseStore: the shared league database (production).
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
 import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
+import * as R from './rules.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
 export function buildState(rows) {
@@ -13,6 +14,9 @@ export function buildState(rows) {
     poFormat: s.playoff_format || 'none', poTeams: Number(s.playoff_teams ?? 0), destinySwaps: Number(s.destiny_swaps ?? 2),
     teamSize: Number(s.team_size ?? 6), legs: Number(s.legs ?? 1), leagueBoards: Number(s.league_boards ?? 4), nTeams: s.n_teams == null ? null : Number(s.n_teams),
     timeControl: s.time_control || '10+5', entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
+    // Seeding (migration 016): frozen time, frozen offsets, pot sizes (null = default), price bands, wallets in rupees.
+    seedFrozenAt: s.seed_frozen_at || null, seedOffsets: s.seed_offsets || null, potSizes: s.pot_sizes || null, priceBands: s.price_bands || R.DEFAULT_BANDS,
+    walletAb: s.wallet_ab == null ? null : Number(s.wallet_ab), walletCd: s.wallet_cd == null ? null : Number(s.wallet_cd),
     pbp: (s.playoff_board_points || defaultPlayoffPoints(Number(s.team_size ?? 6))).map(Number),
   };
   const teams = [...rows.teams].sort((a, b) => a.name.localeCompare(b.name))
@@ -115,6 +119,39 @@ export async function fetchLichessRatings(ids, fetchFn = globalThis.fetch) {
     });
   }
   return { ratings, missing: want.filter(x => !(x in ratings)), prov };
+}
+
+// Raw ratings for seeding (migration 016). players = [{ person_id, lichess, chesscom }]. No key needed.
+// Lichess: POST /api/users, at most 300 IDs per call; rapid and blitz, with the provisional flag. A perf with 0 games counts as none.
+// Chess.com: GET /pub/player/{id}/stats, one ID at a time (no parallel calls); rapid and blitz, with the rating deviation (RD).
+// A player that a site does not know, or a failed call, gives null ratings and goes on the missing list.
+// Returns { rows: [{ person_id, li_rapid, li_rapid_prov, li_blitz, li_blitz_prov, cc_rapid, cc_rapid_rd, cc_blitz, cc_blitz_rd }], missing: [names] }.
+export async function fetchSeedRatings(players, fetchFn = globalThis.fetch) {
+  const low = x => String(x || '').trim().toLowerCase();
+  const li = {}, ids = [...new Set(players.map(p => low(p.lichess)).filter(Boolean))];
+  for (let k = 0; k < ids.length; k += 300) {
+    const res = await fetchFn('https://lichess.org/api/users', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ids.slice(k, k + 300).join(',') });
+    if (!res.ok) throw new Error(`Lichess answered ${res.status}. Try again in a minute.`);
+    (await res.json()).forEach(u => { if (!u.disabled && !u.tosViolation) li[low(u.id)] = u.perfs || {}; });
+  }
+  const perf = (pf, k) => (pf?.[k]?.games > 0 && pf[k].rating ? { r: Math.round(pf[k].rating), prov: !!pf[k].prov } : null);
+  const cc = {};
+  for (const id of [...new Set(players.map(p => low(p.chesscom)).filter(Boolean))]) {
+    try {
+      const res = await fetchFn(`https://api.chess.com/pub/player/${encodeURIComponent(id)}/stats`);
+      if (!res.ok) { cc[id] = null; continue; }
+      const j = await res.json(), g = k => (j[k]?.last?.rating ? { r: Math.round(j[k].last.rating), rd: j[k].last.rd == null ? null : Math.round(j[k].last.rd) } : null);
+      cc[id] = { rapid: g('chess_rapid'), blitz: g('chess_blitz') };
+    } catch { cc[id] = null; }
+  }
+  const missing = [];
+  const rows = players.map(p => {
+    const l = li[low(p.lichess)], c = cc[low(p.chesscom)], lr = perf(l, 'rapid'), lb = perf(l, 'blitz');
+    if (!lr && !lb && !c?.rapid && !c?.blitz) missing.push(p.lichess || p.chesscom || p.person_id);
+    return { person_id: p.person_id, li_rapid: lr?.r ?? null, li_rapid_prov: !!lr?.prov, li_blitz: lb?.r ?? null, li_blitz_prov: !!lb?.prov,
+      cc_rapid: c?.rapid?.r ?? null, cc_rapid_rd: c?.rapid?.rd ?? null, cc_blitz: c?.blitz?.r ?? null, cc_blitz_rd: c?.blitz?.rd ?? null };
+  });
+  return { rows, missing };
 }
 
 // ------------------------------------------------------------------ Supabase
@@ -234,6 +271,18 @@ export async function supabaseStore(url, key) {
     async setTeamCount(seasonId, n) { ok(await sb.rpc('set_team_count', { p_season: seasonId, p_n: n })); },
     async declineTeam(seasonId) { ok(await sb.rpc('decline_team', { p_season: seasonId })); },
     async entryExport(seasonId) { return ok(await sb.rpc('entry_export', { p_season: seasonId })) || []; },
+    // Seeding (migration 016, auction phase 2). Reads work without sign-in; the host actions are logged in seed_log.
+    async seedTable(sid) { return ok(await sb.rpc('seed_table', { p_season: sid })) || []; },
+    async seedTeams(sid) { return ok(await sb.rpc('seed_teams', { p_season: sid })) || []; },
+    async seedCheck(sid) { return ok(await sb.rpc('seed_start_check', { p_season: sid })) || []; },
+    async seedOffsets(sid) { return ok(await sb.rpc('seed_offsets_live', { p_season: sid })) || null; },
+    async seedLog(sid) { return ok(await sb.from('seed_log').select('*').eq('season_id', sid).order('id', { ascending: false })) || []; },
+    async seedSaveRatings(sid, rows) { return ok(await sb.rpc('seed_save_ratings', { p_season: sid, p_rows: rows })); },
+    async seedOverride(sid, personId, rating, reason) { ok(await sb.rpc('seed_override', { p_season: sid, p_person: personId, p_rating: rating, p_reason: reason })); },
+    async seedFreeze(sid, on, reason) { ok(await sb.rpc('seed_freeze', { p_season: sid, p_on: !!on, p_reason: reason || null })); },
+    async seedSettings(sid, pots, bands, walletAb, walletCd) { ok(await sb.rpc('seed_settings', { p_season: sid, p_pots: pots, p_bands: bands, p_wallet_ab: walletAb, p_wallet_cd: walletCd })); },
+    async seedPickCaptain(sid, personId, pick) { ok(await sb.rpc('seed_pick_captain', { p_season: sid, p_person: personId, p_pick: !!pick })); },
+    async seedAnswerCaptain(sid, accept) { ok(await sb.rpc('seed_answer_captain', { p_season: sid, p_accept: !!accept })); },
     async contacts(seasonId) {
       const ps = ok(await sb.from('season_players').select('person_id').eq('season_id', seasonId)).map(x => x.person_id);
       if (!ps.length) return {};
@@ -245,7 +294,7 @@ export async function supabaseStore(url, key) {
 
 // ------------------------------------------------------------------ Demo (browser only)
 
-const KEY = 'spl-desk-demo-v11';
+const KEY = 'spl-desk-demo-v12';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
 const NAMES = ['Aarav', 'Vihaan', 'Ishaan', 'Kabir', 'Rohan', 'Arjun', 'Meera', 'Ananya', 'Diya', 'Kavya', 'Nikhil', 'Pranav',
   'Sneha', 'Tanvi', 'Rahul', 'Siddharth', 'Neha', 'Pooja', 'Varun', 'Aditi', 'Karan', 'Riya', 'Manav', 'Isha', 'Dev', 'Nisha',
@@ -256,9 +305,30 @@ const TEAMS_2 = ['Knight Riders', 'Bishop Pair', 'Open File', 'Queen Side', 'Bac
 
 function rng(seed) { return () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }; }
 
+// Sample raw ratings of demo entrant n (1 = strongest) for the seeding screens. Not real players.
+// Most have a firm Lichess rapid rating; some have a provisional one with a Chess.com rapid rating; a few have blitz only; one has nothing.
+function sampleSeed(season_id, person_id, n, g) {
+  const base = 2150 - n * 17 + Math.round((g() - 0.5) * 120), j = k => Math.round((g() - 0.5) * k);
+  const x = { season_id, person_id, li_rapid: base, li_rapid_prov: false, li_blitz: null, li_blitz_prov: false, cc_rapid: null, cc_rapid_rd: null, cc_blitz: null, cc_blitz_rd: null,
+    fetched_at: new Date().toISOString(), override: null, override_reason: null, override_at: null };
+  if (g() < 0.7) { x.cc_rapid = base - 250 + j(60); x.cc_rapid_rd = 45 + Math.round(g() * 40); }
+  if (g() < 0.6) { x.li_blitz = base - 200 + j(80); }
+  if (g() < 0.4) { x.cc_blitz = base - 400 + j(100); x.cc_blitz_rd = 40 + Math.round(g() * 50); }
+  if ([5, 11, 17, 23, 29, 35, 41, 44, 47, 50].includes(n)) {            // provisional Lichess rapid; Chess.com rapid is firm
+    x.li_rapid_prov = true; x.cc_rapid = base - 250 + j(60); x.cc_rapid_rd = 60 + Math.round(g() * 30);
+  }
+  if (n === 14) { x.li_rapid_prov = true; x.cc_rapid = base - 250; x.cc_rapid_rd = 140; x.li_blitz = base - 200; }   // everything else is weak: blitz decides
+  if (n === 26) Object.assign(x, { li_rapid_prov: true, cc_rapid: null, cc_rapid_rd: null, li_blitz: null, cc_blitz: null, cc_blitz_rd: null });   // only a provisional rating: shown as provisional
+  if ([8, 19, 33, 46].includes(n)) {                                    // blitz only
+    x.li_rapid = null; x.cc_rapid = null; x.cc_rapid_rd = null; x.li_blitz = base - 200 + j(80); x.cc_blitz = n === 19 ? null : base - 400 + j(100); x.cc_blitz_rd = n === 19 ? null : 60;
+  }
+  if (n === 42) Object.assign(x, { li_rapid: null, li_rapid_prov: false, li_blitz: null, cc_rapid: null, cc_rapid_rd: null, cc_blitz: null, cc_blitz_rd: null });   // nothing: needs an override
+  return x;
+}
+
 function demoSeed() {
   const db = { hosts: [{ email: 'host@example.com', permanent: true, season_id: null }, { email: 'league@example.com', permanent: true, season_id: null }], people: [], contacts: [], seasons: [], teams: [], season_players: [], rounds: [], fixtures: [], lineups: [],
-    substitutions: [], slots: [], results: [], bonus: [], tiebreaks: [], destiny_swaps: [], entries: [] };
+    substitutions: [], slots: [], results: [], bonus: [], tiebreaks: [], destiny_swaps: [], entries: [], season_seeds: [], seed_log: [] };
   NAMES.forEach((n, k) => {
     const id = uid();
     db.people.push({ id, name: n, lichess: n.toLowerCase() + (10 + k) });
@@ -331,15 +401,18 @@ function demoSeed() {
   const s4 = { id: uid(), name: 'Season 4', slug: 'season-4', status: 'setup', jokers: 1, cd_swaps: 1, subs: 2, late_penalty: 2,
     board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date(2025 + db.seasons.length, 0, 1).toISOString(),
     playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, playoff_board_points: [4, 3.5, 3, 2.5, 2, 2], n_teams: 8, team_size: 6, legs: 1, league_boards: 4,
-    entries_open: true, entries_closed_at: null, declined_teams: null, time_control: '15+10' };
+    entries_open: true, entries_closed_at: null, declined_teams: null, time_control: '15+10',
+    seed_frozen_at: null, seed_offsets: null, pot_sizes: null, price_bands: R.DEFAULT_BANDS.map(b => [...b]), wallet_ab: null, wallet_cd: null };
   db.seasons.push(s4);
-  const t0 = Date.now() - 60 * 3600e3;
+  const t0 = Date.now() - 60 * 3600e3, g4 = rng(2026);
   for (let n = 1; n <= 56; n++) {
     const id = uid();
     db.people.push({ id, name: 'Demo Player ' + n, lichess: 'demoplayer' + n, chesscom: 'demoplayer' + n, sample: true, actor: [1, 49, 55].includes(n) });
     db.contacts.push({ person_id: id, email: `demo${n}@example.com`, telegram: 'demo' + n });
     db.entries.push({ season_id: s4.id, person_id: id, entered_at: new Date(t0 + n * 3600e3).toISOString(), captain_volunteer: n % 7 === 0, host_volunteer: n === 20,
-      rules_hash: '00000000', rules_at: new Date(t0 + n * 3600e3).toISOString(), withdrawn_at: null });
+      rules_hash: '00000000', rules_at: new Date(t0 + n * 3600e3).toISOString(), withdrawn_at: null,
+      captain_pick: n === 1 ? 'asked' : null, captain_pick_at: n === 1 ? new Date(t0 + 57 * 3600e3).toISOString() : null });
+    db.season_seeds.push(sampleSeed(s4.id, id, n, g4));
   }
   return db;
 }
@@ -348,7 +421,7 @@ export function demoStore() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db || !db.seasons) db = demoSeed();
-  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= [];
+  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.season_seeds ||= []; db.seed_log ||= [];
   db.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
   let actAs = 'admin';
   try { actAs = localStorage.getItem(KEY + '-as') || 'admin'; } catch { /* private mode */ }
@@ -669,7 +742,8 @@ export function demoStore() {
       needAdmin();
       if (db.seasons.some(s => s.slug === row.slug)) fail('A season with that short name already exists.');
       const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date().toISOString(),
-        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, entries_open: false, entries_closed_at: null, declined_teams: null, time_control: '10+5', ...row };
+        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: 6, legs: 1, league_boards: 4, entries_open: false, entries_closed_at: null, declined_teams: null, time_control: '10+5',
+        seed_frozen_at: null, seed_offsets: null, pot_sizes: null, price_bands: R.DEFAULT_BANDS.map(b => [...b]), wallet_ab: null, wallet_cd: null, ...row };
       // As the insert trigger in the database: no points of its own gets the default points of the size.
       if (!row.playoff_board_points) s.playoff_board_points = defaultPlayoffPoints(s.team_size);
       if (!row.board_points) s.board_points = defaultLeaguePoints(s.league_boards);
@@ -718,7 +792,7 @@ export function demoStore() {
       if (db.seasons.find(s => s.id === id).status === 'completed') fail('A completed season cannot be deleted. Its record is kept.');
       const fx = new Set(db.fixtures.filter(f => f.season_id === id).map(f => f.id));
       db.seasons = db.seasons.filter(s => s.id !== id);
-      ['teams', 'season_players', 'rounds', 'fixtures', 'bonus', 'replacements', 'hosts', 'entries'].forEach(t => (db[t] = db[t].filter(x => x.season_id !== id)));
+      ['teams', 'season_players', 'rounds', 'fixtures', 'bonus', 'replacements', 'hosts', 'entries', 'season_seeds', 'seed_log'].forEach(t => (db[t] = db[t].filter(x => x.season_id !== id)));
       ['lineups', 'substitutions', 'slots', 'results', 'tiebreaks', 'destiny_swaps'].forEach(t => (db[t] = db[t].filter(x => !fx.has(x.fixture_id))));
       save();
     },
@@ -938,6 +1012,135 @@ export function demoStore() {
         return { pos, status, name: p.name, lichess: p.lichess, email: c?.email || '', telegram: c?.telegram || '', chesscom: p.chesscom || '', entered_at: e.entered_at,
           captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, rules_at: e.rules_at }; });
     },
+    // Seeding, same rules and messages as migration 016. The tables come from R.seedTable / R.seedTeams / R.startCheck.
+    // Rows of the "in" entrants with their raw ratings. The server version is seed_table().
+    ...(() => {
+      const actor = () => (actAs.startsWith('host:') ? db.people.find(p => p.id === meId())?.name || 'Host' : 'Organizer');
+      const note = (sid, pid, action, detail, reason = null, by = null) => db.seed_log.push({ id: Math.max(0, ...db.seed_log.map(x => x.id)) + 1, season_id: sid, at: new Date().toISOString(), by_name: by || actor(), person_id: pid, action, detail, reason });
+      const nameOf = pid => db.people.find(p => p.id === pid)?.name;
+      const seedHost = sid => { const s = entryHost(sid); if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Seeding is fixed.'); return s; };
+      const rowsOf = sid => entryRows(sid).filter(x => x.status === 'in').map(({ e, p, pos }) => {
+        const x = db.season_seeds.find(y => y.season_id === sid && y.person_id === p.id) || {};
+        return { pos, person_id: p.id, name: p.name, lichess: p.lichess, chesscom: p.chesscom || '', li_rapid: x.li_rapid ?? null, li_rapid_prov: !!x.li_rapid_prov, li_blitz: x.li_blitz ?? null, li_blitz_prov: !!x.li_blitz_prov,
+          cc_rapid: x.cc_rapid ?? null, cc_rapid_rd: x.cc_rapid_rd ?? null, cc_blitz: x.cc_blitz ?? null, cc_blitz_rd: x.cc_blitz_rd ?? null, fetched_at: x.fetched_at ?? null,
+          override: x.override ?? null, override_reason: x.override_reason ?? null, captain_volunteer: !!e.captain_volunteer, captain_pick: e.captain_pick ?? null, is_me: p.id === meId() };
+      });
+      const seasonOf2 = sid => db.seasons.find(x => x.id === sid) || fail('Season not found.');
+      const tableOf = sid => { const s = seasonOf2(sid); return R.seedTable(rowsOf(sid), { seed_offsets: s.seed_offsets, pot_sizes: s.pot_sizes, price_bands: s.price_bands || R.DEFAULT_BANDS }); };
+      const entry = (sid, pid) => db.entries.find(x => x.season_id === sid && x.person_id === pid && !x.withdrawn_at);
+      const putSeed = (sid, pid, patch) => {
+        let x = db.season_seeds.find(y => y.season_id === sid && y.person_id === pid);
+        if (!x) { x = { season_id: sid, person_id: pid, li_rapid: null, li_rapid_prov: false, li_blitz: null, li_blitz_prov: false, cc_rapid: null, cc_rapid_rd: null, cc_blitz: null, cc_blitz_rd: null, fetched_at: new Date().toISOString(), override: null, override_reason: null, override_at: null }; db.season_seeds.push(x); }
+        Object.assign(x, patch);
+      };
+      const reasonOk = r => length5(r) || fail('Give a reason (at least 5 characters). It is shown to everyone.');
+      const length5 = r => (r || '').trim().length >= 5;
+      return {
+        async seedTable(sid) { return tableOf(sid); },
+        async seedTeams(sid) { return R.seedTeams(tableOf(sid), seasonOf2(sid)); },
+        async seedCheck(sid) { return R.startCheck(tableOf(sid), seasonOf2(sid), pid => personHosts(sid, pid)); },
+        async seedOffsets(sid) { return R.seedOffsets(rowsOf(sid)); },
+        async seedLog(sid) { return db.seed_log.filter(x => x.season_id === sid).sort((a, b) => b.id - a.id); },
+        // Demo only: the sample ratings stand in for the Lichess and Chess.com calls (the demo players do not exist there).
+        async demoRatings(players) {
+          const rows = players.map(p => { const x = db.season_seeds.find(y => y.person_id === p.person_id) || {};
+            return { person_id: p.person_id, li_rapid: x.li_rapid ?? null, li_rapid_prov: !!x.li_rapid_prov, li_blitz: x.li_blitz ?? null, li_blitz_prov: !!x.li_blitz_prov,
+              cc_rapid: x.cc_rapid ?? null, cc_rapid_rd: x.cc_rapid_rd ?? null, cc_blitz: x.cc_blitz ?? null, cc_blitz_rd: x.cc_blitz_rd ?? null }; });
+          return { rows, missing: rows.filter(r => r.li_rapid == null && r.li_blitz == null && r.cc_rapid == null && r.cc_blitz == null).map(r => players.find(p => p.person_id === r.person_id).lichess) };
+        },
+        async seedSaveRatings(sid, rows) {
+          const s = seedHost(sid);
+          if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
+          let n = 0;
+          for (const r of rows || []) {
+            if (!entry(sid, r.person_id)) continue;
+            putSeed(sid, r.person_id, { li_rapid: r.li_rapid ?? null, li_rapid_prov: !!r.li_rapid_prov, li_blitz: r.li_blitz ?? null, li_blitz_prov: !!r.li_blitz_prov,
+              cc_rapid: r.cc_rapid ?? null, cc_rapid_rd: r.cc_rapid_rd ?? null, cc_blitz: r.cc_blitz ?? null, cc_blitz_rd: r.cc_blitz_rd ?? null, fetched_at: new Date().toISOString() });
+            n++;
+          }
+          note(sid, null, 'fetch', `${n} players: ratings fetched from Lichess and Chess.com.`);
+          save();
+          return n;
+        },
+        async seedOverride(sid, pid, rating, reason) {
+          seedHost(sid);
+          reasonOk(reason);
+          if (rating != null && !(rating >= 100 && rating <= 3500)) fail('A rating must be between 100 and 3500.');
+          if (!entry(sid, pid)) fail('This player has not entered the season.');
+          const old = db.season_seeds.find(y => y.season_id === sid && y.person_id === pid)?.override ?? null;
+          putSeed(sid, pid, { override: rating ?? null, override_reason: rating == null ? null : reason.trim(), override_at: new Date().toISOString() });
+          note(sid, pid, 'override', `${nameOf(pid)}: ${old ?? 'formula'} → ${rating ?? 'formula'}.`, reason.trim());
+          save();
+        },
+        async seedFreeze(sid, on, reason) {
+          const s = seedHost(sid);
+          if (on) {
+            if (s.seed_frozen_at) fail('The ratings are already frozen.');
+            if (!s.entries_closed_at) fail('Close the entries first.');
+            const miss = tableOf(sid).filter(r => r.rating == null).sort((a, b) => a.pos - b.pos).map(r => r.name).join(', ');
+            if (miss) fail(`No rating for: ${miss}. Fetch again or enter an override with a reason.`);
+            const o = R.seedOffsets(rowsOf(sid));
+            s.seed_frozen_at = new Date().toISOString(); s.seed_offsets = o;
+            note(sid, null, 'freeze', `Ratings frozen. Offsets: Chess.com rapid ${o.cc_rapid.offset} (${o.cc_rapid.pairs} pairs), Lichess blitz ${o.li_blitz.offset} (${o.li_blitz.pairs} pairs), Chess.com blitz ${o.cc_blitz.offset} (${o.cc_blitz.pairs} pairs).`);
+          } else {
+            if (!s.seed_frozen_at) fail('The ratings are not frozen.');
+            reasonOk(reason);
+            s.seed_frozen_at = null; s.seed_offsets = null;
+            note(sid, null, 'unfreeze', 'Ratings unfrozen.', reason.trim());
+          }
+          save();
+        },
+        async seedSettings(sid, pots, bands, walletAb, walletCd) {
+          const s = seedHost(sid);
+          if (pots != null && (pots.length !== 4 || pots.some(x => !(x >= 0)))) fail('Give 4 pot sizes, none below 0.');
+          if ((walletAb != null && walletAb < 0) || (walletCd != null && walletCd < 0)) fail('A wallet cannot be negative.');
+          if (!Array.isArray(bands) || !bands.length) fail('Give at least one price band.');
+          let prev = 0;
+          bands.forEach((b, k) => {
+            if (!Array.isArray(b) || b.length !== 2 || typeof b[1] !== 'number' || b[1] <= 0 || !Number.isInteger(b[1])) fail(`Band ${k + 1}: give a rank and a price above 0 in rupees.`);
+            if (k < bands.length - 1) { if (typeof b[0] !== 'number' || b[0] <= prev) fail(`Band ${k + 1}: the last rank must be higher than in the band before.`); prev = b[0]; }
+            else if (b[0] !== null) fail('The last band must cover every rank that is left (no last rank).');
+          });
+          const J = JSON.stringify;
+          let d = '';
+          if (J(s.pot_sizes ?? null) !== J(pots ?? null)) d += ` Pot sizes ${pots ? pots.join('/') : 'default'}.`;
+          if (J(s.price_bands) !== J(bands)) d += ` Price bands ${J(bands).replace(/,/g, ', ')}.`;
+          if ((s.wallet_ab ?? null) !== (walletAb ?? null) || (s.wallet_cd ?? null) !== (walletCd ?? null)) d += ` Wallets A/B ${walletAb ?? '-'}, C/D ${walletCd ?? '-'}.`;
+          Object.assign(s, { pot_sizes: pots ?? null, price_bands: bands, wallet_ab: walletAb ?? null, wallet_cd: walletCd ?? null });
+          if (d) note(sid, null, 'settings', d.trim());
+          save();
+        },
+        async seedPickCaptain(sid, pid, pick) {
+          const s = seedHost(sid), e = entry(sid, pid), r = entryRows(sid).find(x => x.p.id === pid);
+          if (!e || r?.status !== 'in') fail('Only a player who is in the season can be a captain.');
+          const nm = nameOf(pid);
+          if (pick) {
+            if (personHosts(sid, pid)) fail('A host or organizer cannot be a captain.');
+            if (['asked', 'yes'].includes(e.captain_pick)) return;
+            const used = entryRows(sid).filter(x => x.status === 'in' && ['asked', 'yes'].includes(x.e.captain_pick)).length;
+            if (used >= (s.n_teams ?? 0)) fail('Every team has a captain or an open request. Remove one first.');
+            e.captain_pick = e.captain_volunteer ? 'yes' : 'asked'; e.captain_pick_at = new Date().toISOString();
+            note(sid, pid, 'captain', nm + (e.captain_volunteer ? ' (volunteer) is a captain.' : ' is asked to captain.'));
+          } else {
+            if (e.captain_pick == null) return;
+            e.captain_pick = null; e.captain_pick_at = new Date().toISOString();
+            note(sid, pid, 'captain', nm + ' is no longer picked as captain.');
+          }
+          save();
+        },
+        async seedAnswerCaptain(sid, accept) {
+          const me = meId();
+          if (!me) fail('Sign in first.');
+          const e = entry(sid, me);
+          if (!e || e.captain_pick == null) fail('You are not picked as a captain.');
+          if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set.');
+          if (accept && personHosts(sid, me)) fail('You are a host of this season. A host or organizer cannot be a captain.');
+          e.captain_pick = accept ? 'yes' : 'no'; e.captain_pick_at = new Date().toISOString();
+          note(sid, me, 'captain', nameOf(me) + (accept ? ' accepts the captaincy.' : ' declines the captaincy.'), null, nameOf(me));
+          save();
+        },
+      };
+    })(),
     async contacts(sid) {
       const ps = new Set(db.season_players.filter(x => x.season_id === sid).map(x => x.person_id));
       return Object.fromEntries(db.contacts.filter(c => ps.has(c.person_id)).map(c => [c.person_id, c.email]));

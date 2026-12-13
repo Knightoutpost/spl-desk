@@ -277,3 +277,19 @@ table.mini tr.mine td { background: var(--sq); font-weight: 700; }
 .entrules .rulesbody { max-height: 240px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .entform .fld.chk { margin: 6px 0; }
 table.ent td:nth-child(2) { white-space: normal; }
+
+/* ---- Seeding (migration 016): wide tables scroll sideways inside .scroll, also at 375 px ---- */
+table.tg.seedt { table-layout: auto; min-width: 780px; }
+table.tg.seedt th:first-child, table.tg.seedt th:last-child { width: auto; }
+table.tg.seedt td:first-child { width: auto; }
+table.tg.seedt td, table.tg.seedt th { overflow-wrap: normal; white-space: nowrap; }
+table.tg.seedt td:nth-child(2) { white-space: normal; min-width: 8em; }
+table.tg.seedt td small { white-space: normal; min-width: 10em; }
+table.seedlog td:nth-child(4), table.seedlog td:nth-child(5) { white-space: normal; min-width: 14em; }
+table.seedt tr.ovrow td { white-space: normal; background: var(--sq); }
+.pv { color: var(--warn); font-size: 11px; margin-left: 2px; cursor: help; }
+.neg { color: var(--bad); font-weight: 700; }
+ul.seedchk { list-style: none; padding: 0; margin: 8px 0; }
+ul.seedchk li { margin-bottom: 8px; }
+.cfg .bands { grid-column: 1 / -1; }
+.bandrow { align-items: end; }

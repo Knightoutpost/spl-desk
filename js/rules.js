@@ -712,3 +712,134 @@ export const entryStatus = (n, t, k, declined = null, closed = false) => {
   return { in: inN, pending, waiting: n - inN - pending, possible, full: Math.floor(n / k), offer, short: Math.max(t * k - n, 0),
     toNext: (n - t * k) >= 0 ? k - ((n - t * k) % k) : t * k - n, status };
 };
+
+// ------------------------------------------------------------------ seeding (auction phase 2, migration 016, part 18)
+// Mirrors of the SQL functions seed_offsets_live, seed_table, safe_reserve, seed_teams, seed_start_check.
+
+export const OFFSET_DEFAULT = { cc_rapid: 250, li_blitz: 200, cc_blitz: 400 };
+export const OFFSET_MIN_PAIRS = 8;
+export const BID_STEP = { AB: 25000, CD: 20000 };
+export const DEFAULT_BANDS = [[1, 800000], [6, 700000], [14, 500000], [29, 300000], [44, 200000], [null, 100000]];
+export const SEED_SOURCES = { li_rapid: 'Lichess rapid', cc_rapid: 'Chess.com rapid', li_blitz: 'Lichess blitz', cc_blitz: 'Chess.com blitz', override: 'Host override' };
+const ccProv = rd => rd != null && rd >= 110;
+const round10 = x => Math.sign(x) * Math.round(Math.abs(x) / 10) * 10;   // SQL round(numeric): half away from zero
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+// rows: raw ratings of the "in" entrants { li_rapid, li_rapid_prov, li_blitz, li_blitz_prov, cc_rapid, cc_rapid_rd, cc_blitz, cc_blitz_rd }.
+export const seedOffsets = rows => {
+  const firm = rows.filter(r => r.li_rapid != null && !r.li_rapid_prov);
+  const pairs = {
+    cc_rapid: firm.filter(r => r.cc_rapid != null && !ccProv(r.cc_rapid_rd)).map(r => r.li_rapid - r.cc_rapid),
+    li_blitz: firm.filter(r => r.li_blitz != null && !r.li_blitz_prov).map(r => r.li_rapid - r.li_blitz),
+    cc_blitz: firm.filter(r => r.cc_blitz != null && !ccProv(r.cc_blitz_rd)).map(r => r.li_rapid - r.cc_blitz),
+  };
+  return Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, { pairs: v.length, measured: v.length >= OFFSET_MIN_PAIRS,
+    offset: v.length >= OFFSET_MIN_PAIRS ? round10(median(v)) : OFFSET_DEFAULT[k] }]));
+};
+
+// True rating of one row: override; else the first firm rating in order; else the first provisional one.
+export const seedRating = (r, off) => {
+  if (r.override != null) return { rating: r.override, source: 'override', provisional: false };
+  const c = [
+    [r.li_rapid, 'li_rapid', !!r.li_rapid_prov],
+    [r.cc_rapid == null ? null : r.cc_rapid + off.cc_rapid.offset, 'cc_rapid', ccProv(r.cc_rapid_rd)],
+    [r.li_blitz == null ? null : r.li_blitz + off.li_blitz.offset, 'li_blitz', !!r.li_blitz_prov],
+    [r.cc_blitz == null ? null : r.cc_blitz + off.cc_blitz.offset, 'cc_blitz', ccProv(r.cc_blitz_rd)],
+  ].filter(x => x[0] != null);
+  const pick = c.find(x => !x[2]) || c[0];
+  return pick ? { rating: pick[0], source: pick[1], provisional: pick[2] } : { rating: null, source: null, provisional: false };
+};
+
+// Default pot sizes for n players: top half A/B, the rest C/D; an odd group gives the extra player to the lower pot.
+export const defaultPots = n => { const ab = Math.floor(n / 2), cd = n - ab; return [Math.floor(ab / 2), ab - Math.floor(ab / 2), Math.floor(cd / 2), cd - Math.floor(cd / 2)]; };
+export const bandPrice = (rank, bands) => { const b = bands.find(([to]) => to == null || rank <= to); return b ? b[1] : null; };
+export const potOf = (rank, ps) => { let s = 0; for (let i = 0; i < 4; i++) { s += ps[i]; if (rank <= s) return 'ABCD'[i]; } return null; };
+
+// rows: "in" entrants with pos and raw ratings; season: { seed_offsets, pot_sizes, price_bands }. Returns rows sorted by rank.
+export const seedTable = (rows, season) => {
+  const off = season.seed_offsets || seedOffsets(rows);
+  const ps = season.pot_sizes || defaultPots(rows.length), bands = season.price_bands || DEFAULT_BANDS;
+  return rows.map(r => ({ ...r, ...seedRating(r, off) }))
+    .sort((a, b) => (a.rating == null) - (b.rating == null) || (b.rating ?? 0) - (a.rating ?? 0) || a.pos - b.pos)
+    .map((r, i) => ({ ...r, rank: i + 1, pot: potOf(i + 1, ps), base_price: bandPrice(i + 1, bands) }));
+};
+
+// Safe reserve (part 16 §60, mock auction mode "final"). cnt[t] = [A, B, C, D] players of team t (0-based);
+// bases = [A[], B[], C[], D[]] unsold base prices, sorted low to high. Infinity = the slots cannot be filled.
+const canTake = (cnt, u, p, half, left) => {
+  const x = p < 2 ? 0 : 2, oth = p === x ? x + 1 : x, op = half - cnt[u][x] - cnt[u][x + 1];
+  if (op < 1 || op - 1 < (cnt[u][oth] === 0 ? 1 : 0)) return false;
+  if (cnt[u][p] >= 1 && left - 1 < cnt.filter(c => c[p] === 0).length) return false;
+  return true;
+};
+const potReserve = (cnt, t, p, k, half, bases) => {
+  if (k <= 0) return 0;
+  const b = bases[p], len = b.length;
+  if (!len) return Infinity;
+  const n = cnt.filter((_, u) => u !== t && canTake(cnt, u, p, half, len)).length;
+  let tot = 0;
+  for (let j = 1; j <= k; j++) tot += b[Math.min(n + j, len) - 1] + (p < 2 ? BID_STEP.AB : BID_STEP.CD);
+  return tot;
+};
+export const safeReserve = (cnt, t, grp, half, bases) => {
+  const x = grp === 1 ? 0 : 2, cx = cnt[t][x], cy = cnt[t][x + 1], op = half - cx - cy;
+  if (op <= 0) return 0;
+  const nx = cx === 0 ? 1 : 0, ny = cy === 0 ? 1 : 0, fr = op - nx - ny;
+  const fx = potReserve(cnt, t, x, nx + fr, half, bases) + potReserve(cnt, t, x + 1, ny, half, bases);
+  if (fr === 0) return fx;
+  const fy = potReserve(cnt, t, x, nx, half, bases) + potReserve(cnt, t, x + 1, ny + fr, half, bases);
+  const ok = [fx, fy].filter(v => v !== Infinity);
+  return ok.length ? Math.max(...ok) : Infinity;
+};
+
+// Teams at the auction start: one per accepted captain, in captain rank order.
+export const seedTeams = (table, season) => {
+  const caps = table.filter(r => r.captain_pick === 'yes');
+  const bases = [0, 1, 2, 3].map(i => table.filter(r => r.captain_pick !== 'yes' && r.pot === 'ABCD'[i]).map(r => r.base_price).sort((a, b) => a - b));
+  const cnt = caps.map(c => [0, 1, 2, 3].map(i => +(c.pot === 'ABCD'[i])));
+  const half = season.team_size / 2, inf = v => v === Infinity ? null : v;
+  return caps.map((c, t) => ({ team: t + 1, person_id: c.person_id, name: c.name, pot: c.pot, base_price: c.base_price,
+    wallet_ab: season.wallet_ab == null ? null : season.wallet_ab - ('AB'.includes(c.pot) ? c.base_price || 0 : 0),
+    wallet_cd: season.wallet_cd == null ? null : season.wallet_cd - ('CD'.includes(c.pot) ? c.base_price || 0 : 0),
+    reserve_ab: inf(safeReserve(cnt, t, 1, half, bases)), reserve_cd: inf(safeReserve(cnt, t, 2, half, bases)) }));
+};
+
+// Start check (§60). season: { n_teams, team_size, entries_closed_at, seed_frozen_at, wallet_ab, wallet_cd };
+// isHost(person_id) = true for a host or organizer of the season. Same rows as SQL seed_start_check.
+export const startCheck = (table, season, isHost = () => false) => {
+  const t = season.n_teams || 0, k = season.team_size, n = table.length, g = t * k / 2;
+  const nr = table.filter(r => r.rating == null).length;
+  const ps = [0, 1, 2, 3].map(i => table.filter(r => r.pot === 'ABCD'[i]).length), sum = ps.reduce((a, b) => a + b, 0);
+  const caps = table.filter(r => r.captain_pick === 'yes'), hostCaps = caps.filter(r => isHost(r.person_id)).map(r => r.name);
+  const asked = table.filter(r => r.captain_pick === 'asked').map(r => r.name);
+  const out = [];
+  const row = (item, label, ok, detail) => out.push({ item, label, ok, detail });
+  row(1, 'Entries closed', !!season.entries_closed_at, season.entries_closed_at ? 'Closed.' : 'Close the entries first.');
+  row(2, 'Ratings frozen', !!season.seed_frozen_at && nr === 0, nr > 0 ? `${nr} player(s) have no rating.` : season.seed_frozen_at ? 'Frozen.' : 'Freeze the ratings.');
+  row(3, 'Players = teams × team size', t > 0 && n === t * k, `${n} players; ${t} teams × ${k} = ${t * k}.`);
+  row(4, 'A + B = C + D = teams × half the team size', ps[0] + ps[1] === g && ps[2] + ps[3] === g && n === sum,
+    `A ${ps[0]}, B ${ps[1]}, C ${ps[2]}, D ${ps[3]}; each group needs ${g}.` + (n !== sum ? ` Pot sizes do not add up to ${n} players.` : ''));
+  row(5, 'Each pot has at least one player per team', t > 0 && Math.min(...ps) >= t, `Smallest pot ${Math.min(...ps)}; teams ${t}.`);
+  row(6, 'One captain per team', caps.length === t && !hostCaps.length, `${caps.length} of ${t} captains accepted.`
+    + (hostCaps.length ? ` Hosts cannot be captains: ${hostCaps.join(', ')}.` : '') + (asked.length ? ` Waiting for: ${asked.join(', ')}.` : ''));
+  if (season.wallet_ab == null || season.wallet_cd == null) row(7, 'Every wallet covers its start reserve', false, 'Set the A/B and C/D wallets.');
+  else if (!caps.length) row(7, 'Every wallet covers its start reserve', false, 'Pick the captains first.');
+  else {
+    const bad = [];
+    for (const x of seedTeams(table, season)) {
+      if (x.reserve_ab == null || x.wallet_ab < x.reserve_ab) bad.push(`Team ${x.team} (${x.name}) A/B ${x.wallet_ab} < ${x.reserve_ab ?? 'no players left'}`);
+      if (x.reserve_cd == null || x.wallet_cd < x.reserve_cd) bad.push(`Team ${x.team} (${x.name}) C/D ${x.wallet_cd} < ${x.reserve_cd ?? 'no players left'}`);
+    }
+    row(7, 'Every wallet covers its start reserve', !bad.length, bad.length ? bad.join('; ') : 'All wallets pass.');
+  }
+  return out;
+};
+
+// Suggested wallets: the purse split by the share of the base-price total in each group (part 16 §60), rounded to 25,000.
+export const suggestWallets = (table, purse) => {
+  const ab = table.filter(r => 'AB'.includes(r.pot)).reduce((a, r) => a + (r.base_price || 0), 0);
+  const cd = table.filter(r => 'CD'.includes(r.pot)).reduce((a, r) => a + (r.base_price || 0), 0);
+  if (!(ab + cd) || !purse) return null;
+  const wab = Math.round(purse * ab / (ab + cd) / 25000) * 25000;
+  return { wallet_ab: wab, wallet_cd: purse - wab };
+};
