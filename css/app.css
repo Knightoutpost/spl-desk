@@ -314,3 +314,7 @@ nav.seg.auct button.ghost.on { background: var(--card); color: var(--ink); box-s
 .auc .chkbox { max-height: 40vh; overflow-y: auto; }
 .auc ul.plist { margin: 6px 0 0; padding-left: 18px; }
 .sub code { word-break: break-all; }
+
+dialog { max-width: min(420px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog .row { display: flex; gap: 8px; justify-content: flex-end; }

@@ -1541,7 +1541,7 @@ function savePending() {
 }
 
 // Asks before an action that would lose unsaved changes. True = go on.
-const leavePend = () => !pendN() || (confirm(`You have ${plural(pendN(), 'unsaved change')}. Discard them?`) && (clearPend(), true));
+const leavePend = async () => !pendN() || (await askConfirm(`You have ${plural(pendN(), 'unsaved change')}. Discard them?`) && (clearPend(), true));
 
 function render() {
   pick();
@@ -1588,11 +1588,11 @@ function exportSeason() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
   const el = e.target, a = el.dataset.act;
   if (!a) return;
-  if (a === 'season') { if (!leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
-  if (a === 'actas') { if (!leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
+  if (a === 'season') { if (!await leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
+  if (a === 'actas') { if (!await leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
   if (a === 'aubidteam') { ui.abid = el.value; render(); return; }
   if (a === 'tick') { const o = el.form?.elements[el.name === 'captain' ? 'host' : 'captain']; if (el.checked && o) o.checked = false; return; }   // captain and host exclude each other
   if (a === 'rppick') { const x = waitlist().find(w => String(w.n) === el.value), f = el.form; if (x) { f.elements.name.value = x.name; f.elements.lichess.value = x.lichess; } return; }
@@ -1729,7 +1729,7 @@ document.addEventListener('submit', e => {
   });
 });
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   // A link (tab bar, menu card) leaves the register form. The same tab fires no hashchange, so close the form here.
   if (ui.reg && e.target.closest('a[href^="#"]')) { ui.reg = false; if (e.target.closest('a').getAttribute('href') === location.hash) render(); }
   const el = e.target.closest('button[data-act]');
@@ -1738,7 +1738,7 @@ document.addEventListener('click', e => {
   if (a === 'round') { ui.r = +el.dataset.r; ui.mock = !!el.dataset.m; ui.subb = ui.subp = ''; render(); return; }
   if (a === 'psave') return savePending();
   if (a === 'pdiscard') { if (!confirmTwice(el, 'Tap again to discard')) return; clearPend(); say('Changes discarded.'); render(); return; }
-  if (a === 'signout') { if (!leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
+  if (a === 'signout') { if (!await leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
   if (a === 'submit') {
     const key = (S.isMock ? 'm' : '') + ui.t + '|' + ui.r, b = ui.draft[key].map(x => x || null), v = R.validateLineup(S, ui.t, ui.r, b);
     if (!v.ok) { say(v.e[0], true); render(); return; }
@@ -1958,13 +1958,26 @@ document.addEventListener('click', e => {
     if (!confirmTwice(el, 'Tap again to delete this season')) return;
     return act(async () => { await store.deleteSeason(S.season.id); ui.slug = ''; location.hash = '#/'; }, 'Season deleted.');
   }
-  if (a === 'demoreset') { if (!leavePend()) return; store.reset(); boot(); }
+  if (a === 'demoreset') { if (!await leavePend()) return; store.reset(); boot(); }
 });
 
+// One confirmation for every destructive action: a modal <dialog> (focus stays inside, Esc cancels).
+// confirmTwice opens it, and on Confirm clicks the same button again with data-armed set; that second pass returns true.
+function askConfirm(text) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'), opener = document.activeElement;
+    d.setAttribute('aria-label', 'Please confirm');
+    d.innerHTML = `<p>${esc(text)}</p><div class="row"><button class="ghost" value="no">Cancel</button><button value="yes">Confirm</button></div>`;
+    d.addEventListener('click', e => { const b = e.target.closest('button'); if (b) d.close(b.value); });
+    d.addEventListener('close', () => { const yes = d.returnValue === 'yes'; d.remove(); if (!yes) opener?.focus?.(); done(yes); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
 function confirmTwice(el, text) {
-  if (el.dataset.armed) return true;
-  el.dataset.armed = '1';
-  el.textContent = text;
+  if (el.dataset.armed) { delete el.dataset.armed; return true; }
+  const q = selOf(el), t = text.replace(/^Tap again:?\s*/, ''), ask = /^to /.test(t) ? `Do you want ${t}?` : t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  askConfirm(ask).then(yes => { if (!yes) return; const b = el.isConnected ? el : $(q); if (b) { b.dataset.armed = '1'; b.click(); } });
   return false;
 }
 
@@ -1980,7 +1993,7 @@ function parseHash() {
 async function route() {
   const h = parseHash(), changed = h.slug && h.slug !== ui.slug;
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
-  if (changed && !leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
+  if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
   ui.view = h.view;
   ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
