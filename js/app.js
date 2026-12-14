@@ -1543,16 +1543,32 @@ function savePending() {
 // Asks before an action that would lose unsaved changes. True = go on.
 const leavePend = async () => !pendN() || (await askConfirm(`You have ${plural(pendN(), 'unsaved change')}. Discard them?`) && (clearPend(), true));
 
+// A render rebuilds #top and #app, which drops focus. Remember the focused control by id, data- keys or name, and refocus it after.
+function focusKey() {
+  const el = document.activeElement;
+  if (!el || !el.closest('#top, #app')) return null;
+  const q = el.id ? '#' + CSS.escape(el.id) : Object.keys(el.dataset).length ? selOf(el) : el.name ? `${el.tagName.toLowerCase()}[name="${el.name}"]` : '';
+  return q ? { q, a: el.selectionStart, b: el.selectionEnd } : null;
+}
+function restoreFocus(k) {
+  const el = k && document.querySelector(k.q);
+  if (!el || el === document.activeElement) return;
+  el.focus({ preventScroll: true });
+  if (k.a != null) try { el.setSelectionRange(k.a, k.b); } catch {}
+}
+
 function render() {
+  const fk = focusKey();
   pick();
   header();
   const needReg = !!me && !me.personId && !me.isAdmin;
-  if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); toast(); return; }
+  if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); restoreFocus(fk); toast(); return; }
   const body = !S
     ? `<section class="band"><h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = (S ? groupSwitch() : '') + body;
   reapplyPend();
+  restoreFocus(fk);
   toast();
   auctionRun();
   syncHash();
