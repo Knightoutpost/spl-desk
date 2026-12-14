@@ -322,4 +322,3 @@ nav.seg.auct button.ghost.on { background: var(--card); color: var(--ink); box-s
 dialog { max-width: min(420px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); }
 dialog::backdrop { background: rgba(0,0,0,.45); }
 dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
