@@ -1011,7 +1011,7 @@ async function auctionLoad() {
   if (!store.auctionState || !LG) return false;
   if (AU.sid !== LG.season.id) AU = { st: null, sid: LG.season.id, sig: '', offset: 0, log: [], logV: -1, check: null };
   let st = null;
-  try { st = await store.auctionState(LG.season.id); } catch (e) { if (AU.st) throw e; }
+  try { st = await store.auctionState(LG.season.id); AU.fail = false; AU.okAt = Date.now(); } catch (e) { AU.fail = true; if (AU.st) throw e; }
   const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
   const prevA = AU.st?.auction;
   AU.sig = sig; AU.st = st;
@@ -1038,11 +1038,13 @@ async function aact(fn, okMsg) {
 async function auctionPoll() {
   if (AUT.busy || !AUT.sid || ui.busy) return;
   AUT.busy = true; AUT.last = Date.now();
+  const wasFail = !!AU.fail;
   try {
     const prev = auStatus(), changed = await auctionLoad();
     await auctionSettled(prev);
     if (changed && !auTyping()) render();
   } catch { /* offline for a moment: the next poll tries again */ }
+  if (wasFail !== !!AU.fail && !auTyping()) render();
   AUT.busy = false;
 }
 
@@ -1194,6 +1196,7 @@ function vAuction() {
   if (!AU.st) return `<section class="band"><h2>Auction</h2><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>Auction · ${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
+  ${AU.fail ? `<div class="alert bad" role="alert"><b>Offline, retrying.</b> The price and clock below may be old. Last updated ${new Date(AU.okAt).toLocaleTimeString()}.</div>` : ''}
   <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
   <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
   ${auHost()}${auDone()}
