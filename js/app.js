@@ -57,7 +57,7 @@ const canReport = (f, r, b) => {
   const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
   return !!me.personId && (Lh?.b[b] === me.personId || La?.b[b] === me.personId);
 };
-const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"></i>`;
+const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"><span class="vh">${w ? 'White' : 'Black'}</span></i>`;
 const emptySl = () => ({ h: ['', '', ''], a: ['', '', ''] });
 const nextOpen = t => { for (let r = 0; r < S.fixtures.length; r++) if (!S.lineups[t + '|' + r]) return r; return null; };
 const firstOpen = () => R.activeRound(S);
@@ -182,7 +182,7 @@ function matchCard(r, i, f) {
         ? `<select data-act="res" data-r="${r}" data-i="${i}" data-b="${b}" aria-label="Board ${b + 1} result">${RES.map(([v, l]) => `<option value="${v}"${(res[b] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
         : `<span class="rs">${res[b] ? RES_TXT[res[b]] : R.roundClosed(S, r) ? RES_TXT.Z : '–'}</span>`;
       const tg = (S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<em class="tg">from Telegram</em>' : '';
-      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${urls[b] ? `<a class="gl" href="${esc(urls[b])}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}</div>`;
+      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${R.safeGameUrl(urls[b]) ? `<a class="gl" href="${esc(R.safeGameUrl(urls[b]))}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}</div>`;
     }).join('') + slotsBlock(r, i, Lh, La);
   }
   return `<article class="card"><header><b>${esc(H.name)}${lateTxt(f.h) ? ' <small class="bad">late</small>' : ''}</b><span class="sc">${R.fmt(s.h)} – ${R.fmt(s.a)}</span><b class="r">${esc(A.name)}${lateTxt(f.a) ? ' <small class="bad">late</small>' : ''}</b></header>${forfeitBlock(r, i, f)}${body}</article>`;
@@ -360,7 +360,7 @@ function vTeam() {
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
   const t = ui.t, r = ui.r, T = S.teams[t];
   return `<section class="band lineup">${statusNote()}<h2>My team games: ${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
-  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}</section>`;
+  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}</section>`;
 }
 
 function teamRound(t, r, label) {
@@ -391,7 +391,7 @@ function myGame(t, r, i, f, L, oL) {
   const b = L ? L.b.indexOf(me.personId) : -1;
   if (b < 0) return '';
   const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '', W = home ? 'H' : 'A', Lo = home ? 'A' : 'H';
-  const url = (S.urls[r + '|' + i] || [])[b] || '', edit = editableIn(r, f);
+  const url = R.safeGameUrl((S.urls[r + '|' + i] || [])[b]), edit = editableIn(r, f);
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
     ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then tap Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
@@ -1343,7 +1343,7 @@ function vSetup() {
   const stName = { setup: 'upcoming', active: 'in progress', completed: 'completed' }[s.status];
   return `<section class="band"><h2>Setup · ${esc(s.name)}</h2>
   <div class="stats"><span>Status: ${stName}</span><span>${N} teams${s.nTeams ? ` of ${s.nTeams}` : ''}</span><span>${s.teamSize} players per team</span><span>${s.leagueBoards} boards per league match</span><span>${s.legs === 2 ? 'Double' : 'Single'} round robin</span><span>${S.fixtures.length} rounds</span></div>
-  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button>${setup && me.allSeasons ? `<button class="ghost danger" data-act="delseason">Delete this season</button>` : ''}</div>
+  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
   <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
@@ -1377,6 +1377,7 @@ function vSetup() {
     <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
+  ${setup && me.allSeasons ? `<h3 id="su-danger">Danger zone</h3><p class="sub">Deleting a season removes its teams, fixtures and results for good. Download the backup first.</p><div class="row"><button class="ghost danger" data-act="delseason">Delete this season</button></div>` : ''}
   </section>`;
 }
 
@@ -1725,7 +1726,7 @@ document.addEventListener('submit', e => {
   }
   if (k === 'reduceteams') return act(() => store.setTeamCount(LG.season.id, +v.n), `Planned teams: ${v.n}.`);
   if (k === 'signin') return act(() => store.signIn(v.email.trim()), 'Check your email for the sign-in link. Open it on this device.');
-  if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
+  if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; if (v.url.trim() && !R.safeGameUrl(v.url)) return (say('The game link must start with https://lichess.org/', true), render()); return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
   if (k === 'cfg' && shapeRefuse(form)) return;
   if (k === 'newseason' && shapeRefuse(form)) return;
   if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),

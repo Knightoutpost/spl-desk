@@ -935,3 +935,5 @@ export function buildSel({ r, mock, t, tab } = {}) {
   const s = p.toString();
   return s ? '?' + s : '';
 }
+// A game link is shown and saved only when it starts with https://lichess.org/ (same rule as the database check).
+export const safeGameUrl = u => (typeof u === 'string' && /^https:\/\/lichess\.org\//.test(u.trim()) ? u.trim() : '');

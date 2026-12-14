@@ -78,6 +78,7 @@ select, input { min-height: 44px; border: 1px solid var(--line); border-radius: 
 em { font-style: normal; font-size: 13px; color: var(--mute); }
 .c { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--ink); display: inline-block; }
 .c.w { background: #fff; } .c.k { background: #1c1b18; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bd select { padding: 0 4px; font-size: 15px; }
 .note, .sub, .wait { color: var(--mute); font-size: 14px; }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
@@ -108,6 +109,9 @@ th { font-size: 13px; color: var(--mute); font-weight: 600; }
 th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
 .ss td:last-child { text-align: left; }
 .lt tr.q td { background: var(--card); }
+/* Phone: the last column (Pts / Board pts) stays in view while the rest scrolls sideways. */
+.lt th:last-child, .lt td:last-child { position: sticky; right: 0; background: var(--bg); box-shadow: -6px 0 6px -6px rgba(0,0,0,.25); }
+.lt tr.q td:last-child { background: var(--card); }
 .cov td.y { background: var(--sq); font-weight: 700; text-align: center; }
 .cov td.n { color: var(--bad); text-align: center; }
 .cov th { text-align: center; }
