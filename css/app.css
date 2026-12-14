@@ -314,3 +314,4 @@ nav.seg.auct button.ghost.on { background: var(--card); color: var(--ink); box-s
 .auc .chkbox { max-height: 40vh; overflow-y: auto; }
 .auc ul.plist { margin: 6px 0 0; padding-left: 18px; }
 .sub code { word-break: break-all; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
