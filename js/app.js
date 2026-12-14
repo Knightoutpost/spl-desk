@@ -57,7 +57,7 @@ const canReport = (f, r, b) => {
   const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
   return !!me.personId && (Lh?.b[b] === me.personId || La?.b[b] === me.personId);
 };
-const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"></i>`;
+const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"><span class="vh">${w ? 'White' : 'Black'}</span></i>`;
 const emptySl = () => ({ h: ['', '', ''], a: ['', '', ''] });
 const nextOpen = t => { for (let r = 0; r < S.fixtures.length; r++) if (!S.lineups[t + '|' + r]) return r; return null; };
 const firstOpen = () => R.activeRound(S);

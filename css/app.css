@@ -78,6 +78,7 @@ select, input { min-height: 44px; border: 1px solid var(--line); border-radius: 
 em { font-style: normal; font-size: 13px; color: var(--mute); }
 .c { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--ink); display: inline-block; }
 .c.w { background: #fff; } .c.k { background: #1c1b18; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bd select { padding: 0 4px; font-size: 15px; }
 .note, .sub, .wait { color: var(--mute); font-size: 14px; }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
