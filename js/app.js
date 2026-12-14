@@ -996,14 +996,36 @@ const auPill = s => ({ ready: pill('warn', 'Ready'), live: pill('ok', 'Live'), p
 const istSec = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
 const auTyping = () => { const el = document.activeElement; return !!el && !!el.closest?.('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); };
 
+// Screen readers (#12): one hidden status region, written when lot, price, leader, result or status changes, never on a clock tick.
+function auSpeak(prev, a) {
+  if (!prev || !a) return;
+  const lot = AU.st.lot, parts = [];
+  if (prev.status !== a.status) parts.push({ live: 'Auction live', paused: 'Auction paused', done: 'Auction complete' }[a.status]);
+  if (a.status === 'live' && (prev.lot_no !== a.lot_no || prev.phase !== a.phase || prev.pick_no !== a.pick_no)) {
+    if (a.phase === 'pick') parts.push(`${auName(a.pick_order?.[a.pick_turn - 1])} picks`);
+    else if (lot) parts.push(`Lot ${a.lot_no}, ${lot.name}, base ${lakh(lot.base)}`);
+  } else if (a.lot_state === 'bidding' && a.lot_price != null && (prev.lot_price !== a.lot_price || prev.lot_leader !== a.lot_leader)) parts.push(`Price ${lakh(a.lot_price)}, ${auName(a.lot_leader)} leads`);
+  if (a.phase !== 'pick' && lot && a.lot_state === 'closed' && prev.lot_state !== 'closed') {
+    const who = a.lot_result === 'sold' ? auName(a.lot_leader) : '';
+    parts.push(a.lot_result === 'sold' ? `${lot.name} sold to ${who} for ${lakh(a.lot_price)}` : a.lot_result === 'auto' ? `${lot.name}: auto-sale at base price` : `${lot.name}: no bid`);
+  }
+  const msg = parts.filter(Boolean).join('. ');
+  if (!msg) return;
+  let el = document.getElementById('auc-live');
+  if (!el) { el = document.createElement('div'); el.id = 'auc-live'; el.className = 'vh'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg;
+}
+
 // Loads the state. Returns true when it changed. A store without the auction (migration 017 missing) gives no auction.
 async function auctionLoad() {
   if (!store.auctionState || !LG) return false;
   if (AU.sid !== LG.season.id) AU = { st: null, sid: LG.season.id, sig: '', offset: 0, log: [], logV: -1, check: null };
   let st = null;
-  try { st = await store.auctionState(LG.season.id); } catch (e) { if (AU.st) throw e; }
+  try { st = await store.auctionState(LG.season.id); AU.fail = false; AU.okAt = Date.now(); } catch (e) { AU.fail = true; if (AU.st) throw e; }
   const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
+  const prevA = AU.st?.auction;
   AU.sig = sig; AU.st = st;
+  auSpeak(prevA, st?.auction);
   if (st) AU.offset = Date.parse(st.now) - Date.now();
   if (st && ui.atab === 'log' && AU.logV !== st.auction.version) { AU.log = await store.auctionLog(LG.season.id); AU.logV = st.auction.version; }
   return changed;
@@ -1026,11 +1048,13 @@ async function aact(fn, okMsg) {
 async function auctionPoll() {
   if (AUT.busy || !AUT.sid || ui.busy) return;
   AUT.busy = true; AUT.last = Date.now();
+  const wasFail = !!AU.fail;
   try {
     const prev = auStatus(), changed = await auctionLoad();
     await auctionSettled(prev);
     if (changed && !auTyping()) render();
   } catch { /* offline for a moment: the next poll tries again */ }
+  if (wasFail !== !!AU.fail && !auTyping()) render();
   AUT.busy = false;
 }
 
@@ -1060,7 +1084,7 @@ function clockTick() {
   const ref = a.status === 'paused' && a.paused_at ? Date.parse(a.paused_at) : srvNow();
   document.querySelectorAll('[data-cd]').forEach(el => {
     const s = Math.max(0, (+el.dataset.cd - ref) / 1000);
-    el.textContent = s.toFixed(1) + ' s';
+    el.textContent = Math.ceil(s) + ' s';
     el.classList.toggle('low', s <= 5 && a.status === 'live');
   });
   const end = a.status !== 'live' ? null : a.phase === 'pick' ? a.pick_ends_at : a.lot_state === 'bidding' ? a.lot_ends_at : a.lot_state === 'closed' ? a.next_at : null;
@@ -1182,10 +1206,11 @@ function vAuction() {
   if (!AU.st) return `<section class="band"><h2>Auction</h2><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>Auction · ${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
+  ${AU.fail ? `<div class="alert bad" role="alert"><b>Offline, retrying.</b> The price and clock below may be old. Last updated ${new Date(AU.okAt).toLocaleTimeString()}.</div>` : ''}
   <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
   <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
   ${auHost()}${auDone()}
-  <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>
+  <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}" aria-pressed="${k === tab}">${t}</button>`).join('')}</nav>
   ${{ lot: auLot, teams: auTeams, pots: auPots, log: auLog }[tab]()}</section>`;
 }
 
