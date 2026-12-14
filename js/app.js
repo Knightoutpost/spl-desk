@@ -1333,7 +1333,7 @@ function vSetup() {
   const stName = { setup: 'upcoming', active: 'in progress', completed: 'completed' }[s.status];
   return `<section class="band"><h2>Setup · ${esc(s.name)}</h2>
   <div class="stats"><span>Status: ${stName}</span><span>${N} teams${s.nTeams ? ` of ${s.nTeams}` : ''}</span><span>${s.teamSize} players per team</span><span>${s.leagueBoards} boards per league match</span><span>${s.legs === 2 ? 'Double' : 'Single'} round robin</span><span>${S.fixtures.length} rounds</span></div>
-  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button>${setup && me.allSeasons ? `<button class="ghost danger" data-act="delseason">Delete this season</button>` : ''}</div>
+  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
   <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
@@ -1367,6 +1367,7 @@ function vSetup() {
     <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
+  ${setup && me.allSeasons ? `<h3 id="su-danger">Danger zone</h3><p class="sub">Deleting a season removes its teams, fixtures and results for good. Download the backup first.</p><div class="row"><button class="ghost danger" data-act="delseason">Delete this season</button></div>` : ''}
   </section>`;
 }
 
