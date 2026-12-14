@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   roundRobin, homeWhite, validateLineup, checkSubstitution, matchScore,
-  standings, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
+  safeGameUrl, standings, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
 } from '../js/rules.js';
 
 const POT_OF = ['A', 'A', 'B', 'C', 'C', 'D'];
@@ -789,5 +789,13 @@ describe('roster roles and checks', () => {
     const r = parseRoster(text(8, (row, t, k) => { if ((t === 2 || t === 5) && k === 0) row[3] = 'C'; }));
     assert.equal(r.problems.filter(x => /needs exactly 6/.test(x)).length, 2);
     assert.match(r.error, /Team2 needs exactly 6 players: 3 A\/B and 3 C\/D\. It has 6: 2 A\/B and 4 C\/D\./);
+  });
+});
+
+describe('safeGameUrl', () => {
+  test('keeps a lichess game link', () => assert.equal(safeGameUrl(' https://lichess.org/AbCd1234 '), 'https://lichess.org/AbCd1234'));
+  test('drops other schemes and hosts', () => {
+    for (const u of ['javascript:alert(1)', 'http://lichess.org/x', 'https://lichess.org.evil.com/x', 'https://evil.com/https://lichess.org/', '', null, undefined])
+      assert.equal(safeGameUrl(u), '');
   });
 });

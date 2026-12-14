@@ -920,3 +920,6 @@ export const auctionMaxBid = (cnt, t, p, half, bases, wallet, base) => {
   const res = safeReserve(c2, t, p < 2 ? 1 : 2, half, b2);
   return res === Infinity ? null : wallet - res;
 };
+
+// A game link is shown and saved only when it starts with https://lichess.org/ (same rule as the database check).
+export const safeGameUrl = u => (typeof u === 'string' && /^https:\/\/lichess\.org\//.test(u.trim()) ? u.trim() : '');
