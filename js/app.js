@@ -69,12 +69,22 @@ const REASON = { disqualified: 'disqualified', withdrew: 'withdrew' };
 const dbLabel = d => (d < 0 ? R.roundLabel(LG.mock, d - R.MOCK_BASE) : d >= R.PLAYOFF_BASE ? R.roundLabel(LG.po, d - R.PLAYOFF_BASE) : R.roundLabel(LG, d));
 const leftNote = p => (p.left != null ? ` (left from ${dbLabel(p.left)}: ${REASON[p.reason] || 'left'})` : p.joined != null ? ` (replacement from ${dbLabel(p.joined)})` : '');
 
+// While a save runs: buttons are disabled, #app is aria-busy and the Save changes button says "Saving...".
+function busyState(on) {
+  $('#app').setAttribute('aria-busy', on);
+  for (const b of document.querySelectorAll('button[data-act]:not([data-act="toastx"])')) b.disabled = on;
+  const sv = $('#pendbar [data-act="psave"]');
+  if (sv && on) sv.textContent = 'Saving…';
+}
+
 async function act(fn, okMsg) {
   if (ui.busy) return;
   ui.busy = true;
+  busyState(true);
   try { await fn(); if (okMsg) say(okMsg); ui.draft = {}; await reload(); }
   catch (e) { say(e.message || String(e), true); }
   ui.busy = false;
+  busyState(false);
   render();
 }
 
