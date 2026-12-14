@@ -1532,6 +1532,15 @@ function render() {
   reapplyPend();
   toast();
   auctionRun();
+  syncHash();
+}
+
+// Keeps the selected round, team and auction tab in the URL, so a reload or Back returns to the same screen.
+function syncHash() {
+  if (!ui.slug || !S) return;
+  const sel = ui.view === 'auction' ? { tab: ui.atab } : ROUND_VIEWS.includes(ui.view) ? { r: ui.r, mock: ui.mock, t: ui.view === 'fixtures' ? null : ui.t } : {};
+  const h = `#/${encodeURIComponent(ui.slug)}/${ui.view}${R.buildSel(sel)}`;
+  if (h !== location.hash) history.replaceState(null, '', h);
 }
 
 // ------------------------------------------------------------------ actions
@@ -1939,10 +1948,10 @@ function confirmTwice(el, text) {
 // ------------------------------------------------------------------ routing and start
 
 function parseHash() {
-  const [, slug = '', raw = 'home'] = location.hash.split('/');
+  const [, slug = '', rest = 'home'] = location.hash.split('/'), [raw, q = ''] = rest.split('?');
   // My games and Captain became My team games (13 Dec 2026): old links still work.
   const view = raw === 'player' || raw === 'captain' ? 'team' : raw;
-  return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home' };
+  return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home', sel: R.parseSel(q) };
 }
 
 async function route() {
@@ -1963,6 +1972,10 @@ async function route() {
     if (own != null) ui.t = own; else if (cap >= 0) ui.t = cap;
     if (!ui.mock && S.fixtures.length && me.captainOf.includes(teamId(ui.t)) && nextOpen(ui.t) != null) ui.r = nextOpen(ui.t);
   }
+  // Round, team and auction tab from the URL (reload, Back, shared link).
+  if (S && h.sel.r != null && (h.sel.mock ? LG.mock : LG).fixtures[h.sel.r]) { ui.r = h.sel.r; ui.mock = h.sel.mock; pick(); }
+  if (S && h.sel.t != null && h.sel.t < S.teams.length) ui.t = h.sel.t;
+  if (h.sel.tab) ui.atab = h.sel.tab;
   render();
   // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar.
   if (newView) { window.scrollTo(0, Math.min(scrollY, $('#top').offsetHeight)); $('#nav a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }

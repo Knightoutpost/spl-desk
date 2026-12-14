@@ -920,3 +920,18 @@ export const auctionMaxBid = (cnt, t, p, half, bases, wallet, base) => {
   const res = safeReserve(c2, t, p < 2 ? 1 : 2, half, b2);
   return res === Infinity ? null : wallet - res;
 };
+
+// Selection kept in the URL after the view: "#/season-2/fixtures?r=5&t=3" (round and team count from 1; "m2" is mock round 2).
+export function parseSel(q = '') {
+  const p = new URLSearchParams(q), n = k => { const v = /^\d+$/.test(p.get(k) || '') ? +p.get(k) - 1 : -1; return v >= 0 ? v : null; };
+  const m = /^m(\d+)$/.exec(p.get('r') || ''), r = m ? +m[1] - 1 : n('r');
+  return { r: r >= 0 ? r : null, mock: !!m, t: n('t'), tab: p.get('tab') || null };
+}
+export function buildSel({ r, mock, t, tab } = {}) {
+  const p = new URLSearchParams();
+  if (r != null && r >= 0) p.set('r', (mock ? 'm' : '') + (r + 1));
+  if (t != null && t >= 0) p.set('t', t + 1);
+  if (tab) p.set('tab', tab);
+  const s = p.toString();
+  return s ? '?' + s : '';
+}
