@@ -1439,18 +1439,31 @@ async function finishRegistration() {
 // Shows ui.msg as a toast that stays on screen wherever the page is scrolled (user request, 13 Dec 2026).
 // A success message hides after 5 seconds; an error stays until it is closed.
 let toastTimer = 0;
+// The live region is created once and only its text changes, so screen readers announce every message.
+function toastNode() {
+  let t = $('#toast');
+  if (!t) {
+    t = Object.assign(document.createElement('div'), { id: 'toast', hidden: true });
+    t.setAttribute('role', 'status'); t.setAttribute('aria-atomic', 'true');
+    t.innerHTML = '<span aria-hidden="true"></span><p></p><button class="ghost sm" data-act="toastx" aria-label="Close message">✕</button>';
+    document.body.append(t);
+  }
+  return t;
+}
 function toast() {
   if (!ui.msg) return;
-  let t = $('#toast');
-  if (!t) { t = Object.assign(document.createElement('div'), { id: 'toast' }); document.body.append(t); }
-  t.className = ui.err ? 'err' : 'good';
-  t.setAttribute('role', ui.err ? 'alert' : 'status');
-  t.innerHTML = `<span>${ui.err ? '!' : '✓'}</span><p>${esc(ui.msg)}</p><button class="ghost sm" data-act="toastx" aria-label="Close message">✕</button>`;
+  const t = toastNode(), msg = ui.msg, err = ui.err;
+  t.className = err ? 'err' : 'good';
+  t.setAttribute('aria-live', err ? 'assertive' : 'polite');
+  t.firstElementChild.textContent = err ? '!' : '✓';
   t.hidden = false;
+  t.querySelector('p').textContent = '';
+  setTimeout(() => { t.querySelector('p').textContent = msg; }, 50);
   clearTimeout(toastTimer);
-  if (!ui.err) toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+  if (!err) toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
   ui.msg = '';
 }
+toastNode();
 
 // Unsaved changes (build step 2, 13 Dec 2026). These controls saved on every change before; now they wait for
 // Save changes in a sticky bar. pend.ops: one store call per change key; pend.vals: control selector -> typed value.
