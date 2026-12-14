@@ -1074,7 +1074,7 @@ function clockTick() {
   const ref = a.status === 'paused' && a.paused_at ? Date.parse(a.paused_at) : srvNow();
   document.querySelectorAll('[data-cd]').forEach(el => {
     const s = Math.max(0, (+el.dataset.cd - ref) / 1000);
-    el.textContent = s.toFixed(1) + ' s';
+    el.textContent = Math.ceil(s) + ' s';
     el.classList.toggle('low', s <= 5 && a.status === 'live');
   });
   const end = a.status !== 'live' ? null : a.phase === 'pick' ? a.pick_ends_at : a.lot_state === 'bidding' ? a.lot_ends_at : a.lot_state === 'closed' ? a.next_at : null;
