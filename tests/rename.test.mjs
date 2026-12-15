@@ -71,8 +71,11 @@ await expectErr('a person without a player record cannot rename', ...ren(t1, 'Kn
 
 // ---- name checks
 await as('a1_1@x.com');
-await expectErr('a name of 1 character is refused', ...ren(t1, ' K '), /2 to 30/);
-await expectErr('a name of 31 characters is refused', ...ren(t1, 'x'.repeat(31)), /2 to 30/);
+await expectErr('a name of 2 characters is refused', ...ren(t1, ' Kn '), /3 to 25/);
+await expectErr('a name of 26 characters is refused', ...ren(t1, 'x'.repeat(26)), /3 to 25/);
+await expectErr('an emoji is refused', ...ren(t1, 'Rooks ♜'), /only letters, digits/);
+await expectErr('a symbol is refused', ...ren(t1, 'Rooks <b>'), /only letters, digits/);
+await expectErr('a non-ASCII letter is refused', ...ren(t1, 'Rooké'), /only letters, digits/);
 await expectErr('the same name is refused', ...ren(t1, 'Team 1'), /already has this name/);
 await expectErr('a name of another team is refused (case ignored)', ...ren(t1, 'team 2'), /Another team/);
 ok('refusals do not use the rename', (await log(t1)).length === 0);
@@ -87,11 +90,13 @@ await expectErr('the captain cannot rename twice', ...ren(t1, 'Rook Raiders 2'),
 // ---- host renames many times; the host rename does not use the captain's one
 await as(ORG);
 await expectOk('a host renames', ...ren(t1, 'Raiders'));
-await expectOk('a host renames again', ...ren(t1, 'Rooks'));
+await expectOk('a host renames again with allowed symbols', ...ren(t1, "Rook's & Co. - 25"));
+await expectOk('a name of exactly 25 characters is allowed', ...ren(t1, 'x'.repeat(25)));
+await expectOk('a name of exactly 3 characters is allowed', ...ren(t1, 'Rks'));
 await as('a1_3@x.com');
 await expectOk('a season host renames', ...ren(t1, 'Rook Raiders'));
 L = await log(t1);
-ok('host renames logged, not as captain', L.length === 4 && L.slice(1).every(r => !r.by_captain), JSON.stringify(L));
+ok('host renames logged, not as captain', L.length === 6 && L.slice(1).every(r => !r.by_captain), JSON.stringify(L));
 await as('a2_1@x.com');
 ok('captain 2 not affected by team 1', (await err(...ren(t2, 'Bishops'))) === null);
 await as(ORG);
@@ -110,7 +115,7 @@ ok('a captain cannot update the name directly (RLS)', await nameOf(t1) === 'Rook
 
 // ---- log is public, read only
 await anon();
-ok('anonymous reads the rename log', (await q('select count(*)::int n from team_renames'))[0].n === 8);
+ok('anonymous reads the rename log', (await q('select count(*)::int n from team_renames'))[0].n === 10);
 await expectErr('nobody writes the log directly', "insert into team_renames (team_id, season_id, old_name, new_name, by_name) values ($1,$2,'a','b','x')", [t1, s1]);
 await as('a1_1@x.com');
 await expectErr('a player cannot delete the log', 'delete from team_renames returning id');

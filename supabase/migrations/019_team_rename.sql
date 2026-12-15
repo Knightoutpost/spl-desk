@@ -3,7 +3,8 @@
 --     is_captain() gives the vice-captain captain rights, so rename_team checks teams.captain_id, not is_captain().
 --   * Window: from the end of the auction (or any time, for a season without an auction) until the season is completed.
 --     While an auction is ready, live or paused, guard_auction refuses the change. A host keeps his rights in a completed season.
---   * Name: spaces trimmed and collapsed, 2 to 30 characters, unique in the season (case is ignored).
+--   * Name (user decision 15 Dec 2026): spaces trimmed and collapsed, 3 to 25 characters, unique in the season
+--     (case is ignored). Allowed: letters A-Z and a-z, digits, space, and - ' . & (no emoji; safe in bot messages).
 --   * Every name change is logged in team_renames, which everyone can read. The trigger logs a host's direct
 --     update of teams.name too, so no rename skips the log. A captain's own rename is marked by_captain;
 --     a host's rename does not use the captain's one rename.
@@ -68,8 +69,11 @@ begin
   if exists (select 1 from auctions where season_id = t.season_id and status in ('ready', 'live', 'paused')) then
     raise exception 'The auction is not finished. Rename the team after the auction.';
   end if;
-  if char_length(nm) < 2 or char_length(nm) > 30 then
-    raise exception 'A team name has 2 to 30 characters.';
+  if char_length(nm) < 3 or char_length(nm) > 25 then
+    raise exception 'A team name has 3 to 25 characters.';
+  end if;
+  if nm !~ '^[A-Za-z0-9 .&''-]+$' then
+    raise exception 'A team name has only letters, digits, spaces and - '' . &';
   end if;
   if nm = t.name then raise exception 'The team already has this name.'; end if;
   if exists (select 1 from teams where season_id = t.season_id and id <> p_team and lower(name) = lower(nm)) then

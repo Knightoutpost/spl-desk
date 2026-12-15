@@ -312,7 +312,7 @@ export function renameBox(t) {
   if (['ready', 'live', 'paused'].includes(auStatus())) b += '<p class="note">The auction is not finished. Rename the team after the auction.</p>';
   else if (!host && LG.season.status === 'completed') b += '<p class="note">This season is completed. Only a host can rename the team.</p>';
   else if (!host && used) b += '<p class="note">You have used your one rename. Ask a host for another change.</p>';
-  else b += `<form class="cfg" data-form="teamrename" data-team="${esc(T.id)}"><label class="fld">New team name (2 to 30 characters)<input name="name" required minlength="2" maxlength="30" autocomplete="off" value="${esc(T.name)}"></label>
+  else b += `<form class="cfg" data-form="teamrename" data-team="${esc(T.id)}"><label class="fld">New team name: 3 to 25 characters; letters, digits, spaces and - ' . &amp;<input name="name" required minlength="3" maxlength="25" pattern="[A-Za-z0-9 .&'\\-]+" autocomplete="off" value="${esc(T.name)}"></label>
     <div class="row"><button>Rename team</button></div>${host ? '' : '<p class="note">You can rename the team only once. Check the name before you save.</p>'}</form>`;
   return `<div class="card rename"><h3>Team name</h3>${b}${log ? '<p class="sub">Name changes:</p>' + log : ''}</div>`;
 }

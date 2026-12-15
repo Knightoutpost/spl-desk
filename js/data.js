@@ -1029,7 +1029,8 @@ export function demoStore() {
         if (db.team_renames.some(x => x.team_id === teamId && x.by_captain)) fail('The captain has already renamed this team once. Ask a host for another change.');
       }
       if (db.auctions.some(x => x.season_id === t.season_id && ['ready', 'live', 'paused'].includes(x.status))) fail('The auction is not finished. Rename the team after the auction.');
-      if (nm.length < 2 || nm.length > 30) fail('A team name has 2 to 30 characters.');
+      if (nm.length < 3 || nm.length > 25) fail('A team name has 3 to 25 characters.');
+      if (!/^[A-Za-z0-9 .&'-]+$/.test(nm)) fail("A team name has only letters, digits, spaces and - ' . &");
       if (nm === t.name) fail('The team already has this name.');
       if (db.teams.some(x => x.season_id === t.season_id && x.id !== teamId && x.name.toLowerCase() === nm.toLowerCase())) fail('Another team in this season has this name.');
       const p = db.people.find(x => x.id === me);
