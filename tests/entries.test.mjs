@@ -42,7 +42,10 @@ await db.exec("insert into seasons (name, slug, n_teams, team_size, board_min) v
 const sid = await one("select id from seasons where slug='s5'"), s6 = await one("select id from seasons where slug='s6'");
 await db.query('insert into hosts (email, season_id) values ($1,$2)', [SH, sid]);
 
-const join = (i, c = false, h = false, hash = H) => as(em(i)).then(() => err('select join_season($1,$2,$3,$4)', [sid, c, h, hash]));
+// PGlite stamps now() to the millisecond: two joins in one millisecond tie on entered_at, and the random person_id then
+// decides the queue order (ES-5). A 2 ms wait after each join gives every entry its own time, as on live.
+const tick = () => new Promise(r => setTimeout(r, 2));
+const join = (i, c = false, h = false, hash = H) => as(em(i)).then(() => err('select join_season($1,$2,$3,$4)', [sid, c, h, hash])).then(async m => { await tick(); return m; });
 const statuses = async () => { await su(); return (await q('select status from entry_positions($1) order by pos', [sid])).map(r => r.status); };
 const jsStatuses = (n, t, k = 6, d = null, closed = false) => { const e = R.entryStatus(n, t, k, d, closed); return Array.from({ length: n }, (_, i) => e.status(i + 1)); };
 const season = async () => { await su(); return (await q('select n_teams, declined_teams, entries_closed_at from seasons where id=$1', [sid]))[0]; };
