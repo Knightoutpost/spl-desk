@@ -8,7 +8,7 @@ import { vHosts } from './identity-hosts.js';
 import { entrantList, entriesBox, seedPublic, seedBox } from './entries-seeding.js';
 import { fixtureRows } from './fixtures-rounds.js';
 import { whiteBoards, legsText, vReplace } from './lineups-jokers.js';
-import { poMatches, playoffFields, poPatch } from './playoffs.js';
+import { poMatches, playoffFields, poPatch, poPointsFields, poPointsPatch } from './playoffs.js';
 
 // Time controls a season may use (migration 015).
 export const TCS = ['10+5', '15+10'];
@@ -92,7 +92,8 @@ export function vSetup() {
     ${setup && s.nTeams && N && N !== s.nTeams ? `<p class="msg err">This season has ${s.nTeams} teams, but the roster has ${N}. Import a roster with ${s.nTeams} teams, or change the number of teams.</p>` : ''}
     ${setup && N && S.teams.some(T => T.players.length !== s.teamSize) ? `<p class="msg err">Each team needs exactly ${s.teamSize} players. Import the roster again.</p>` : ''}
     ${playoffFields({ playoff_format: s.poFormat, playoff_teams: s.poTeams, destiny_swaps: s.destinySwaps }, done || LG.po.fixtures.length ? ' disabled' : '')}
-    ${LG.po.fixtures.length && !done ? '<p class="note">The playoffs have started, so their format is fixed.</p>' : ''}
+    ${poPointsFields(s, done || LG.po.fixtures.length ? ' disabled' : '')}
+    ${LG.po.fixtures.length && !done ? '<p class="note">The playoffs have started, so their format and board points are fixed.</p>' : ''}
     ${done ? '' : '<div class="row"><button>Save rules</button></div>'}</form>
   ${setup ? entriesBox() : ''}
   ${setup ? seedBox() : ''}
@@ -220,7 +221,7 @@ export function submit(k, form, v, e) {
   if (k === 'newseason' && shapeRefuse(form)) return;
   if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),
     ...(v.team_size != null ? { n_teams: v.n_teams ? +v.n_teams : null, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs } : {}),
-    ...(v.playoff_format ? poPatch(v) : {}) }), 'Rules saved.');
+    ...(v.playoff_format ? poPatch(v) : {}), ...poPointsPatch(v, S.season.teamSize) }), 'Rules saved.');
   if (k === 'newseason') return act(async () => {
     const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, board_min: +v.board_min,
       n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, time_control: v.time_control || '10+5', board_points: R.defaultLeaguePoints(+v.league_boards),
