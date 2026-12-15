@@ -5,7 +5,7 @@ import { $, esc, RES_TXT, ui, active, pick, rl, anyFixtures, agreeText, deadline
 import { act, header, href, until, render } from './ui-shell.js';
 import { viceBox } from './identity-hosts.js';
 import { waitlist } from './entries-seeding.js';
-import { cd } from './auction.js';
+import { cd, renameBox } from './auction.js';
 import { roundChips, teamSel, statusNote, roundNote, penaltyText, noFixtures, slotRow } from './fixtures-rounds.js';
 import { forfeitBlock, lsWin, savedLine } from './results-standings.js';
 
@@ -24,7 +24,7 @@ export function vTeam() {
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
   const t = ui.t, r = ui.r, T = S.teams[t];
   return `<section class="band lineup">${statusNote()}<h2>My team games: ${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
-  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}${viceBox(t)}</section>`;
+  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}${viceBox(t)}${renameBox(t)}</section>`;
 }
 
 export function teamRound(t, r, label) {

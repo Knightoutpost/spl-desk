@@ -1,6 +1,6 @@
 // Module auction (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
-import { store, me, LG, hosts, SD, AU, setAU } from './state.js';
+import { store, me, LG, S, hosts, SD, AU, setAU } from './state.js';
 import { $, esc, ui, pick, say } from './core.js';
 import { act, reload, href, until, pill, rulesHtml, render } from './ui-shell.js';
 import { lakh, seedLocked, potPill } from './entries-seeding.js';
@@ -299,6 +299,24 @@ export function readBands(f) {
 }
 
 // Click actions of this module (one "if" per data-act).
+// Phase 5, team rename (migration 019): the captain renames his team once, a host any number of times; the vice-captain cannot.
+// Every rename is public: the box lists them for everyone who sees the team page.
+export function renameBox(t) {
+  const T = S.teams[t];
+  if (!T) return '';
+  const host = !!me && (me.isAdmin || (me.hostSeasons || []).includes(LG.season.id));
+  const isCap = !!me?.personId && T.captainId === me.personId, used = T.renames.some(x => x.byCaptain);
+  const log = T.renames.length ? `<ul class="sub">${T.renames.map(x => `<li>${esc(x.from)} → <b>${esc(x.to)}</b>, by ${esc(x.by)}${x.byCaptain ? ' (captain)' : ''}, ${esc(new Date(x.at).toLocaleDateString())}</li>`).join('')}</ul>` : '';
+  if (!host && !isCap) return log ? `<div class="card rename"><h3>Team name</h3><p class="sub">Name changes:</p>${log}</div>` : '';
+  let b = '<p class="sub">The captain can rename the team once, after the auction. A host can rename it any number of times. Every change is public.</p>';
+  if (['ready', 'live', 'paused'].includes(auStatus())) b += '<p class="note">The auction is not finished. Rename the team after the auction.</p>';
+  else if (!host && LG.season.status === 'completed') b += '<p class="note">This season is completed. Only a host can rename the team.</p>';
+  else if (!host && used) b += '<p class="note">You have used your one rename. Ask a host for another change.</p>';
+  else b += `<form class="cfg" data-form="teamrename" data-team="${esc(T.id)}"><label class="fld">New team name (2 to 30 characters)<input name="name" required minlength="2" maxlength="30" autocomplete="off" value="${esc(T.name)}"></label>
+    <div class="row"><button>Rename team</button></div>${host ? '' : '<p class="note">You can rename the team only once. Check the name before you save.</p>'}</form>`;
+  return `<div class="card rename"><h3>Team name</h3>${b}${log ? '<p class="sub">Name changes:</p>' + log : ''}</div>`;
+}
+
 export async function click(a, el, e) {
   if (a === 'auccreate') return act(() => store.auctionCreateTeams(LG.season.id), 'Teams created. Check the seed hash below, then start the auction.');
   if (a === 'aucstart') return aact(() => store.auctionStart(LG.season.id), 'The auction has started.').then(() => { if (ui.view !== 'auction' && !ui.err) location.hash = href('auction'); });
@@ -329,5 +347,12 @@ export async function click(a, el, e) {
 // Form submits of this module (one "if" per data-form).
 export function submit(k, form, v, e) {
   if (k === 'aucundo') return aact(async () => { await store.auctionUndo(LG.season.id, v.reason); ui.undoReason = ''; }, 'Last sale undone. The same player comes up again at his base price.');
+  if (k === 'teamrename') {
+    const T = S.teams.find(x => x.id === form.dataset.team);
+    if ((v.name || '').trim().replace(/\s+/g, ' ') === T?.name) { say('The team already has this name.', true); return; }
+    // Teams are sorted by name, so the team index can move: keep the renamed team selected.
+    return act(async () => { const id = form.dataset.team; await store.renameTeam(id, v.name); await reload();
+      const i = S.teams.findIndex(x => x.id === id); if (i >= 0) ui.t = i; }, 'Team renamed.');
+  }
   if (k === 'aucundoteams') return act(() => store.auctionUndoTeams(LG.season.id, v.reason), 'Teams undone. Seeding is open again.');
 }
