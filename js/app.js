@@ -57,7 +57,7 @@ const canReport = (f, r, b) => {
   const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
   return !!me.personId && (Lh?.b[b] === me.personId || La?.b[b] === me.personId);
 };
-const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"></i>`;
+const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"><span class="vh">${w ? 'White' : 'Black'}</span></i>`;
 const emptySl = () => ({ h: ['', '', ''], a: ['', '', ''] });
 const nextOpen = t => { for (let r = 0; r < S.fixtures.length; r++) if (!S.lineups[t + '|' + r]) return r; return null; };
 const firstOpen = () => R.activeRound(S);
@@ -69,12 +69,22 @@ const REASON = { disqualified: 'disqualified', withdrew: 'withdrew' };
 const dbLabel = d => (d < 0 ? R.roundLabel(LG.mock, d - R.MOCK_BASE) : d >= R.PLAYOFF_BASE ? R.roundLabel(LG.po, d - R.PLAYOFF_BASE) : R.roundLabel(LG, d));
 const leftNote = p => (p.left != null ? ` (left from ${dbLabel(p.left)}: ${REASON[p.reason] || 'left'})` : p.joined != null ? ` (replacement from ${dbLabel(p.joined)})` : '');
 
+// While a save runs: buttons are disabled, #app is aria-busy and the Save changes button says "Saving...".
+function busyState(on) {
+  $('#app').setAttribute('aria-busy', on);
+  for (const b of document.querySelectorAll('button[data-act]:not([data-act="toastx"])')) b.disabled = on;
+  const sv = $('#pendbar [data-act="psave"]');
+  if (sv && on) sv.textContent = 'Saving…';
+}
+
 async function act(fn, okMsg) {
   if (ui.busy) return;
   ui.busy = true;
+  busyState(true);
   try { await fn(); if (okMsg) say(okMsg); ui.draft = {}; await reload(); }
   catch (e) { say(e.message || String(e), true); }
   ui.busy = false;
+  busyState(false);
   render();
 }
 
@@ -172,7 +182,7 @@ function matchCard(r, i, f) {
         ? `<select data-act="res" data-r="${r}" data-i="${i}" data-b="${b}" aria-label="Board ${b + 1} result">${RES.map(([v, l]) => `<option value="${v}"${(res[b] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
         : `<span class="rs">${res[b] ? RES_TXT[res[b]] : R.roundClosed(S, r) ? RES_TXT.Z : '–'}</span>`;
       const tg = (S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<em class="tg">from Telegram</em>' : '';
-      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${urls[b] ? `<a class="gl" href="${esc(urls[b])}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}</div>`;
+      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${R.safeGameUrl(urls[b]) ? `<a class="gl" href="${esc(R.safeGameUrl(urls[b]))}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}</div>`;
     }).join('') + slotsBlock(r, i, Lh, La);
   }
   return `<article class="card"><header><b>${esc(H.name)}${lateTxt(f.h) ? ' <small class="bad">late</small>' : ''}</b><span class="sc">${R.fmt(s.h)} – ${R.fmt(s.a)}</span><b class="r">${esc(A.name)}${lateTxt(f.a) ? ' <small class="bad">late</small>' : ''}</b></header>${forfeitBlock(r, i, f)}${body}</article>`;
@@ -350,7 +360,7 @@ function vTeam() {
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
   const t = ui.t, r = ui.r, T = S.teams[t];
   return `<section class="band lineup">${statusNote()}<h2>My team games: ${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
-  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}</section>`;
+  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}</section>`;
 }
 
 function teamRound(t, r, label) {
@@ -381,7 +391,7 @@ function myGame(t, r, i, f, L, oL) {
   const b = L ? L.b.indexOf(me.personId) : -1;
   if (b < 0) return '';
   const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '', W = home ? 'H' : 'A', Lo = home ? 'A' : 'H';
-  const url = (S.urls[r + '|' + i] || [])[b] || '', edit = editableIn(r, f);
+  const url = R.safeGameUrl((S.urls[r + '|' + i] || [])[b]), edit = editableIn(r, f);
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
     ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then tap Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
@@ -986,14 +996,36 @@ const auPill = s => ({ ready: pill('warn', 'Ready'), live: pill('ok', 'Live'), p
 const istSec = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
 const auTyping = () => { const el = document.activeElement; return !!el && !!el.closest?.('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); };
 
+// Screen readers (#12): one hidden status region, written when lot, price, leader, result or status changes, never on a clock tick.
+function auSpeak(prev, a) {
+  if (!prev || !a) return;
+  const lot = AU.st.lot, parts = [];
+  if (prev.status !== a.status) parts.push({ live: 'Auction live', paused: 'Auction paused', done: 'Auction complete' }[a.status]);
+  if (a.status === 'live' && (prev.lot_no !== a.lot_no || prev.phase !== a.phase || prev.pick_no !== a.pick_no)) {
+    if (a.phase === 'pick') parts.push(`${auName(a.pick_order?.[a.pick_turn - 1])} picks`);
+    else if (lot) parts.push(`Lot ${a.lot_no}, ${lot.name}, base ${lakh(lot.base)}`);
+  } else if (a.lot_state === 'bidding' && a.lot_price != null && (prev.lot_price !== a.lot_price || prev.lot_leader !== a.lot_leader)) parts.push(`Price ${lakh(a.lot_price)}, ${auName(a.lot_leader)} leads`);
+  if (a.phase !== 'pick' && lot && a.lot_state === 'closed' && prev.lot_state !== 'closed') {
+    const who = a.lot_result === 'sold' ? auName(a.lot_leader) : '';
+    parts.push(a.lot_result === 'sold' ? `${lot.name} sold to ${who} for ${lakh(a.lot_price)}` : a.lot_result === 'auto' ? `${lot.name}: auto-sale at base price` : `${lot.name}: no bid`);
+  }
+  const msg = parts.filter(Boolean).join('. ');
+  if (!msg) return;
+  let el = document.getElementById('auc-live');
+  if (!el) { el = document.createElement('div'); el.id = 'auc-live'; el.className = 'vh'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg;
+}
+
 // Loads the state. Returns true when it changed. A store without the auction (migration 017 missing) gives no auction.
 async function auctionLoad() {
   if (!store.auctionState || !LG) return false;
   if (AU.sid !== LG.season.id) AU = { st: null, sid: LG.season.id, sig: '', offset: 0, log: [], logV: -1, check: null };
   let st = null;
-  try { st = await store.auctionState(LG.season.id); } catch (e) { if (AU.st) throw e; }
+  try { st = await store.auctionState(LG.season.id); AU.fail = false; AU.okAt = Date.now(); } catch (e) { AU.fail = true; if (AU.st) throw e; }
   const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
+  const prevA = AU.st?.auction;
   AU.sig = sig; AU.st = st;
+  auSpeak(prevA, st?.auction);
   if (st) AU.offset = Date.parse(st.now) - Date.now();
   if (st && ui.atab === 'log' && AU.logV !== st.auction.version) { AU.log = await store.auctionLog(LG.season.id); AU.logV = st.auction.version; }
   return changed;
@@ -1016,11 +1048,13 @@ async function aact(fn, okMsg) {
 async function auctionPoll() {
   if (AUT.busy || !AUT.sid || ui.busy) return;
   AUT.busy = true; AUT.last = Date.now();
+  const wasFail = !!AU.fail;
   try {
     const prev = auStatus(), changed = await auctionLoad();
     await auctionSettled(prev);
     if (changed && !auTyping()) render();
   } catch { /* offline for a moment: the next poll tries again */ }
+  if (wasFail !== !!AU.fail && !auTyping()) render();
   AUT.busy = false;
 }
 
@@ -1050,7 +1084,7 @@ function clockTick() {
   const ref = a.status === 'paused' && a.paused_at ? Date.parse(a.paused_at) : srvNow();
   document.querySelectorAll('[data-cd]').forEach(el => {
     const s = Math.max(0, (+el.dataset.cd - ref) / 1000);
-    el.textContent = s.toFixed(1) + ' s';
+    el.textContent = Math.ceil(s) + ' s';
     el.classList.toggle('low', s <= 5 && a.status === 'live');
   });
   const end = a.status !== 'live' ? null : a.phase === 'pick' ? a.pick_ends_at : a.lot_state === 'bidding' ? a.lot_ends_at : a.lot_state === 'closed' ? a.next_at : null;
@@ -1172,10 +1206,11 @@ function vAuction() {
   if (!AU.st) return `<section class="band"><h2>Auction</h2><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>Auction · ${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
+  ${AU.fail ? `<div class="alert bad" role="alert"><b>Offline, retrying.</b> The price and clock below may be old. Last updated ${new Date(AU.okAt).toLocaleTimeString()}.</div>` : ''}
   <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
   <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
   ${auHost()}${auDone()}
-  <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>
+  <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}" aria-pressed="${k === tab}">${t}</button>`).join('')}</nav>
   ${{ lot: auLot, teams: auTeams, pots: auPots, log: auLog }[tab]()}</section>`;
 }
 
@@ -1333,7 +1368,7 @@ function vSetup() {
   const stName = { setup: 'upcoming', active: 'in progress', completed: 'completed' }[s.status];
   return `<section class="band"><h2>Setup · ${esc(s.name)}</h2>
   <div class="stats"><span>Status: ${stName}</span><span>${N} teams${s.nTeams ? ` of ${s.nTeams}` : ''}</span><span>${s.teamSize} players per team</span><span>${s.leagueBoards} boards per league match</span><span>${s.legs === 2 ? 'Double' : 'Single'} round robin</span><span>${S.fixtures.length} rounds</span></div>
-  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button>${setup && me.allSeasons ? `<button class="ghost danger" data-act="delseason">Delete this season</button>` : ''}</div>
+  <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
   <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
@@ -1367,6 +1402,7 @@ function vSetup() {
     <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
+  ${setup && me.allSeasons ? `<h3 id="su-danger">Danger zone</h3><p class="sub">Deleting a season removes its teams, fixtures and results for good. Download the backup first.</p><div class="row"><button class="ghost danger" data-act="delseason">Delete this season</button></div>` : ''}
   </section>`;
 }
 
@@ -1439,18 +1475,31 @@ async function finishRegistration() {
 // Shows ui.msg as a toast that stays on screen wherever the page is scrolled (user request, 13 Dec 2026).
 // A success message hides after 5 seconds; an error stays until it is closed.
 let toastTimer = 0;
+// The live region is created once and only its text changes, so screen readers announce every message.
+function toastNode() {
+  let t = $('#toast');
+  if (!t) {
+    t = Object.assign(document.createElement('div'), { id: 'toast', hidden: true });
+    t.setAttribute('role', 'status'); t.setAttribute('aria-atomic', 'true');
+    t.innerHTML = '<span aria-hidden="true"></span><p></p><button class="ghost sm" data-act="toastx" aria-label="Close message">✕</button>';
+    document.body.append(t);
+  }
+  return t;
+}
 function toast() {
   if (!ui.msg) return;
-  let t = $('#toast');
-  if (!t) { t = Object.assign(document.createElement('div'), { id: 'toast' }); document.body.append(t); }
-  t.className = ui.err ? 'err' : 'good';
-  t.setAttribute('role', ui.err ? 'alert' : 'status');
-  t.innerHTML = `<span>${ui.err ? '!' : '✓'}</span><p>${esc(ui.msg)}</p><button class="ghost sm" data-act="toastx" aria-label="Close message">✕</button>`;
+  const t = toastNode(), msg = ui.msg, err = ui.err;
+  t.className = err ? 'err' : 'good';
+  t.setAttribute('aria-live', err ? 'assertive' : 'polite');
+  t.firstElementChild.textContent = err ? '!' : '✓';
   t.hidden = false;
+  t.querySelector('p').textContent = '';
+  setTimeout(() => { t.querySelector('p').textContent = msg; }, 50);
   clearTimeout(toastTimer);
-  if (!ui.err) toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+  if (!err) toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
   ui.msg = '';
 }
+toastNode();
 
 // Unsaved changes (build step 2, 13 Dec 2026). These controls saved on every change before; now they wait for
 // Save changes in a sticky bar. pend.ops: one store call per change key; pend.vals: control selector -> typed value.
@@ -1518,20 +1567,45 @@ function savePending() {
 }
 
 // Asks before an action that would lose unsaved changes. True = go on.
-const leavePend = () => !pendN() || (confirm(`You have ${plural(pendN(), 'unsaved change')}. Discard them?`) && (clearPend(), true));
+const leavePend = async () => !pendN() || (await askConfirm(`You have ${plural(pendN(), 'unsaved change')}. Discard them?`) && (clearPend(), true));
+
+// A render rebuilds #top and #app, which drops focus. Remember the focused control by id, data- keys or name, and refocus it after.
+function focusKey() {
+  const el = document.activeElement;
+  if (!el || !el.closest('#top, #app')) return null;
+  const q = el.id ? '#' + CSS.escape(el.id) : Object.keys(el.dataset).length ? selOf(el) : el.name ? `${el.tagName.toLowerCase()}[name="${el.name}"]` : '';
+  return q ? { q, a: el.selectionStart, b: el.selectionEnd } : null;
+}
+function restoreFocus(k) {
+  const el = k && document.querySelector(k.q);
+  if (!el || el === document.activeElement) return;
+  el.focus({ preventScroll: true });
+  if (k.a != null) try { el.setSelectionRange(k.a, k.b); } catch {}
+}
 
 function render() {
+  const fk = focusKey();
   pick();
   header();
   const needReg = !!me && !me.personId && !me.isAdmin;
-  if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); toast(); return; }
+  if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); restoreFocus(fk); toast(); return; }
   const body = !S
     ? `<section class="band"><h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = (S ? groupSwitch() : '') + body;
   reapplyPend();
+  restoreFocus(fk);
   toast();
   auctionRun();
+  syncHash();
+}
+
+// Keeps the selected round, team and auction tab in the URL, so a reload or Back returns to the same screen.
+function syncHash() {
+  if (!ui.slug || !S) return;
+  const sel = ui.view === 'auction' ? { tab: ui.atab } : ROUND_VIEWS.includes(ui.view) ? { r: ui.r, mock: ui.mock, t: ui.view === 'fixtures' ? null : ui.t } : {};
+  const h = `#/${encodeURIComponent(ui.slug)}/${ui.view}${R.buildSel(sel)}`;
+  if (h !== location.hash) history.replaceState(null, '', h);
 }
 
 // ------------------------------------------------------------------ actions
@@ -1556,11 +1630,11 @@ function exportSeason() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
   const el = e.target, a = el.dataset.act;
   if (!a) return;
-  if (a === 'season') { if (!leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
-  if (a === 'actas') { if (!leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
+  if (a === 'season') { if (!await leavePend()) { el.value = ui.slug; return; } location.hash = `#/${el.value}/${ui.view}`; return; }
+  if (a === 'actas') { if (!await leavePend()) { render(); return; } store.setActAs(el.value); boot(); return; }
   if (a === 'aubidteam') { ui.abid = el.value; render(); return; }
   if (a === 'tick') { const o = el.form?.elements[el.name === 'captain' ? 'host' : 'captain']; if (el.checked && o) o.checked = false; return; }   // captain and host exclude each other
   if (a === 'rppick') { const x = waitlist().find(w => String(w.n) === el.value), f = el.form; if (x) { f.elements.name.value = x.name; f.elements.lichess.value = x.lichess; } return; }
@@ -1677,7 +1751,7 @@ document.addEventListener('submit', e => {
   }
   if (k === 'reduceteams') return act(() => store.setTeamCount(LG.season.id, +v.n), `Planned teams: ${v.n}.`);
   if (k === 'signin') return act(() => store.signIn(v.email.trim()), 'Check your email for the sign-in link. Open it on this device.');
-  if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
+  if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; if (v.url.trim() && !R.safeGameUrl(v.url)) return (say('The game link must start with https://lichess.org/', true), render()); return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
   if (k === 'cfg' && shapeRefuse(form)) return;
   if (k === 'newseason' && shapeRefuse(form)) return;
   if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),
@@ -1697,7 +1771,7 @@ document.addEventListener('submit', e => {
   });
 });
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   // A link (tab bar, menu card) leaves the register form. The same tab fires no hashchange, so close the form here.
   if (ui.reg && e.target.closest('a[href^="#"]')) { ui.reg = false; if (e.target.closest('a').getAttribute('href') === location.hash) render(); }
   const el = e.target.closest('button[data-act]');
@@ -1706,7 +1780,7 @@ document.addEventListener('click', e => {
   if (a === 'round') { ui.r = +el.dataset.r; ui.mock = !!el.dataset.m; ui.subb = ui.subp = ''; render(); return; }
   if (a === 'psave') return savePending();
   if (a === 'pdiscard') { if (!confirmTwice(el, 'Tap again to discard')) return; clearPend(); say('Changes discarded.'); render(); return; }
-  if (a === 'signout') { if (!leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
+  if (a === 'signout') { if (!await leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
   if (a === 'submit') {
     const key = (S.isMock ? 'm' : '') + ui.t + '|' + ui.r, b = ui.draft[key].map(x => x || null), v = R.validateLineup(S, ui.t, ui.r, b);
     if (!v.ok) { say(v.e[0], true); render(); return; }
@@ -1926,29 +2000,42 @@ document.addEventListener('click', e => {
     if (!confirmTwice(el, 'Tap again to delete this season')) return;
     return act(async () => { await store.deleteSeason(S.season.id); ui.slug = ''; location.hash = '#/'; }, 'Season deleted.');
   }
-  if (a === 'demoreset') { if (!leavePend()) return; store.reset(); boot(); }
+  if (a === 'demoreset') { if (!await leavePend()) return; store.reset(); boot(); }
 });
 
+// One confirmation for every destructive action: a modal <dialog> (focus stays inside, Esc cancels).
+// confirmTwice opens it, and on Confirm clicks the same button again with data-armed set; that second pass returns true.
+function askConfirm(text) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'), opener = document.activeElement;
+    d.setAttribute('aria-label', 'Please confirm');
+    d.innerHTML = `<p>${esc(text)}</p><div class="row"><button class="ghost" value="no">Cancel</button><button value="yes">Confirm</button></div>`;
+    d.addEventListener('click', e => { const b = e.target.closest('button'); if (b) d.close(b.value); });
+    d.addEventListener('close', () => { const yes = d.returnValue === 'yes'; d.remove(); if (!yes) opener?.focus?.(); done(yes); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
 function confirmTwice(el, text) {
-  if (el.dataset.armed) return true;
-  el.dataset.armed = '1';
-  el.textContent = text;
+  if (el.dataset.armed) { delete el.dataset.armed; return true; }
+  const q = selOf(el), t = text.replace(/^Tap again:?\s*/, ''), ask = /^to /.test(t) ? `Do you want ${t}?` : t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  askConfirm(ask).then(yes => { if (!yes) return; const b = el.isConnected ? el : $(q); if (b) { b.dataset.armed = '1'; b.click(); } });
   return false;
 }
 
 // ------------------------------------------------------------------ routing and start
 
 function parseHash() {
-  const [, slug = '', raw = 'home'] = location.hash.split('/');
+  const [, slug = '', rest = 'home'] = location.hash.split('/'), [raw, q = ''] = rest.split('?');
   // My games and Captain became My team games (13 Dec 2026): old links still work.
   const view = raw === 'player' || raw === 'captain' ? 'team' : raw;
-  return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home' };
+  return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home', sel: R.parseSel(q) };
 }
 
 async function route() {
   const h = parseHash(), changed = h.slug && h.slug !== ui.slug;
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
-  if (changed && !leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
+  if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
   ui.view = h.view;
   ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
@@ -1963,6 +2050,10 @@ async function route() {
     if (own != null) ui.t = own; else if (cap >= 0) ui.t = cap;
     if (!ui.mock && S.fixtures.length && me.captainOf.includes(teamId(ui.t)) && nextOpen(ui.t) != null) ui.r = nextOpen(ui.t);
   }
+  // Round, team and auction tab from the URL (reload, Back, shared link).
+  if (S && h.sel.r != null && (h.sel.mock ? LG.mock : LG).fixtures[h.sel.r]) { ui.r = h.sel.r; ui.mock = h.sel.mock; pick(); }
+  if (S && h.sel.t != null && h.sel.t < S.teams.length) ui.t = h.sel.t;
+  if (h.sel.tab) ui.atab = h.sel.tab;
   render();
   // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar.
   if (newView) { window.scrollTo(0, Math.min(scrollY, $('#top').offsetHeight)); $('#nav a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
