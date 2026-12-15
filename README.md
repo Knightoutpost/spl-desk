@@ -207,7 +207,8 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | Path | Content |
 |---|---|
 | `index.html`, `css/app.css` | Page shell and styles |
-| `js/app.js` | Screens and user actions |
+| `js/app.js` | Entry point: global listeners, click and submit dispatch to the modules, start-up |
+| `js/modules/<module>.js` | Screens and user actions, one file per module (map: `.claude/MODULES.md`). `core.js` holds shared helpers; `state.js` holds shared state and its setters |
 | `js/rules.js` | League rules: lineups, substitutions, scoring, standings, coverage, slots, round status, roster checks |
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
