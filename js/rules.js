@@ -484,7 +484,8 @@ export const activeRound = S => {
   return k < 0 ? Math.max(0, S.fixtures.length - 1) : k;
 };
 
-// Roster text: one player per line: team, player, lichess, pot[, email[, captain[, telegram]]]
+// Roster text: one player per line: team, player, lichess, pot[, email[, role[, telegram[, chess.com]]]]
+// Chess.com ID (optional): column 8, or the column whose header names chess.com / chesscom.
 // Columns are separated by commas, or by tabs (rows copied from Google Sheets or Excel).
 // The captain column is "c", "y", "yes", "captain" or "true". Telegram is the @username, with or without "@".
 // Role column (6): any of c / captain / yes (captain), vc / vice (vice-captain), host (host of this season),
@@ -505,16 +506,20 @@ export function parseRole(v) {
 // opts = {teamSize, nTeams, requireEmail}. The app sets requireEmail: a player signs in with this email (user rule, 13 Dec 2026).
 export function parseRoster(text, opts = {}) {
   const rows = [], problems = [];
+  let ccCol = 7;
   text.split(/\r?\n/).forEach((line, n) => {
     // Commas, or tabs when the rows are pasted from a spreadsheet.
     const c = line.split(line.includes('\t') ? '\t' : ',').map(x => x.trim());
-    if (c.length < 4 || !c[0] || c[3].toLowerCase() === 'pot') return;
+    if (c.length >= 4 && c[3].toLowerCase() === 'pot') { const k = c.findIndex(x => /^chess\.?com/i.test(x)); if (k >= 0) ccCol = k; return; }
+    if (c.length < 4 || !c[0]) return;
     const at = `Line ${n + 1}`, pot = c[3].toUpperCase(), role = parseRole(c[5]);
     if (!/^[ABCD]$/.test(pot)) problems.push(`${at}: unknown pot "${c[3]}". Use A, B, C or D. (Unknown pot on line: ${line})`);
     if (!/^[A-Za-z0-9_-]{2,30}$/.test(c[2])) problems.push(`${at}: bad Lichess username "${c[2]}". (Bad Lichess username on line: ${line})`);
+    const cc = (c[ccCol] || '').toLowerCase();
+    if (cc && !/^[a-z0-9_-]{3,25}$/.test(cc)) problems.push(`${at}: bad Chess.com username "${c[ccCol]}". Use 3 to 25 letters, digits, "_" or "-", or leave it empty.`);
     if (role.bad) problems.push(`${at}: unknown role "${role.bad}". Use c, vc or host.`);
     rows.push({ line: n + 1, team: c[0], name: c[1], lichess: c[2], pot, email: (c[4] || '').toLowerCase(),
-      captain: role.captain, vice: role.vice, host: role.host, telegram: (c[6] || '').replace(/^@/, '') });
+      captain: role.captain, vice: role.vice, host: role.host, telegram: (c[6] || '').replace(/^@/, ''), chesscom: cc });
   });
   if (problems.length) return { error: problems[0], problems };
   if (!rows.length) return { error: 'Paste the roster first.', problems: ['Paste the roster first.'] };
