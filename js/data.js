@@ -522,6 +522,8 @@ export function demoStore() {
     if (!leagueBoardOptions(size).includes(lb)) fail(`League boards must be ${leagueBoardOptions(size).join(' or ')} for ${size} players.`);
     if (s.board_points.length !== lb) fail(`The league needs ${lb} board points, one for each league board.`);
     if (s.playoff_board_points.length !== size) fail(`The playoffs need ${size} board points, one for each player.`);
+    // Migration 020: each playoff board point is from 0 to 20, in steps of 0.5.
+    if (s.playoff_board_points.some(x => !(typeof x === 'number' && x >= 0 && x <= 20 && Number.isInteger(x * 2)))) fail('Each playoff board point is from 0 to 20, in steps of 0.5.');
   };
   // Roster check shared by importRoster and startSeason, as roster_error() in the database. teams = [[{pot}]] per team.
   const rosterShapeError = (s, teams) => {
@@ -790,6 +792,9 @@ export function demoStore() {
       const shape = ['n_teams', 'team_size', 'legs', 'league_boards'].some(k => k in patch && (patch[k] ?? null) !== (s0[k] ?? dflt[k] ?? null));
       if (shape && s0.status !== 'setup') fail('The number of teams, the players per team, the league boards and the league legs are fixed once the season starts.');
       const next = { ...s0, ...patch };
+      // Migration 020: the playoff board points lock when the first playoff match of the season exists.
+      if ('playoff_board_points' in patch && JSON.stringify(patch.playoff_board_points) !== JSON.stringify(s0.playoff_board_points)
+        && db.fixtures.some(f => f.season_id === id && isPO(f))) fail('The playoffs have started, so the playoff board points are fixed.');
       // As the database trigger: a new team size without new playoff board points gets the default points, and a team size
       // that no longer fits the league boards sets them back to 4. New league boards without new board points get the default.
       if ('team_size' in patch && patch.team_size !== (s0.team_size ?? 6)) {

@@ -296,6 +296,8 @@ table.seedt tr.ovrow td { white-space: normal; background: var(--sq); }
 ul.seedchk { list-style: none; padding: 0; margin: 8px 0; }
 ul.seedchk li { margin-bottom: 8px; }
 .cfg .bands { grid-column: 1 / -1; }
+/* Playoff board points on Setup (PO-4): one small field per board, full width of the rules form. */
+.cfg .pbp { grid-column: 1 / -1; } .pbp .pts { display: flex; flex-wrap: wrap; gap: 8px; } .pbp .pts .fld { width: 76px; margin-bottom: 8px; }
 .bandrow { align-items: end; }
 
 /* ---- Auction (migration 017): live board with Lot, Teams, Pots, Log ---- */

@@ -137,9 +137,25 @@ export function playoffFields(v, dis = '') {
 export const poPatch = v => { const fmt = v.playoff_format || 'none', n = +v.playoff_teams || 0;
   return { playoff_format: fmt, playoff_teams: R.playoffSizes(fmt).includes(n) ? n : R.playoffSizes(fmt).slice(-1)[0], destiny_swaps: +v.destiny_swaps || 0 }; };
 
+// Playoff board points on Setup (PO-4, migration 020): one point per player (board), from 0 to 20 in steps of 0.5.
+// The points lock when the first playoff match exists (dis = ' disabled').
+export function poPointsFields(s, dis = '') {
+  const def = R.defaultPlayoffPoints(s.teamSize);
+  return `<fieldset class="ct pbp"><legend>Playoff board points for a win (a draw earns half)</legend><div class="pts">${s.pbp.map((x, i) =>
+    `<label class="fld">Board ${i + 1} <input name="pbp${i}" type="number" inputmode="decimal" min="0" max="20" step="0.5" required value="${x}" size="4"${dis}></label>`).join('')}</div>
+    ${dis ? '' : `<p class="note">Default for ${s.teamSize} players: ${def.join(', ')}. <button type="button" class="ghost sm" data-act="popts" data-pts="${def.join(',')}">Use the default points</button> A new team size sets the default points of that size.</p>`}</fieldset>`;
+}
+
+// The points of the form, or nothing when the fields are locked or the team size changes (the database then sets the default).
+export const poPointsPatch = (v, size) => {
+  if (v.pbp0 == null || (v.team_size != null && +v.team_size !== size)) return {};
+  return { playoff_board_points: Array.from({ length: size }, (_, i) => +v['pbp' + i]) };
+};
+
 // Click actions of this module (one "if" per data-act).
 export async function click(a, el, e) {
   if (a === 'postage') { ui.pr = +el.dataset.r; render(); return; }
+  if (a === 'popts') { el.dataset.pts.split(',').forEach((x, i) => { const f = el.form.elements['pbp' + i]; if (f) f.value = x; }); return; }
   if (a === 'poadd') {
     const d = el.dataset;
     return act(async () => { await store.addPlayoffMatch(LG.season.id, +d.stage, +d.slot, LG.teams[+d.h].id, LG.teams[+d.a].id); ui.pr = +d.stage; },
