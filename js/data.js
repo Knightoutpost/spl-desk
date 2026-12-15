@@ -20,8 +20,11 @@ export function buildState(rows) {
     pbp: (s.playoff_board_points || defaultPlayoffPoints(Number(s.team_size ?? 6))).map(Number),
   };
   const teams = [...rows.teams].sort((a, b) => a.name.localeCompare(b.name))
-    .map(t => ({ id: t.id, name: t.name, captainId: t.captain_id, viceId: t.vice_captain_id || null, players: [] }));
+    .map(t => ({ id: t.id, name: t.name, captainId: t.captain_id, viceId: t.vice_captain_id || null, players: [], renames: [] }));
   const tIdx = Object.fromEntries(teams.map((t, i) => [t.id, i]));
+  // Team renames (migration 019), oldest first: { at, from, to, by, byCaptain }.
+  [...(rows.renames || [])].sort((a, b) => a.id - b.id).forEach(x => { const t = tIdx[x.team_id];
+    if (t != null) teams[t].renames.push({ at: x.at, from: x.old_name, to: x.new_name, by: x.by_name, byCaptain: !!x.by_captain }); });
   const pm = {};
   rows.players.forEach(sp => {
     const t = tIdx[sp.team_id];
@@ -202,13 +205,15 @@ export async function supabaseStore(url, key) {
     },
     async loadSeason(id) {
       const season = ok(await sb.from('seasons').select('*').eq('id', id).single());
-      const [teams, players, fixtures, bonus, rounds, replacements] = await Promise.all([
+      const [teams, players, fixtures, bonus, rounds, replacements, renames] = await Promise.all([
         sb.from('teams').select('*').eq('season_id', id).then(ok),
         sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,rating,rating_at,person:people(id,name,lichess)').eq('season_id', id).then(ok),
         sb.from('fixtures').select('*').eq('season_id', id).then(ok),
         sb.from('bonus').select('*').eq('season_id', id).then(ok),
         sb.from('rounds').select('*').eq('season_id', id).then(ok),
         sb.from('replacements').select('*').eq('season_id', id).order('id').then(ok),
+        // Migration 019 may not be applied yet: no rename log then.
+        sb.from('team_renames').select('*').eq('season_id', id).order('id').then(r => (r.error ? [] : r.data || [])),
       ]);
       const ids = fixtures.map(f => f.id);
       const [submitted, lineups, substitutions, results, slots, tiebreaks, destiny] = await Promise.all([
@@ -220,7 +225,7 @@ export async function supabaseStore(url, key) {
         inFx(sb.from('tiebreaks').select('*'), ids).then(ok),
         inFx(sb.from('destiny_swaps').select('*'), ids).order('id').then(ok),
       ]);
-      return buildState({ season, teams, players, fixtures, rounds, submitted, lineups, substitutions, results, slots, bonus, tiebreaks, destiny, replacements });
+      return buildState({ season, teams, players, fixtures, rounds, submitted, lineups, substitutions, results, slots, bonus, tiebreaks, destiny, replacements, renames });
     },
     async submitLineup(fixture, team, boards) { ok(await sb.rpc('submit_lineup', { p_fixture: fixture, p_team: team, p_boards: boards })); },
     async substitute(fixture, team, board, inId) { ok(await sb.rpc('make_substitution', { p_fixture: fixture, p_team: team, p_board: board, p_in: inId })); },
@@ -262,6 +267,8 @@ export async function supabaseStore(url, key) {
     async volunteerVice(teamId, on) { ok(await sb.rpc('volunteer_vice', { p_team: teamId, p_on: !!on })); },
     async setVice(teamId, personId) { ok(await sb.rpc('set_vice', { p_team: teamId, p_person: personId || null })); },
     async viceVolunteers(teamId) { return ok(await sb.rpc('vice_volunteer_list', { p_team: teamId })) || []; },
+    // Team rename (migration 019): the captain once, a host any number of times. Returns the saved name.
+    async renameTeam(teamId, name) { return ok(await sb.rpc('rename_team', { p_team: teamId, p_name: name })); },
     async setBonus(seasonId, teamId, battle, place) {
       if (!place) ok(await sb.from('bonus').delete().eq('team_id', teamId).eq('battle', battle));
       else ok(await sb.from('bonus').upsert({ season_id: seasonId, team_id: teamId, battle, place }));
@@ -444,7 +451,7 @@ export function demoStore() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db || !db.seasons) db = demoSeed();
-  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.vice_volunteers ||= []; db.season_seeds ||= []; db.seed_log ||= [];
+  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.vice_volunteers ||= []; db.team_renames ||= []; db.season_seeds ||= []; db.seed_log ||= [];
   ['auctions', 'auction_secrets', 'auction_teams', 'auction_players', 'auction_bids', 'auction_log'].forEach(t => { db[t] ||= []; });
   db.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
   let actAs = 'admin';
@@ -678,6 +685,7 @@ export function demoStore() {
         tiebreaks: db.tiebreaks.filter(x => ids.has(x.fixture_id)),
         destiny: db.destiny_swaps.filter(x => ids.has(x.fixture_id) && visible(x.fixture_id, x.team_id)),
         replacements: db.replacements.filter(x => x.season_id === id),
+        renames: db.team_renames.filter(x => x.season_id === id),
       });
     },
     async submitLineup(fid, team, boards) {
@@ -1008,6 +1016,28 @@ export function demoStore() {
       t.vice_captain_id = personId || null;
       if (personId) db.vice_volunteers = db.vice_volunteers.filter(x => !(x.team_id === teamId && x.person_id === personId));
       save();
+    },
+    // Team rename, same rules and texts as migration 019.
+    async renameTeam(teamId, name) {
+      const me = meId(), t = db.teams.find(x => x.id === teamId), host = isAdmin();
+      const nm = String(name ?? '').trim().replace(/\s+/g, ' ');
+      if (!t) fail('Team not found.');
+      if (!host) {
+        if (!me) fail('Register as a player first.');
+        if (me !== t.captain_id) fail('Only the captain or a host can rename the team.');
+        if (db.seasons.find(x => x.id === t.season_id).status === 'completed') fail('This season is completed. Only a host can change it.');
+        if (db.team_renames.some(x => x.team_id === teamId && x.by_captain)) fail('The captain has already renamed this team once. Ask a host for another change.');
+      }
+      if (db.auctions.some(x => x.season_id === t.season_id && ['ready', 'live', 'paused'].includes(x.status))) fail('The auction is not finished. Rename the team after the auction.');
+      if (nm.length < 3 || nm.length > 25) fail('A team name has 3 to 25 characters.');
+      if (!/^[A-Za-z0-9 .&'-]+$/.test(nm)) fail("A team name has only letters, digits, spaces and - ' . &");
+      if (nm === t.name) fail('The team already has this name.');
+      if (db.teams.some(x => x.season_id === t.season_id && x.id !== teamId && x.name.toLowerCase() === nm.toLowerCase())) fail('Another team in this season has this name.');
+      const p = db.people.find(x => x.id === me);
+      db.team_renames.push({ id: db.team_renames.length + 1, team_id: teamId, season_id: t.season_id, at: new Date().toISOString(),
+        old_name: t.name, new_name: nm, by_person: me || null, by_name: host ? 'Host' : p?.name || 'Host', by_captain: !host });
+      t.name = nm; save();
+      return nm;
     },
     async viceVolunteers(teamId) {
       const me = meId(), t = db.teams.find(x => x.id === teamId);
