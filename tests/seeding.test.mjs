@@ -73,7 +73,11 @@ const sid = await one("select id from seasons where slug='s7'");
 await db.query('insert into hosts (email, season_id) values ($1,$2)', [SH, sid]);
 await as(SH); await db.query('select set_entries($1,true)', [sid]);
 const VOL = [1, 7, 13, 19, 25, 31];   // 6 captain volunteers; 2 more captains must be asked
-for (let i = 1; i <= 51; i++) { await as(em(i)); await db.query('select join_season($1,$2,false,$3)', [sid, VOL.includes(i), H]); }
+// PGlite stamps now() to the millisecond: without the 2 ms wait, players 48 and 49 could tie on entered_at and swap (ES-5).
+for (let i = 1; i <= 51; i++) { await as(em(i)); await db.query('select join_season($1,$2,false,$3)', [sid, VOL.includes(i), H]); await new Promise(r => setTimeout(r, 2)); }
+
+await su();
+ok('51 entries, 51 different entry times (no tie decides who is in)', await one('select count(distinct entered_at)::int from season_entries where season_id = $1', [sid]) === 51);
 
 // Raw ratings. Players 1-48 are "in"; 49-51 wait. Player 48 has no rating at all.
 let rs = 777; const rr = n => { rs = (rs * 1103515245 + 12345) % 2147483648; return rs % n; };
