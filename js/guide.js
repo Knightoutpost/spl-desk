@@ -56,6 +56,7 @@ const PLAYERS = `
 
 const CAPTAINS = `
 <p>The vice-captain has the same rights as the captain. Either can save the lineup; the last save counts.</p>
+<p>Vice-captain: a player on the team can volunteer in <b>My team</b>. The captain or a host confirms one volunteer. The captain can also name any teammate. The captain or a host can replace or clear the vice-captain. The vice-captain can step down but cannot name another. A host or organizer cannot be vice-captain.</p>
 <h3>Lineup deadline</h3>
 <ul>
 <li>Send your lineup before 23:30 IST on the day before playing day 1.</li>

@@ -103,6 +103,7 @@ async function reload() {
   if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else AU = { ...AU, st: null, sig: '' };
   // Organizers (hosts.permanent) are hosts of every season; a season host only of his own season.
   if (me) me.isAdmin = !!me.allSeasons || (me.hostSeasons || []).includes(LG.season.id);
+  await loadVice();
   if (ui.t >= LG.teams.length) ui.t = 0;
   // An upcoming season opens on its open mock round; otherwise on the league round in progress.
   if (ui.r < 0) {
@@ -363,7 +364,30 @@ function vTeam() {
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
   const t = ui.t, r = ui.r, T = S.teams[t];
   return `<section class="band lineup">${statusNote()}<h2>My team games: ${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
-  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}</section>`;
+  <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}${viceBox(t)}</section>`;
+}
+
+// Vice-captain volunteering (migration 018, IH-4). VV = volunteers by team id, for the teams this person may see.
+let VV = {};
+async function loadVice() {
+  VV = {};
+  if (!me || LG.season.status === 'completed') return;
+  const mine = LG.teams.filter(T => me.isAdmin || T.captainId === me.personId || T.viceId === me.personId || T.players.some(p => p.id === me.personId && p.left == null));
+  try { await Promise.all(mine.map(async T => { VV[T.id] = await store.viceVolunteers(T.id); })); } catch { /* migration 018 is not applied yet: no box */ }
+}
+function viceBox(t) {
+  const T = S.teams[t], vv = VV[T?.id];
+  if (!me || !vv) return '';
+  const isCap = !!me.personId && T.captainId === me.personId, isVice = !!me.personId && T.viceId === me.personId;
+  const mem = T.players.some(p => p.id === me.personId && p.left == null), vp = T.players.find(p => p.id === T.viceId), tm = ` data-team="${esc(T.id)}"`;
+  let b = `<p class="sub">Vice-captain: <b>${vp ? esc(vp.name) : 'none'}</b>. A player on the team can volunteer. The captain or a host confirms one volunteer, or names a player.</p>`;
+  if (mem && !isCap && !isVice && !me.isAdmin) { const on = vv.some(v => v.is_me); b += `<div class="row"><button class="ghost"${tm} data-act="vicevol" data-on="${on ? '' : '1'}">${on ? 'Withdraw' : 'Volunteer as vice-captain'}</button></div>${on ? '<p class="note">You volunteered. The captain or a host can confirm you.</p>' : ''}`; }
+  if (isVice) b += (vv.length ? `<p class="sub">Volunteers: ${vv.map(v => esc(v.name)).join(', ')}</p>` : '<p class="note">No volunteers.</p>') + `<div class="row"><button class="ghost"${tm} data-act="vicestep">Step down</button></div>`;
+  if (isCap || me.isAdmin) {
+    b += vv.length ? `<ul>${vv.map(v => `<li>${esc(v.name)} <button class="ghost sm"${tm} data-act="vicego" data-id="${esc(v.person_id)}">Confirm</button></li>`).join('')}</ul>` : '<p class="note">No volunteers.</p>';
+    b += `<div class="row"><select aria-label="Name vice-captain"><option value="">Choose player</option>${T.players.filter(p => p.left == null && p.id !== T.captainId && p.id !== T.viceId).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button${tm} data-act="vicename">Name vice-captain</button>${vp ? `<button class="ghost"${tm} data-act="viceclear">Clear</button>` : ''}</div>`;
+  }
+  return `<div class="card vice"><h3>Vice-captain</h3>${b}</div>`;
 }
 
 function teamRound(t, r, label) {
@@ -1792,6 +1816,16 @@ document.addEventListener('click', async e => {
   if (!el) return;
   const a = el.dataset.act;
   if (a === 'round') { ui.r = +el.dataset.r; ui.mock = !!el.dataset.m; ui.subb = ui.subp = ''; render(); return; }
+  if (a === 'vicevol') return act(() => store.volunteerVice(el.dataset.team, !!el.dataset.on), el.dataset.on ? 'You volunteered as vice-captain.' : 'Volunteer flag withdrawn.');
+  if (a === 'vicego' || a === 'vicename') {
+    const id = a === 'vicego' ? el.dataset.id : el.closest('.vice').querySelector('select').value;
+    if (!id) { say('Choose a player first.', true); render(); return; }
+    return act(async () => { await store.setVice(el.dataset.team, id); me = await store.me(); }, 'Vice-captain saved.');
+  }
+  if (a === 'viceclear' || a === 'vicestep') {
+    if (!confirmTwice(el, a === 'vicestep' ? 'Tap again to step down' : 'Tap again to clear the vice-captain')) return;
+    return act(async () => { await store.setVice(el.dataset.team, null); me = await store.me(); }, a === 'vicestep' ? 'You stepped down as vice-captain.' : 'Vice-captain cleared.');
+  }
   if (a === 'psave') return savePending();
   if (a === 'pdiscard') { if (!confirmTwice(el, 'Tap again to discard')) return; clearPend(); say('Changes discarded.'); render(); return; }
   if (a === 'signout') { if (!await leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
