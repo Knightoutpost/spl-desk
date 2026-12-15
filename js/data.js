@@ -450,10 +450,16 @@ function demoSeed() {
 export function demoStore() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
+  // Tables added after a browser saved its demo data, and tables demoSeed() does not create: add them empty.
+  // reset() runs this too (UI-15: without it every loadSeason() after Reset demo threw).
+  const fill = d => {
+    d.tiebreaks ||= []; d.destiny_swaps ||= []; d.replacements ||= []; d.entries ||= []; d.vice_volunteers ||= []; d.team_renames ||= []; d.season_seeds ||= []; d.seed_log ||= [];
+    ['auctions', 'auction_secrets', 'auction_teams', 'auction_players', 'auction_bids', 'auction_log'].forEach(t => { d[t] ||= []; });
+    d.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
+    return d;
+  };
   if (!db || !db.seasons) db = demoSeed();
-  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.vice_volunteers ||= []; db.team_renames ||= []; db.season_seeds ||= []; db.seed_log ||= [];
-  ['auctions', 'auction_secrets', 'auction_teams', 'auction_players', 'auction_bids', 'auction_log'].forEach(t => { db[t] ||= []; });
-  db.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
+  fill(db);
   let actAs = 'admin';
   try { actAs = localStorage.getItem(KEY + '-as') || 'admin'; } catch { /* private mode */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); localStorage.setItem(KEY + '-as', actAs); } catch { /* ignore */ } };
@@ -580,7 +586,7 @@ export function demoStore() {
     async signIn() { fail('Demo mode: pick who you are in the "Demo: act as" menu.'); },
     async signOut() { actAs = 'guest'; save(); },
     onAuth() {},
-    reset() { db = demoSeed(); save(); },
+    reset() { db = fill(demoSeed()); save(); },
     // Same checks as registration_conflicts() in the database.
     async registrationConflicts(email, lichess, chesscom) {
       const em = email.trim().toLowerCase(), li = lichess.trim().toLowerCase(), cc = chesscom.trim().toLowerCase(), m = [];
