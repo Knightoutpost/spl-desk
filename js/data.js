@@ -258,6 +258,10 @@ export async function supabaseStore(url, key) {
     // Lichess rapid ratings by Lichess ID (migration 013). Returns the number of players changed.
     async setRatings(seasonId, ratings) { return ok(await sb.rpc('set_ratings', { p_season: seasonId, p_ratings: ratings })); },
     async setCaptains(teamId, captain, vice) { ok(await sb.from('teams').update({ captain_id: captain || null, vice_captain_id: vice || null }).eq('id', teamId)); },
+    // Vice-captain volunteering (migration 018). The vice-captain may only clear himself with setVice(team, null).
+    async volunteerVice(teamId, on) { ok(await sb.rpc('volunteer_vice', { p_team: teamId, p_on: !!on })); },
+    async setVice(teamId, personId) { ok(await sb.rpc('set_vice', { p_team: teamId, p_person: personId || null })); },
+    async viceVolunteers(teamId) { return ok(await sb.rpc('vice_volunteer_list', { p_team: teamId })) || []; },
     async setBonus(seasonId, teamId, battle, place) {
       if (!place) ok(await sb.from('bonus').delete().eq('team_id', teamId).eq('battle', battle));
       else ok(await sb.from('bonus').upsert({ season_id: seasonId, team_id: teamId, battle, place }));
@@ -440,7 +444,7 @@ export function demoStore() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db || !db.seasons) db = demoSeed();
-  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.season_seeds ||= []; db.seed_log ||= [];
+  db.tiebreaks ||= []; db.destiny_swaps ||= []; db.replacements ||= []; db.entries ||= []; db.vice_volunteers ||= []; db.season_seeds ||= []; db.seed_log ||= [];
   ['auctions', 'auction_secrets', 'auction_teams', 'auction_players', 'auction_bids', 'auction_log'].forEach(t => { db[t] ||= []; });
   db.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
   let actAs = 'admin';
@@ -972,6 +976,46 @@ export function demoStore() {
       if (vice && !here(vice)) fail('The vice-captain must be a player on the team. A player who left cannot be vice-captain.');
       if (vice && vice === captain) fail('The captain and the vice-captain must be two different players.');
       Object.assign(db.teams.find(x => x.id === teamId), { captain_id: captain || null, vice_captain_id: vice || null }); save();
+    },
+    // Vice-captain volunteering, same rules and texts as migration 018. A confirmed volunteer's row is deleted;
+    // the row of a player who left stays and the list ignores it.
+    async volunteerVice(teamId, on) {
+      const me = meId(), t = db.teams.find(x => x.id === teamId);
+      if (!me) fail('Register as a player first.');
+      if (!t) fail('Team not found.');
+      if (db.seasons.find(x => x.id === t.season_id).status === 'completed') fail('This season is completed.');
+      if (db.auctions.some(x => x.season_id === t.season_id && ['ready', 'live', 'paused'].includes(x.status))) fail('The auction is not finished. Volunteer after the auction.');
+      if (!on) { db.vice_volunteers = db.vice_volunteers.filter(x => !(x.team_id === teamId && x.person_id === me)); save(); return; }
+      if (!db.season_players.some(x => x.team_id === teamId && x.person_id === me && x.left_round == null)) fail('You are not a player on this team.');
+      if (me === t.captain_id) fail('The captain cannot be the vice-captain.');
+      if (me === t.vice_captain_id) fail('You are already the vice-captain.');
+      if (personHosts(t.season_id, me)) fail('A host or organizer cannot be a vice-captain.');
+      if (!db.vice_volunteers.some(x => x.team_id === teamId && x.person_id === me)) db.vice_volunteers.push({ team_id: teamId, person_id: me, created_at: new Date().toISOString() });
+      save();
+    },
+    async setVice(teamId, personId) {
+      const me = meId(), t = db.teams.find(x => x.id === teamId), host = isAdmin();
+      if (!t) fail('Team not found.');
+      if (!host && !me) fail('Register as a player first.');
+      if (!host && db.seasons.find(x => x.id === t.season_id).status === 'completed') fail('This season is completed. Only a host can change it.');
+      if (!host && me !== t.captain_id && !(!personId && me === t.vice_captain_id)) fail('Only the captain or a host can name the vice-captain. The vice-captain can only step down.');
+      if (personId) {
+        if (!db.season_players.some(x => x.team_id === teamId && x.person_id === personId && x.left_round == null)) fail('The vice-captain must be a player on the team. A player who left cannot be vice-captain.');
+        if (personId === t.captain_id) fail('The captain and the vice-captain must be two different players.');
+        if (personHosts(t.season_id, personId)) fail('A host or organizer cannot be a vice-captain.');
+      }
+      if (db.auctions.some(x => x.season_id === t.season_id && ['ready', 'live', 'paused'].includes(x.status))) fail('The auction sets the teams of this season. Change them in the auction, or undo the teams first.');
+      t.vice_captain_id = personId || null;
+      if (personId) db.vice_volunteers = db.vice_volunteers.filter(x => !(x.team_id === teamId && x.person_id === personId));
+      save();
+    },
+    async viceVolunteers(teamId) {
+      const me = meId(), t = db.teams.find(x => x.id === teamId);
+      if (!t) return [];
+      const all = isAdmin() || (!!me && (me === t.captain_id || me === t.vice_captain_id));
+      return db.vice_volunteers.filter(v => v.team_id === teamId && v.person_id !== t.vice_captain_id && (all || v.person_id === me)
+        && db.season_players.some(x => x.team_id === teamId && x.person_id === v.person_id && x.left_round == null))
+        .map(v => { const p = db.people.find(x => x.id === v.person_id); return { person_id: p.id, name: p.name, lichess: p.lichess, is_me: p.id === me }; });
     },
     async setBonus(sid, teamId, battle, place) {
       needAdmin();
