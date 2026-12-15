@@ -1,0 +1,47 @@
+// Logic of the Edge Function report-result. Plain ES module; the dependencies are injected so Node tests can fake them.
+import { lichessGameId, checkGame, boardHomeIsWhite } from './lichess-check.js';
+
+const IST_MS = 330 * 60000;
+const day = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, +String(d).slice(8, 10));
+
+// Turns database rows into the board data checkGame needs, or { error }.
+// rows: { fixture, season, round (rounds row or null), lineups: [{ team_id, boards }], people: [{ id, lichess }] }.
+export function buildBoard(rows, board) {
+  const { fixture: f, season: s, round, lineups = [], people = [] } = rows;
+  if (!f || !s) return { error: 'Match not found.' };
+  const n = f.round >= 100 ? s.team_size : s.league_boards;
+  if (!Number.isInteger(board) || board < 0 || board >= n) return { error: 'Pick a board.' };
+  const home = lineups.find(l => l.team_id === f.home_team), away = lineups.find(l => l.team_id === f.away_team);
+  if (!home || !away) return { error: 'Both lineups must be in first.' };
+  const hid = home.boards?.[board], aid = away.boards?.[board];
+  if (!hid || !aid) return { error: 'There is no game on this board.' };
+  const li = id => people.find(p => p.id === id)?.lichess;
+  const homeIsWhite = boardHomeIsWhite(f.colour, board), hl = li(hid), al = li(aid);
+  if (!hl || !al) return { error: 'A player of this board has no Lichess username.' };
+  return {
+    white: homeIsWhite ? hl : al, black: homeIsWhite ? al : hl, homeIsWhite, timeControl: s.time_control,
+    // Window: from 00:00 IST on playing day 1 to 23:00 IST on playing day 2 (when results close). No days set: no limit.
+    from: round?.day1 ? day(round.day1) - IST_MS : 0,
+    to: round?.day2 ? day(round.day2) + 17.5 * 3600000 : Infinity,
+  };
+}
+
+// deps: { personId, loadBoard(fixtureId, board) -> board data | { error }, fetchGame(id) -> game JSON | null (not found),
+//         record({ fixtureId, board, outcome, url, gameId, personId }) -> { error? } }.
+// Returns { ok: true, outcome, gameId } or { ok: false, reason }.
+export async function reportCore({ fixtureId, board, url }, deps) {
+  const id = lichessGameId(url);
+  if (!id) return { ok: false, reason: 'Paste the Lichess game link, for example https://lichess.org/abcd1234.' };
+  if (!deps.personId) return { ok: false, reason: 'Your account is not linked to a player. Ask a host.' };
+  const exp = await deps.loadBoard(fixtureId, board);
+  if (!exp || exp.error) return { ok: false, reason: exp?.error || 'Match not found.' };
+  let game;
+  try { game = await deps.fetchGame(id); }
+  catch (e) { return { ok: false, reason: 'Lichess did not answer. Try again in a minute.' }; }
+  if (!game) return { ok: false, reason: 'Lichess has no game with this link.' };
+  const c = checkGame(game, exp);
+  if (!c.ok) return c;
+  const r = await deps.record({ fixtureId, board, outcome: c.outcome, url: 'https://lichess.org/' + id, gameId: id, personId: deps.personId });
+  if (r?.error) return { ok: false, reason: r.error };
+  return { ok: true, outcome: c.outcome, gameId: id };
+}

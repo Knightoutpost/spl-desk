@@ -7,7 +7,7 @@ import { viceBox } from './identity-hosts.js';
 import { waitlist } from './entries-seeding.js';
 import { cd, renameBox } from './auction.js';
 import { roundChips, teamSel, statusNote, roundNote, penaltyText, noFixtures, slotRow } from './fixtures-rounds.js';
-import { forfeitBlock, lsWin, savedLine } from './results-standings.js';
+import { forfeitBlock, lsWin, savedLine, checkedMark, canPostLink, linkForm, linkNote } from './results-standings.js';
 
 // A result from one team's side: 1–0 = that team won the board.
 export const resFor = (v, home) => (!v ? '' : home || v === 'D' || v === 'X' || v === 'Z' ? RES_TXT[v] : RES_TXT[v === 'H' ? 'A' : 'H']);
@@ -54,12 +54,12 @@ export function teamRound(t, r, label) {
 export function myGame(t, r, i, f, L, oL) {
   const b = L ? L.b.indexOf(me.personId) : -1;
   if (b < 0) return '';
-  const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '', W = home ? 'H' : 'A', Lo = home ? 'A' : 'H';
-  const url = R.safeGameUrl((S.urls[r + '|' + i] || [])[b]), edit = editableIn(r, f);
+  const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '';
+  const edit = editableIn(r, f);
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
     ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then tap Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
-    ${oid ? (edit ? `<form class="row" data-form="result" data-r="${r}" data-i="${i}" data-b="${b}"><select name="outcome" aria-label="Result">${[['', 'Not played yet'], [W, 'Won'], ['D', 'Draw'], [Lo, 'Lost'], ['X', 'Neither played']].map(([v, l]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input name="url" type="url" placeholder="https://lichess.org/… (game link)" value="${esc(url)}" aria-label="Lichess game link"><button>Save result</button></form>` : `<p>Result: ${cur ? esc(resFor(cur, home)) : 'not played yet'}</p>`) : ''}</details>`;
+    ${oid ? `<p>Result: ${cur ? esc(resFor(cur, home)) + checkedMark(r, i, b) : 'not played yet'}</p>${canPostLink(f, r) ? `<p class="note">${linkNote()}</p>${linkForm(r, i, f, b)}` : ''}` : ''}</details>`;
 }
 
 // Captain tools for the selected round: lineup, substitution and everyone's windows. Captain, vice-captain, host with rights.

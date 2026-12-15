@@ -22,6 +22,9 @@ const q = async (sql, p) => (await db.query(sql, p)).rows;
 const su = async () => { await db.exec('reset role'); await db.exec("select set_config('request.jwt.claims','',false)"); };
 const as = async email => { await db.exec('reset role'); await db.exec('set role authenticated'); await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ email })]); };
 const err = async (sql, p) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
+// BT-2 (migration 022): a member posts a Lichess link; the Edge Function checks the game; the service role records the result.
+let gseq = 0;
+const recErr = async (fid, b, o) => { await db.exec('reset role'); await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false)`); const g = 'Gm' + String(++gseq).padStart(6, '0'); return err('select record_checked_result($1,$2,$3,$4,$5,(select id from people limit 1))', [fid, b, o, 'https://lichess.org/' + g, g]); };
 const expectErr = async (n, sql, p, re) => { const m = await err(sql, p); ok(n, m !== null && (!re || re.test(m)), 'got: ' + m); };
 const expectOk = async (n, sql, p) => { const m = await err(sql, p); ok(n, m === null, 'got: ' + m); };
 
@@ -231,15 +234,14 @@ for (let r = 0; r < 9; r++) {
       if (r === 0 && f.slot === 0 && b === 0) {
         const outsider = emailOf[tp[(await fixturesOf(0))[1].home_team][0].id];
         await as(outsider);
-        await expectErr('R1: a player of another match cannot record this result', 'select report_result($1,$2,$3)', [f.id, b, o], /Only the two players/);
+        await expectErr('R1: a member cannot call report_result (a game link is needed)', 'select report_result($1,$2,$3)', [f.id, b, o], /Paste the Lichess game link/);
         who = capEmail(teams.find(t => t.id === f.away_team));                             // the opponent's captain records it
       }
       if (r === 8) {
-        if (f.slot === 0 && b === 0) { await as(who); await expectErr('R9: a player is refused after the results cutoff', 'select report_result($1,$2,$3)', [f.id, b, o], /Results closed at 23:00/); }
+        if (f.slot === 0 && b === 0) { const m9 = await recErr(f.id, b, o); ok('R9: a checked result is refused after the results cutoff', /Results closed at 23:00/.test(m9 || ''), m9); }
         who = HOST;
       }
-      await as(who);
-      const m = await err('select report_result($1,$2,$3)', [f.id, b, o]);
+      let m; if (who === HOST) { await as(HOST); m = await err('select report_result($1,$2,$3)', [f.id, b, o]); } else m = await recErr(f.id, b, o);
       if (m) ok(`R${r + 1} result`, false, m);
     }
   }

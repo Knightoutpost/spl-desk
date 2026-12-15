@@ -347,6 +347,7 @@ await expectOk('db: playoff lineup with 8 boards accepted (away)', 'select submi
 ok('db: the playoff lineup is stored with 8 boards', (await (async () => { await su(); return (await q('select cardinality(boards) c from lineups where fixture_id=$1 and team_id=$2', [pf.id, cTeams[0].id]))[0].c; })()) === 8);
 await as(cap(1));
 await expectErr('db: playoff substitution refused, message names 8 players', 'select make_substitution($1,$2,0,$3)', [pf.id, cTeams[0].id, players[1][0]], /All 8 players play in a playoff match/);
+await as(ORG); // BT-2: only a host calls report_result; members post a Lichess link (see results-checked.test.mjs)
 const res = ['H', 'D', 'A', 'H', 'H', 'A', 'D', 'H'];
 for (const [b, o] of res.entries()) await expectOk(`db: result on playoff board ${b + 1}`, 'select report_result($1,$2,$3)', [pf.id, b, o]);
 await expectErr('db: result on board 9 refused (8 boards)', 'select report_result($1,8,$2)', [pf.id, 'H'], /Pick a board/);

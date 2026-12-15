@@ -42,13 +42,8 @@ export const playsIn = f => { const t = myTeam(); return t != null && (f.h === t
 export const hostIn = f => !!me?.isAdmin && !playsIn(f);
 export const captainIn = (t, f) => !!me && (hostIn(f) || me.captainOf.includes(teamId(t)));
 export const editableIn = (r, f) => !!me && (hostIn(f) || (active() && R.roundStatus(S, r) !== 'done'));
-export const canReport = (f, r, b) => {
-  if (!editableIn(r, f)) return false;
-  if (!hostIn(f) && !R.resultsOpen(S, r)) return false; // results close at 23:00 IST on playing day 2
-  if (captainIn(f.h, f) || captainIn(f.a, f)) return true;
-  const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
-  return !!me.personId && (Lh?.b[b] === me.personId || La?.b[b] === me.personId);
-};
+// Result dropdown: hosts only (BT-2, 15 Dec 2026). Everyone else posts a Lichess link; see canPostLink() in results-standings.js.
+export const canReport = (f, r, b) => hostIn(f) && editableIn(r, f);
 // sr = false where visible text already says the colour (the Fixtures key), so screen readers do not read it twice.
 export const dot = (w, sr = true) => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"${sr ? '' : ' aria-hidden="true"'}>${sr ? `<span class="vh">${w ? 'White' : 'Black'}</span>` : ''}</i>`;
 export const emptySl = () => ({ h: ['', '', ''], a: ['', '', ''] });

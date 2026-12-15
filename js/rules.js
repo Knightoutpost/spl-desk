@@ -937,3 +937,5 @@ export function buildSel({ r, mock, t, tab } = {}) {
 }
 // A game link is shown and saved only when it starts with https://lichess.org/ (same rule as the database check).
 export const safeGameUrl = u => (typeof u === 'string' && /^https:\/\/lichess\.org\//.test(u.trim()) ? u.trim() : '');
+// Checked results (BT-2): the same module runs in the Edge Function report-result, in the demo store and in tests.
+export { lichessGameId, checkGame, boardHomeIsWhite } from '../supabase/functions/_shared/lichess-check.js';

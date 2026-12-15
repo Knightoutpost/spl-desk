@@ -19,6 +19,9 @@ const q = async (sql, p) => (await db.query(sql, p)).rows;
 const su = async () => { await db.exec('reset role'); await db.exec("select set_config('request.jwt.claims','',false)"); };
 const as = async email => { await db.exec('reset role'); await db.exec('set role authenticated'); await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ email })]); };
 const err = async (sql, p) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
+// BT-2 (migration 022): a member posts a Lichess link; the Edge Function checks the game; the service role records the result.
+let gseq = 0;
+const recErr = async (fid, b, o) => { await db.exec('reset role'); await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false)`); const g = 'Gm' + String(++gseq).padStart(6, '0'); return err('select record_checked_result($1,$2,$3,$4,$5,(select id from people limit 1))', [fid, b, o, 'https://lichess.org/' + g, g]); };
 const expectErr = async (n, sql, p, re) => { const m = await err(sql, p); ok(n, m !== null && (!re || re.test(m)), 'got: ' + m); };
 const expectOk = async (n, sql, p) => { const m = await err(sql, p); ok(n, m === null, 'got: ' + m); };
 
@@ -145,8 +148,7 @@ for (let r = 0; r < 9; r++) {
     for (let b = 0; b < 4; b++) {
       const x = rnd(), o = x < 0.45 ? 'H' : x < 0.6 ? 'D' : 'A';
       outcomes[f.id][b] = o;
-      await as(emailOf[Lh[b]]);
-      const m = await err('select report_result($1,$2,$3)', [f.id, b, o]);
+      const m = await recErr(f.id, b, o);
       if (m) ok(`R${r + 1} result`, false, m);
     }
   }

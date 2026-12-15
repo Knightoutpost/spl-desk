@@ -12,6 +12,10 @@ const anon = async () => { await db.exec('reset role'); await db.exec('set role 
 const err = async (sql, p) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
 const expectErr = async (n, sql, p, re) => { const m = await err(sql, p); ok(n, m !== null && (!re || re.test(m)), 'got: ' + m); };
 const expectOk = async (n, sql, p) => { const m = await err(sql, p); ok(n, m === null, 'got: ' + m); };
+// BT-2 (migration 022): non-hosts no longer call report_result. The Edge Function checks the game, then the service role calls record_checked_result.
+let gseq = 0;
+const recSql = (fid, b, o) => ['select record_checked_result($1,$2,$3,$4,$5,(select id from people limit 1))', [fid, b, o, `https://lichess.org/Gm${String(++gseq).padStart(6, '0')}`, `Gm${String(gseq).padStart(6, '0')}`]];
+const LINK_MSG = /Paste the Lichess game link/;
 
 await db.exec(`
 create role anon nologin; create role authenticated nologin;
@@ -216,7 +220,9 @@ ok('slots row stored', (await q("select times from slots where fixture_id=$1 and
 
 // results
 await as(A(2));
-await expectOk('report_result by away board-1 player ok', "select report_result($1,1,'A','https://lichess.org/abc')", [fx.id]);
+await expectErr('report_result by away board-1 player refused (BT-2: link needed)', "select report_result($1,1,'A','https://lichess.org/abc')", [fx.id], LINK_MSG);
+await svc();
+await expectOk('checked result for away board 1 ok (service role)', ...recSql(fx.id, 1, 'A'));
 await su();
 { const r = (await q('select source, note from results where fixture_id=$1 and board=1', [fx.id]))[0]; ok("report_result sets source 'app'", r.source === 'app' && r.note === null); }
 await anon();
@@ -240,10 +246,10 @@ await expectOk('host clears a late flag', 'update lineups set late=false where f
 
 // result cutoff: 23:00 IST on day 2
 await hostDays(-3, -1);
-await as(A(2));
-await expectErr('player result after the cutoff fails', "select report_result($1,2,'D')", [fx.id], /Results closed/);
+await svc();
+await expectErr('checked result after the cutoff fails', ...recSql(fx.id, 2, 'D'), /Results closed/);
 await as(H(1));
-await expectErr('captain result after the cutoff fails', "select report_result($1,2,'D')", [fx.id], /Results closed/);
+await expectErr('captain report_result is refused (link needed)', "select report_result($1,2,'D')", [fx.id], LINK_MSG);
 await as(HOST);
 await expectOk('host result after the cutoff ok', "select report_result($1,2,'D')", [fx.id]);
 await hostDays(-1, 1);
@@ -267,13 +273,12 @@ await as(H(1));
 // round close: round 0
 await as(HOST);
 await db.query('update rounds set closed = true where season_id=$1 and round=0', [s1]);
+await svc();
+await expectErr('checked result in closed round fails', ...recSql(fx.id, 0, 'H'), /Round 1 is completed/);
 await as(H(1));
-await expectErr('captain report_result in closed round fails', "select report_result($1,0,'H')", [fx.id], /Round 1 is completed/);
 await expectErr('captain set_slots in closed round fails', 'select set_slots($1,$2,1,$3::text[])', [fx.id, fx.h, ['1 20:00']], /Round 1 is completed/);
 await as(A(1));
 await expectErr('captain make_substitution in closed round fails', 'select make_substitution($1,$2,1,$3)', [fx.id, fx.a, ap[3]], /Round 1 is completed/);
-await as(A(2));
-await expectErr('player report_result in closed round fails', "select report_result($1,1,'D')", [fx.id], /Round 1 is completed/);
 await as(HOST);
 await expectOk('host report_result in closed round ok', "select report_result($1,1,'H')", [fx.id]);
 await su();
@@ -344,10 +349,9 @@ ok('s3 still in setup, s2 still active', (await q("select string_agg(slug||':'||
 await expectOk('s2 data untouched by activating s2 (4 fixtures)', 'select 1 from fixtures where season_id=$1', [s2]);
 
 // completed season (s1)
-await as(A(2));
-await expectErr('player report_result fails in completed season', "select report_result($1,1,'H')", [fx.id], /not being played/);
+await svc();
+await expectErr('checked result fails in completed season', ...recSql(fx.id, 1, 'H'), /not being played/);
 await as(A(1));
-await expectErr('captain report_result fails in completed season', "select report_result($1,1,'H')", [fx.id], /not being played/);
 await expectErr('captain set_slots fails in completed season', 'select set_slots($1,$2,1,$3::text[])', [fx.id, fx.a, ['1 20:00']], /not being played/);
 await expectErr('captain make_substitution fails in completed season', 'select make_substitution($1,$2,1,$3)', [fx.id, fx.a, ap[3]], /not being played/);
 await svc();
@@ -491,8 +495,9 @@ await db.query('update lineups set boards[2] = null where fixture_id=$1 and team
 await as(capM(1));
 await expectErr('slots on an empty board are rejected', "select set_slots($1,$2,1,'{\"1 18:00\"}'::text[])", [mfx, tm[1].id], /Nobody plays/);
 await expectOk('slots on a played mock board', "select set_slots($1,$2,0,'{\"1 18:00\"}'::text[])", [mfx, tm[1].id]);
-await expectErr('no result on a board without a game', "select report_result($1,1,'H')", [mfx], /no game on this board/);
-await expectOk('captain records a mock result', "select report_result($1,0,'A')", [mfx]);
+await svc();
+await expectErr('no result on a board without a game', ...recSql(mfx, 1, 'H'), /no game on this board/);
+await expectOk('checked mock result recorded', ...recSql(mfx, 0, 'A'));
 await su();
 ok('league substitution count ignores mock substitutions',
   (await q('select count(*)::int c from substitutions x join fixtures f on f.id=x.fixture_id where x.team_id=$1 and f.round >= 0', [tm[0].id]))[0].c === 0
@@ -502,8 +507,10 @@ await as(HOST);
 await expectOk('start_season sm (mock rounds need no league days)', 'select start_season($1)', [sm]);
 await su();
 ok('start_season closes the mock rounds', (await q('select closed from rounds where season_id=$1 and round=-100', [sm]))[0].closed === true);
-await as(capM(1));
-await expectErr('after the start, a closed mock round is locked', "select report_result($1,0,'H')", [mfx], /completed/);
+await svc();
+// Same game as the saved result, so the lock (not the no-overwrite rule of 022) refuses it.
+{ await su(); const g = (await q('select game_id from results where fixture_id=$1 and board=0', [mfx]))[0].game_id; await svc();
+  await expectErr('after the start, a closed mock round is locked', 'select record_checked_result($1,0,$2,$3,$4,(select id from people limit 1))', [mfx, 'H', 'https://lichess.org/' + g, g], /completed/); }
 
 // ---- permanent hosts
 await su();
