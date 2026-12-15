@@ -60,14 +60,16 @@ export function vTable() {
 // Player leaderboard: board points per player in league games (user request, 13 Dec 2026).
 export function vPlayers() {
   if (!S.teams.length) return noFixtures();
-  const rows = R.playerBoard(S), mine = me?.personId, hot = R.hotForm(S), hotIds = new Set(hot.map(x => x.id)), rated = S.teams.some(T => T.players.some(p => p.rating));
-  return `<section class="band">${statusNote()}<h2>Player leaderboard · ${esc(S.season.name)}</h2>${hotBox(hot, rated, mine)}<p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
+  const rows = R.playerBoard(S), mine = me?.personId, open = R.hotFormOpen(S), hot = open ? R.hotForm(S) : [], hotIds = new Set(hot.map(x => x.id)), rated = S.teams.some(T => T.players.some(p => p.rating));
+  return `<section class="band">${statusNote()}<h2>Player leaderboard · ${esc(S.season.name)}</h2>${hotBox(hot, rated, mine, open)}<p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
   ${rows.length ? `<div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>G</th><th>W</th><th>D</th><th>L</th><th>Score %</th><th>Board pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em>${hotIds.has(x.id) ? ' <span class="pill hot">Hot</span>' : ''}</td><td>${esc(x.team)}</td><td>${x.G}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${Math.round(x.pct * 100)}%</td><td><b>${R.fmt(x.BP)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">No league games with a result yet.</p>'}</section>`;
 }
 
 // Hot form (user decision, 13 Dec 2026): players above the board points their Lichess rating predicts. No marker below.
-export function hotBox(hot, rated, mine) {
+export function hotBox(hot, rated, mine, open = true) {
   if (!rated) return '';
+  // Hidden until round 3 (RS-6, 15 Dec 2026). The note states the rule, so every captain knows when it appears.
+  if (!open) return `<h3>Hot form</h3><p class="note">Hot form shows from round ${R.HOT_FORM_FROM_ROUND}, after rounds 1 and 2 are closed. After one or two games it says little.</p><h3>All players</h3>`;
   return `<h3>Hot form</h3><p class="sub">Players who score more board points than their Lichess rapid rating predicts (rating stored at the season start). Expected = board points × the Elo expected score against each opponent. Top ${hot.length || 10}.</p>
   ${hot.length ? `<div class="scroll"><table class="lt hotf"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Rating</th><th>Opp. avg</th><th>G</th><th>Board pts</th><th>Expected</th><th>Above</th></tr></thead><tbody>${hot.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em></td><td>${esc(x.team)}</td><td>${x.rating}</td><td>${x.oppAvg}</td><td>${x.G}</td><td>${R.fmt(x.BP)}</td><td>${R.fmt(Math.round(x.xBP * 100) / 100)}</td><td><b>+${R.fmt(Math.round(x.plus * 100) / 100)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Nobody is above the rating yet.</p>'}
   <h3>All players</h3>`;

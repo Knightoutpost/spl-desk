@@ -347,6 +347,11 @@ export const expectedScore = (r, o) => 1 / (1 + 10 ** ((o - r) / 400));
 // formRows returns every rated player (plus may be negative: for checks only, never shown).
 // hotForm keeps plus > 0. Order: plus, then games, then name. Returns at most `top` rows.
 export const hotForm = (S, top = 10) => formRows(S).filter(x => x.plus > 0.005).slice(0, top);
+// Hot form shows from round 3 (user decision RS-6, 15 Dec 2026): after one or two games the plus is mostly noise.
+// Open when rounds 1 and 2 are closed (round 3 is active), or when the season is completed.
+export const HOT_FORM_FROM_ROUND = 3;
+export const hotFormOpen = S => S.season.status === 'completed'
+  || S.fixtures.filter((_, r) => S.rounds?.[r]?.closed).length >= HOT_FORM_FROM_ROUND - 1;
 export function formRows(S) {
   const rows = {};
   const row = (pid, t) => (rows[pid] ||= { id: pid, name: S.pm[pid]?.name || '?', t, team: S.teams[t]?.name || '', pot: S.pm[pid]?.pot || '', rating: S.pm[pid]?.rating, G: 0, BP: 0, xBP: 0, opp: 0 });
