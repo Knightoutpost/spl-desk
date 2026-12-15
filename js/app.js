@@ -57,7 +57,8 @@ const canReport = (f, r, b) => {
   const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
   return !!me.personId && (Lh?.b[b] === me.personId || La?.b[b] === me.personId);
 };
-const dot = w => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"><span class="vh">${w ? 'White' : 'Black'}</span></i>`;
+// sr = false where visible text already says the colour (the Fixtures key), so screen readers do not read it twice.
+const dot = (w, sr = true) => `<i class="c ${w ? 'w' : 'k'}" title="${w ? 'White' : 'Black'}"${sr ? '' : ' aria-hidden="true"'}>${sr ? `<span class="vh">${w ? 'White' : 'Black'}</span>` : ''}</i>`;
 const emptySl = () => ({ h: ['', '', ''], a: ['', '', ''] });
 const nextOpen = t => { for (let r = 0; r < S.fixtures.length; r++) if (!S.lineups[t + '|' + r]) return r; return null; };
 const firstOpen = () => R.activeRound(S);
@@ -80,12 +81,14 @@ function busyState(on) {
 async function act(fn, okMsg) {
   if (ui.busy) return;
   ui.busy = true;
+  // Read the focus before busyState disables the focused button: a disabled button drops focus to <body> (#18).
+  const fk = focusKey();
   busyState(true);
   try { await fn(); if (okMsg) say(okMsg); ui.draft = {}; await reload(); }
   catch (e) { say(e.message || String(e), true); }
   ui.busy = false;
   busyState(false);
-  render();
+  render(fk);
 }
 
 async function reload() {
@@ -164,7 +167,7 @@ function vFixtures() {
     : me?.isAdmin && active() && st === 'done' ? `<div class="row"><button class="ghost" data-act="openround" data-r="${r}">Reopen ${rl(r)}</button></div>` : '';
   const mt = myTeam(), hidden = mt != null && R.revealed(S, r) && st !== 'done' && !S.submitted.has(mt + '|' + r)
     ? `<p class="msg err">${esc(S.teams[mt].name)} has not sent its ${rl(r)} lineup. ${me?.isAdmin ? 'The opponent\'s lineup in your own match stays hidden until it does; as a host you see the other matches.' : 'Other lineups of this round stay hidden until it does.'} ${penaltyText()}</p>` : '';
-  return `<section class="band">${statusNote()}${hidden}<h2>${rl(r)} fixtures${d ? ` · ${esc(d)}` : ''}</h2><p class="sub">Games start before 23:00 on match day. Board points for a win: ${S.season.bp.join(', ')}; half for a draw. ${dot(1)} White ${dot(0)} Black.</p>${roundChips()}${roundNote(r)}${close}${restsNote(S, r)}<div class="grid">${S.fixtures[r].map((f, i) => matchCard(r, i, f)).join('')}</div></section>`;
+  return `<section class="band">${statusNote()}${hidden}<h2>${rl(r)} fixtures${d ? ` · ${esc(d)}` : ''}</h2><p class="sub">Games start before 23:00 on match day. Board points for a win: ${S.season.bp.join(', ')}; half for a draw. ${dot(1, false)} White ${dot(0, false)} Black.</p>${roundChips()}${roundNote(r)}${close}${restsNote(S, r)}<div class="grid">${S.fixtures[r].map((f, i) => matchCard(r, i, f)).join('')}</div></section>`;
 }
 
 function matchCard(r, i, f) {
@@ -1048,14 +1051,22 @@ async function aact(fn, okMsg) {
 async function auctionPoll() {
   if (AUT.busy || !AUT.sid || ui.busy) return;
   AUT.busy = true; AUT.last = Date.now();
-  const wasFail = !!AU.fail;
   try {
     const prev = auStatus(), changed = await auctionLoad();
     await auctionSettled(prev);
     if (changed && !auTyping()) render();
   } catch { /* offline for a moment: the next poll tries again */ }
-  if (wasFail !== !!AU.fail && !auTyping()) render();
+  auOffSync();
   AUT.busy = false;
+}
+
+// Offline banner (#13). Updated in place, not by a render, so it also shows while someone types a bid.
+const auOffText = () => `<b>Offline, retrying.</b> The price and clock below may be old. Last updated ${new Date(AU.okAt).toLocaleTimeString()}.`;
+function auOffSync() {
+  const el = $('#au-off');
+  if (!el || el.hidden === !AU.fail) return;
+  el.innerHTML = AU.fail ? auOffText() : '';
+  el.hidden = !AU.fail;
 }
 
 function auctionStop() {
@@ -1206,7 +1217,7 @@ function vAuction() {
   if (!AU.st) return `<section class="band"><h2>Auction</h2><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>Auction · ${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
-  ${AU.fail ? `<div class="alert bad" role="alert"><b>Offline, retrying.</b> The price and clock below may be old. Last updated ${new Date(AU.okAt).toLocaleTimeString()}.</div>` : ''}
+  <div id="au-off" class="alert bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
   <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
   <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
   ${auHost()}${auDone()}
@@ -1371,7 +1382,7 @@ function vSetup() {
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
-  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : [])]
+  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
@@ -1583,8 +1594,9 @@ function restoreFocus(k) {
   if (k.a != null) try { el.setSelectionRange(k.a, k.b); } catch {}
 }
 
-function render() {
-  const fk = focusKey();
+// fkIn: a focus key read earlier (act reads it before the buttons are disabled).
+function render(fkIn) {
+  const fk = fkIn || focusKey();
   pick();
   header();
   const needReg = !!me && !me.personId && !me.isAdmin;
@@ -1772,8 +1784,10 @@ document.addEventListener('submit', e => {
 });
 
 document.addEventListener('click', async e => {
-  // A link (tab bar, menu card) leaves the register form. The same tab fires no hashchange, so close the form here.
-  if (ui.reg && e.target.closest('a[href^="#"]')) { ui.reg = false; if (e.target.closest('a').getAttribute('href') === location.hash) render(); }
+  // A link to the screen already open (the hash may add "?r=..."): no new history entry. It still leaves the register form.
+  const ln = e.target.closest('a[href^="#"]');
+  if (ln && ln.getAttribute('href') === location.hash.split('?')[0]) { e.preventDefault(); if (ui.reg) { ui.reg = false; render(); } }
+  else if (ln && ui.reg) ui.reg = false;
   const el = e.target.closest('button[data-act]');
   if (!el) return;
   const a = el.dataset.act;
@@ -2018,8 +2032,16 @@ function askConfirm(text) {
 }
 function confirmTwice(el, text) {
   if (el.dataset.armed) { delete el.dataset.armed; return true; }
-  const q = selOf(el), t = text.replace(/^Tap again:?\s*/, ''), ask = /^to /.test(t) ? `Do you want ${t}?` : t.charAt(0).toUpperCase() + t.slice(1) + '.';
-  askConfirm(ask).then(yes => { if (!yes) return; const b = el.isConnected ? el : $(q); if (b) { b.dataset.armed = '1'; b.click(); } });
+  const q = selOf(el), label = el.textContent, t = text.replace(/^Tap again:?\s*/, ''), ask = /^to /.test(t) ? `Do you want ${t}?` : t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  askConfirm(ask).then(yes => {
+    if (!yes) return;
+    // A render may replace the button while the dialog is open. Click only the same button: same data- keys and
+    // same label, exactly one match, not disabled. Else do nothing and say so (a reload can shift "Delete mock round 3").
+    const same = el.isConnected ? [el] : [...document.querySelectorAll(q)].filter(x => x.textContent === label);
+    const b = same.length === 1 && !same[0].disabled ? same[0] : null;
+    if (!b) { say('The page changed while the question was open. Nothing was done. Please try again.', true); render(); return; }
+    b.dataset.armed = '1'; b.click();
+  });
   return false;
 }
 
@@ -2033,6 +2055,8 @@ function parseHash() {
 }
 
 async function route() {
+  // A second Back while the discard dialog is open would stack a second dialog. One question at a time.
+  if (document.querySelector('dialog[open]')) return;
   const h = parseHash(), changed = h.slug && h.slug !== ui.slug;
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
   if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
@@ -2042,6 +2066,8 @@ async function route() {
   if (h.view !== 'rules') { ui.editRules = false; ui.rulesDraft = null; }
   if (h.slug) ui.slug = h.slug;
   if (changed) { try { await reload(); } catch (e) { say(e.message, true); } }
+  // Before auctionLoad: it fetches the log only when the Log tab is the open tab.
+  if (h.sel.tab) ui.atab = h.sel.tab;
   if (newView && ui.view === 'auction' && LG) { try { await auctionLoad(); } catch (e) { say(e.message, true); } }
   pick();
   // My team games opens on the person's own team; a captain sees the next round that needs a lineup.
@@ -2053,7 +2079,6 @@ async function route() {
   // Round, team and auction tab from the URL (reload, Back, shared link).
   if (S && h.sel.r != null && (h.sel.mock ? LG.mock : LG).fixtures[h.sel.r]) { ui.r = h.sel.r; ui.mock = h.sel.mock; pick(); }
   if (S && h.sel.t != null && h.sel.t < S.teams.length) ui.t = h.sel.t;
-  if (h.sel.tab) ui.atab = h.sel.tab;
   render();
   // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar.
   if (newView) { window.scrollTo(0, Math.min(scrollY, $('#top').offsetHeight)); $('#nav a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
