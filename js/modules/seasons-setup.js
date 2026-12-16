@@ -8,7 +8,7 @@ import { vHosts } from './identity-hosts.js';
 import { entrantList, entriesBox, seedPublic, seedBox } from './entries-seeding.js';
 import { fixtureRows } from './fixtures-rounds.js';
 import { whiteBoards, legsText, vReplace } from './lineups-jokers.js';
-import { poMatches, playoffFields, poPatch, poPointsFields, poPointsPatch } from './playoffs.js';
+import { poMatches, playoffFields, poPatch, poPointsFields, poPointsPatch, poPointsRefuse } from './playoffs.js';
 
 // Time controls a season may use (migration 015).
 export const TCS = ['10+5', '15+10'];
@@ -60,7 +60,7 @@ export function vSeasons() {
     <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${seasons[0]?.board_min ?? 1}"></label>
     ${shapeNote(+(seasons[0]?.n_teams ?? 8), +(seasons[0]?.team_size ?? 6), +(seasons[0]?.legs ?? 1), +(seasons[0]?.board_min ?? 1))}
-    <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1); playoff board k = players − 0.5 (k − 1) from 8 players.</p>
+    <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1); playoff board k = players − 0.5 (k − 1), with +0.5 on the last board for 6 and 10 players so White and Black have equal board points.</p>
     ${playoffFields(ui.newPo || seasons[0] || {})}
     <div class="row"><button>Create season</button></div></form><p class="note">The new season is upcoming until you start it. Starting it completes the season in progress: only one season is played at a time.</p>` : ''}
   ${me?.allSeasons || me?.hostSeasons?.length ? vHosts() : ''}</section>`;
@@ -217,7 +217,7 @@ export async function click(a, el, e) {
 // Form submits of this module (one "if" per data-form).
 export function submit(k, form, v, e) {
   if (k === 'reduceteams') return act(() => store.setTeamCount(LG.season.id, +v.n), `Planned teams: ${v.n}.`);
-  if (k === 'cfg' && shapeRefuse(form)) return;
+  if (k === 'cfg' && (shapeRefuse(form) || poPointsRefuse(form, S.season.teamSize))) return;
   if (k === 'newseason' && shapeRefuse(form)) return;
   if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),
     ...(v.team_size != null ? { n_teams: v.n_teams ? +v.n_teams : null, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs } : {}),

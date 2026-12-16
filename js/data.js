@@ -1,7 +1,7 @@
 // Data layer. Two stores with the same API:
 //   SupabaseStore: the shared league database (production).
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
-import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
+import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, playoffSplitError, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 import * as R from './rules.js';
 import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak } from '../supabase/functions/_shared/report-core.js';
 
@@ -535,7 +535,7 @@ export function demoStore() {
   // Season shape rules (migrations 008 and 009): teams 4-30 (odd or even, or unset), team size 4-12 and even, legs 1 or 2,
   // league boards 4 or team size - 2 (from 8 players), one league board point per league board,
   // one playoff board point per player.
-  const shapeCheck = s => {
+  const shapeCheck = (s, checkSplit = true) => {
     const { n_teams: n, team_size: size = 6, legs = 1, league_boards: lb = 4 } = s;
     if (n != null && !(Number.isInteger(n) && n >= 4 && n <= 30)) fail('The number of teams must be from 4 to 30.');
     if (!(Number.isInteger(size) && size >= 4 && size <= 12 && size % 2 === 0)) fail('Players per team must be even, from 4 to 12.');
@@ -545,6 +545,11 @@ export function demoStore() {
     if (s.playoff_board_points.length !== size) fail(`The playoffs need ${size} board points, one for each player.`);
     // Migration 020: each playoff board point is from 0 to 20, in steps of 0.5.
     if (s.playoff_board_points.some(x => !(typeof x === 'number' && x >= 0 && x <= 20 && Number.isInteger(x * 2)))) fail('Each playoff board point is from 0 to 20, in steps of 0.5.');
+    // Migration 024 (PO-6): playoff board points must split equally between White and Black boards.
+    if (checkSplit) {
+      const splitErr = playoffSplitError(s.playoff_board_points);
+      if (splitErr) fail(splitErr);
+    }
   };
   // Roster check shared by importRoster and startSeason, as roster_error() in the database. teams = [[{pot}]] per team.
   const rosterShapeError = (s, teams) => {
@@ -858,7 +863,8 @@ export function demoStore() {
         if (!('playoff_board_points' in patch)) next.playoff_board_points = defaultPlayoffPoints(next.team_size);
       }
       if ((next.league_boards ?? 4) !== (s0.league_boards ?? 4) && !('board_points' in patch)) next.board_points = defaultLeaguePoints(next.league_boards);
-      shapeCheck(next);
+      const pbpChanged = JSON.stringify(next.playoff_board_points) !== JSON.stringify(s0.playoff_board_points);
+      shapeCheck(next, pbpChanged);
       Object.assign(s0, next); save();
     },
     async startSeason(id) {

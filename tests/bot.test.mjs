@@ -464,6 +464,6 @@ test('scorecard: match score in board points, not games (same as the app)', () =
   assert.match(decide(s).actions[0].text, /Rook Lift 6\.5–7\.5 Pawn Storm/); // the season's own points
   const p = base();
   p.now = d.now; p.round.round = 101; p.results = d.results;
-  p.season.playoff_board_points = [6, 5.5, 5, 4.5, 4, 3.5];
+  p.season.playoff_board_points = [6, 5.5, 5, 4.5, 4, 4];
   assert.match(decide(p).actions[0].text, /10\.25–10\.75/); // playoff points: 5.5 + 2.5 + 2.25 v 6 + 2.5 + 2.25
 });

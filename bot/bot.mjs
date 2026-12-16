@@ -35,7 +35,7 @@ export function activeRound(rounds, status = 'active') {
 // Mock round m is stored as round m - 101 (Mock round 1 = -100). Playoff stage k (1-based) is round 99 + k.
 export const roundName = n => (n < 0 ? `Mock round ${n + 101}` : n >= 100 ? `Playoff stage ${n - 99}` : `Round ${n + 1}`);
 
-export function buildPairings({ fixtures, teams, lineups, people, contacts }) {
+export function buildPairings({ fixtures, teams, lineups, people, contacts, season, round }) {
   const T = new Map(teams.map(t => [t.id, t]));
   const P = new Map(people.map(p => [p.id, p]));
   const C = new Map((contacts || []).map(c => [c.person_id, c]));
@@ -48,13 +48,15 @@ export function buildPairings({ fixtures, teams, lineups, people, contacts }) {
   for (const f of fixtures) {
     const hb = L.get(f.id + '|' + f.home_team), ab = L.get(f.id + '|' + f.away_team);
     if (!hb || !ab) continue;
+    const isPo = f.round != null ? f.round >= PLAYOFF_BASE : (round?.round ?? 0) >= PLAYOFF_BASE;
+    const poPts = isPo ? (season?.playoff_board_points || defaultPlayoffPoints(Number(season?.team_size ?? 6))) : null;
     for (let b = 0; b < Math.min(hb.length, ab.length); b++) {
       const home = who(hb[b]), away = who(ab[b]);
       if (!home || !away) continue;
       out.push({
         fixtureId: f.id, board: b, home, away,
         homeTeam: T.get(f.home_team)?.name || '?', awayTeam: T.get(f.away_team)?.name || '?',
-        homeWhite: homeWhite({ col: f.colour }, b),
+        homeWhite: homeWhite({ col: f.colour }, b, poPts),
       });
     }
   }

@@ -8,7 +8,7 @@ import { $, esc, ui, pick, captainTeams, nextOpen } from './modules/core.js';
 import { act, reload, until, toastNode, PEND_ACTS, pendN, markPending, leavePend, render, route, boot } from './modules/ui-shell.js';
 import { boardOptions, shapeNote, shapeOf } from './modules/seasons-setup.js';
 import { waitlist } from './modules/entries-seeding.js';
-import { poMatches } from './modules/playoffs.js';
+import { poMatches, poPointsNote, poPointsOf } from './modules/playoffs.js';
 import * as uiShell from './modules/ui-shell.js';
 import * as identityHosts from './modules/identity-hosts.js';
 import * as seasonsSetup from './modules/seasons-setup.js';
@@ -61,6 +61,9 @@ document.addEventListener('input', e => {
   if (sf && sf.querySelector('[data-bmnote]') && /^(n_teams|team_size|league_boards|legs|board_min)$/.test(e.target.name || '')) {
     const x = shapeOf(sf);
     sf.querySelector('[data-bmnote]').outerHTML = shapeNote(x.N, x.size, x.legs, x.min);
+  }
+  if (sf && sf.querySelector('[data-pbpnote]') && /^pbp\d+$/.test(e.target.name || '')) {
+    sf.querySelector('[data-pbpnote]').outerHTML = poPointsNote(poPointsOf(sf));
   }
   // New season: the short name follows the name until the host edits the short name.
   if (e.target.id === 'newslug') e.target.dataset.edited = '1';

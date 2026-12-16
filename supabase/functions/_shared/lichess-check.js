@@ -11,9 +11,93 @@ export function lichessGameId(url) {
   return m ? m[1] : '';
 }
 
+// Default (league) White pattern for colour code 1 (0-based board): White on boards 1 and 4 (0, 3),
+// then alternating Black/White from board 5 (White on odd 0-based boards >= 4).
+const leagueWhite = board => (board < 4 ? board === 0 || board === 3 : board % 2 === 1);
+
+// Default playoff board points for team size n: board k (1-based) = n - 0.5 (k - 1),
+// with +0.5 on the last board for n = 6 and n = 10 so White and Black split equally (PO-6, 17 Dec 2026).
+export function defaultPlayoffPoints(size = 6) {
+  const pts = Array.from({ length: size }, (_, k) => size - 0.5 * k);
+  if (size === 6 || size === 10) pts[pts.length - 1] += 0.5;
+  return pts;
+}
+
+// Finds an exact equal-points White/Black split of playoff board points `pts` (0-based board indexes).
+// Returns { ok: true, white: [0-based indexes], whitePts, blackPts } or { ok: false, white: null, low, high }
+// where low < high is the closest possible split.
+// Tie-break when several exact splits exist:
+//   1. Prefer the existing pattern (boards 1, 4, 6, 8, ...) if it already splits the points equally.
+//   2. Otherwise, among all exact splits containing board 1 (index 0), choose the one closest to equal
+//      board count (|2 * |W| - n| minimal), and tie-break by lexicographically smallest board list.
+export function playoffColourSplit(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return { ok: false, white: null, low: 0, high: Number(pts?.[0] || 0) };
+  const n = pts.length;
+  // Multiply by 2 so half-point values are exact integers.
+  const w = pts.map(x => Math.round(Number(x) * 2));
+  const total = w.reduce((a, b) => a + b, 0);
+
+  if (total % 2 === 0) {
+    const target = total / 2;
+    const oldW = [];
+    let oldSum = 0;
+    for (let b = 0; b < n; b++) if (leagueWhite(b)) { oldW.push(b); oldSum += w[b]; }
+    if (oldSum === target) return { ok: true, white: oldW, whitePts: target / 2, blackPts: target / 2 };
+  }
+
+  const limit = 1 << n;
+  const target = total / 2;
+  let bestExact = null;
+  let bestCountDiff = Infinity;
+  let bestCloseDiff = Infinity;
+  let bestCloseSum = 0;
+
+  const cmpLex = (a, b) => {
+    const m = Math.min(a.length, b.length);
+    for (let i = 0; i < m; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return a.length - b.length;
+  };
+
+  // Every partition has one side containing board 0 (board 1); enumerating proper subsets with bit 0 set covers all splits once.
+  for (let mask = 1; mask < limit - 1; mask += 2) {
+    let sum = 0;
+    for (let b = 0; b < n; b++) if (mask & (1 << b)) sum += w[b];
+    if (total % 2 === 0 && sum === target) {
+      const boards = [];
+      for (let b = 0; b < n; b++) if (mask & (1 << b)) boards.push(b);
+      const countDiff = Math.abs(2 * boards.length - n);
+      if (!bestExact || countDiff < bestCountDiff || (countDiff === bestCountDiff && cmpLex(boards, bestExact) < 0)) {
+        bestExact = boards;
+        bestCountDiff = countDiff;
+      }
+    } else if (!bestExact) {
+      const diff = Math.abs(total - 2 * sum);
+      if (diff < bestCloseDiff) { bestCloseDiff = diff; bestCloseSum = sum; }
+    }
+  }
+
+  if (bestExact) return { ok: true, white: bestExact, whitePts: target / 2, blackPts: target / 2 };
+  const a = bestCloseSum / 2, b = (total - bestCloseSum) / 2;
+  return { ok: false, white: null, low: Math.min(a, b), high: Math.max(a, b) };
+}
+
+// 0-based board indexes where colour code 1 gives the first-listed team White in a playoff match.
+// Falls back to the league pattern if a legacy season has unsplittable points.
+export function playoffWhiteBoards(pts) {
+  const s = playoffColourSplit(pts);
+  if (s.ok) return s.white;
+  return Array.isArray(pts) ? pts.map((_, b) => b).filter(leagueWhite) : [];
+}
+
 // Colours per board. Same rule as homeWhite() in js/rules.js (a test compares them).
 // colour: fixtures.colour (1 or 2). board: 0-based.
-export const boardHomeIsWhite = (colour, board) => (colour === 1) === (board < 4 ? board === 0 || board === 3 : board % 2 === 1);
+// playoffPoints: season's playoff board points for a playoff match, or null/undefined for league and mock rounds.
+export function boardHomeIsWhite(colour, board, playoffPoints = null) {
+  const w = Array.isArray(playoffPoints) && playoffPoints.length
+    ? playoffWhiteBoards(playoffPoints).includes(board)
+    : leagueWhite(board);
+  return (colour === 1) === w;
+}
 
 const UNFINISHED = { created: 'has not started', started: 'is still being played', aborted: 'was aborted', noStart: 'never started', unknownFinish: 'has an unknown end' };
 const TC = { '5+5': [300, 5], '10+5': [600, 5], '15+10': [900, 10] };

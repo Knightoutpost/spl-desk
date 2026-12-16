@@ -91,7 +91,8 @@ const CAPTAINS = `
 </ul>
 <h3>Playoffs</h3>
 <ul>
-<li>All players of your team play, one on each board. The number of players per team (4 to 12) is a season setting, so a playoff match has that many boards. Board points start at 4 for 4 or 6 players, and at the number of players from 8 players, then fall by 0.5 for each board.</li>
+<li>All players of your team play, one on each board. The number of players per team (4 to 12) is a season setting, so a playoff match has that many boards. Default board points start at the number of players and fall by 0.5 for each board, with +0.5 on the last board for 6 and 10 players (for example 6, 5.5, 5, 4.5, 4, 4 for 6 players; a forfeit scores the sum, 29).</li>
+<li>Playoff colours are balanced by board points: the board points of a team's White boards equal the board points of its Black boards. Colour code 1 gives the first-listed team White on the balanced White boards and Black on the rest; colour code 2 reverses them.</li>
 <li>A Destiny Swap swaps the boards of two of your players. Do it within 2 hours after the lineups show.</li>
 <li>A tiebreak uses the player with the fewest league games. If several players share that number, you pick one.</li>
 <li>Play the tiebreak game as 5+5 on Lichess. When it is finished, paste the Lichess game link under the tiebreak. The app reads the game and saves the result. Either player may play White.</li>
@@ -205,6 +206,7 @@ const HOSTS = `
 </ul>
 <h3>Playoffs and ties</h3>
 <ul>
+<li>Playoff board points can be edited on <b>Setup</b> until the first playoff match is created. White and Black board points must be equal; a save with no exact White/Black split is refused.</li>
 <li>Captains can use a Destiny Swap within 2 hours after the lineups show.</li>
 <li>In a tiebreak, a host can pick the player if several players share the fewest league games.</li>
 <li>A tiebreak result is posted with the Lichess game link. A host can record a tiebreak result without a link, for a forfeit or a dispute.</li>

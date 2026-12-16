@@ -222,7 +222,7 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 
 ## Not built yet
 
-- Playoffs: one board per player (4 to 12), bracket, Destiny Swap, tiebreak player choice. Default board points: board k = players − 0.5 (k − 1), for example 6 players 6, 5.5, 5, 4.5, 4, 3.5; 8 players 8 down to 4.5.
+- Playoffs: one board per player (4 to 12), bracket, Destiny Swap, tiebreak player choice. Default board points: board k = players − 0.5 (k − 1), with +0.5 on the last board for 6 and 10 players so White and Black board points are equal (6 players: 6, 5.5, 5, 4.5, 4, 4, sum 29; 8 players: 8 down to 4.5, sum 50; 10 players: 10 down to 6, 6, sum 78; 12 players: 12 down to 6.5, sum 111).
 - Disruption claims with screenshot upload and host decisions.
 - Lineup deadline (the day before the match) is shown, not enforced.
 

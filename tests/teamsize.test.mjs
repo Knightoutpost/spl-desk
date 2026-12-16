@@ -19,7 +19,7 @@ ok('highest board minimum: 14 teams, 6 players, 1 leg = 2', R.boardMinLimit(14, 
 ok('highest board minimum: 4 teams, 6 players, 1 leg = 0', R.boardMinLimit(4, 6, 1) === 0);
 ok('league matches per team = legs x (teams - 1)', R.leagueMatches(8, 1) === 7 && R.leagueMatches(8, 2) === 14);
 
-ok('default playoff points: 6 players', R.defaultPlayoffPoints(6).join() === '6,5.5,5,4.5,4,3.5');
+ok('default playoff points: 6 players', R.defaultPlayoffPoints(6).join() === '6,5.5,5,4.5,4,4');
 ok('default playoff points: 8 players (n - 0.5 (k - 1), rule of 12 Dec 2026)', R.defaultPlayoffPoints(8).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 ok('default playoff points: 12 players', R.defaultPlayoffPoints(12).join() === '12,11.5,11,10.5,10,9.5,9,8.5,8,7.5,7,6.5');
 
@@ -117,7 +117,7 @@ const mkS = (size, legs, nTeams = 8) => {
   ok('forfeit by the away team: home gets 50', R.matchScore(P, 0, 0).h === 50);
   const P6 = { ...P, season: { ...P.season, bp: R.defaultPlayoffPoints(6), teamSize: 6 } };
   P6.fixtures = [[{ id: 'f', h: 0, a: 1, col: 1, ff: 'h' }]];
-  ok('forfeit with 6 boards: 28.5 board points (6 down to 3.5)', R.matchScore(P6, 0, 0).a === 28.5);
+  ok('forfeit with 6 boards: 29 board points (6 down to 4, 4)', R.matchScore(P6, 0, 0).a === 29);
 }
 
 // buildState reads the new columns, and defaults old rows to 6 players, 1 leg.
@@ -125,7 +125,7 @@ const mkS = (size, legs, nTeams = 8) => {
   const base = { id: 'x', name: 'S', slug: 's', status: 'setup', jokers: 1, cd_swaps: 1, subs: 2, board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4], playoff_format: 'none' };
   const mk = s => buildState({ season: { ...base, ...s }, teams: [], players: [], fixtures: [], rounds: [], submitted: [], lineups: [], substitutions: [], results: [], slots: [], bonus: [], tiebreaks: [], destiny: [], replacements: [] });
   const old = mk({}).season, neu = mk({ team_size: 8, legs: 2, n_teams: 8 }).season;
-  ok('old season row: 6 players, 1 leg, n_teams unset, 6 playoff points', old.teamSize === 6 && old.legs === 1 && old.nTeams === null && old.pbp.join() === '6,5.5,5,4.5,4,3.5');
+  ok('old season row: 6 players, 1 leg, n_teams unset, 6 playoff points', old.teamSize === 6 && old.legs === 1 && old.nTeams === null && old.pbp.join() === '6,5.5,5,4.5,4,4');
   ok('new season row: 8 players, 2 legs, 8 teams, 8 playoff points', neu.teamSize === 8 && neu.legs === 2 && neu.nTeams === 8 && neu.pbp.length === 8);
 }
 
@@ -138,7 +138,7 @@ const mkS = (size, legs, nTeams = 8) => {
       rr.map((_, r) => ({ season_id, round: r, day1: '2030-01-01', day2: '2030-01-02' }))];
   };
   const s0 = await store.createSeason({ name: 'D0', slug: 'd0' });
-  ok('demo: defaults 6 players, 1 leg, n_teams unset, 6 playoff points', s0.team_size === 6 && s0.legs === 1 && s0.n_teams === null && s0.playoff_board_points.join() === '6,5.5,5,4.5,4,3.5');
+  ok('demo: defaults 6 players, 1 leg, n_teams unset, 6 playoff points', s0.team_size === 6 && s0.legs === 1 && s0.n_teams === null && s0.playoff_board_points.join() === '6,5.5,5,4.5,4,4');
   const s8 = await store.createSeason({ name: 'D8', slug: 'd8', team_size: 8, n_teams: 8 });
   ok('demo: team size 8 gets 8 default playoff points', s8.playoff_board_points.length === 8);
   ok('demo: odd team size refused', /even, from 4 to 12/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x1', team_size: 7 }))));
@@ -216,7 +216,7 @@ const addFixtures = async (id, legs, dayOffset = 2) => {
 await db.exec("insert into seasons (name, slug) values ('Old','old')");
 {
   const o = (await q("select n_teams, team_size, legs, playoff_board_points from seasons where slug='old'"))[0];
-  ok('db: a season without the new settings has 6 players, 1 leg, no team count, 6 playoff points', o.n_teams === null && o.team_size === 6 && o.legs === 1 && o.playoff_board_points.map(Number).join() === '6,5.5,5,4.5,4,3.5');
+  ok('db: a season without the new settings has 6 players, 1 leg, no team count, 6 playoff points', o.n_teams === null && o.team_size === 6 && o.legs === 1 && o.playoff_board_points.map(Number).join() === '6,5.5,5,4.5,4,4');
 }
 await db.exec("insert into seasons (name, slug, team_size, n_teams, legs) values ('Eight','eight',8,8,2)");
 ok('db: team size 8 without points gets the 8 default playoff points', (await q("select playoff_board_points p from seasons where slug='eight'"))[0].p.map(Number).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
@@ -226,7 +226,7 @@ await expectErr('db: 3 legs refused', "insert into seasons (name, slug, legs) va
 await expectErr('db: 3 teams refused', "insert into seasons (name, slug, n_teams) values ('x','x4',3)", [], /seasons_n_teams_check|check constraint/);
 await expectErr('db: 32 teams refused', "insert into seasons (name, slug, n_teams) values ('x','x5',32)", [], /seasons_n_teams_check|check constraint/);
 await expectErr('db: playoff points must match the team size', "insert into seasons (name, slug, team_size, playoff_board_points) values ('x','x6',8,'{4,3,2,1,1,1}')", [], /seasons_playoff_check|check constraint/);
-await expectOk('db: team size 12 with 12 explicit points is accepted', "insert into seasons (name, slug, team_size, playoff_board_points) values ('x','x7',12,'{6,5,4,3,2,1,1,1,1,1,1,1}')");
+await expectOk('db: team size 12 with 12 explicit points is accepted', "insert into seasons (name, slug, team_size, playoff_board_points) values ('x','x7',12,'{6,5,4,3,2,2,1,1,1,1,1,1}')");
 await expectOk('db: a new team size without new points resets them (setup)', "update seasons set team_size = 10 where slug='x7'");
 ok('db: ... to 10 default points', (await q("select cardinality(playoff_board_points) c from seasons where slug='x7'"))[0].c === 10);
 await db.exec("delete from seasons where slug in ('x7','eight','old')");

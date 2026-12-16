@@ -100,7 +100,13 @@ export function captainPanel(t, r) {
 }
 
 // Boards where colour code 1 gives the first-listed team White: "1, 4, 6 and 8".
-export const whiteBoards = n => { const w = [...Array(n).keys()].filter(b => R.homeWhite({ col: 1 }, b)).map(b => b + 1); return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w.at(-1)}` : String(w[0]); };
+// Pass a board count n for league colours, or an array of playoff board points for balanced playoff colours.
+export const whiteBoards = x => {
+  const w = Array.isArray(x)
+    ? R.playoffWhiteBoards(x).map(b => b + 1)
+    : [...Array(x).keys()].filter(b => R.homeWhite({ col: 1 }, b)).map(b => b + 1);
+  return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w.at(-1)}` : String(w[0] ?? '');
+};
 export const legsText = legs => (legs === 2 ? 'Each team plays every other team twice, once at home and once away.' : 'Each team plays every other team once.');
 export const coverageRule = (m, B = 4) => (m ? `Every player must play each of the ${B} boards at least ${m === 1 ? 'once' : m + ' times'} in the league phase. A replacement takes over the boards that the player he replaced already played.` : 'This season has no minimum games per board.');
 

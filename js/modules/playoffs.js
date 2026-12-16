@@ -36,7 +36,7 @@ export function vPlayoffs() {
     <div class="row">${st === 'done' ? `<button class="ghost" data-act="poopen" data-r="${r}">Reopen this stage</button>` : `<button class="ghost" data-act="poclose" data-r="${r}">Close this stage</button>`}</div>` : '';
   const matches = P.fixtures[r].map((f, i) => {
     const m = br.matches.find(x => x.stage === r && x.slot === i);
-    return `<h3>${esc(m?.name || 'Match')}${roundDays(r) ? ` · ${esc(roundDays(r))}` : ''}</h3><p class="sub">Lineups due by ${esc(deadline(r))}. Colour 1: the first team is White on boards ${whiteBoards(s.teamSize)}.</p>
+    return `<h3>${esc(m?.name || 'Match')}${roundDays(r) ? ` · ${esc(roundDays(r))}` : ''}</h3><p class="sub">Lineups due by ${esc(deadline(r))}. Colour 1: the first team is White on boards ${whiteBoards(s.pbp)} (equal board points for White and Black: ${R.fmt(s.pbp.reduce((a, b) => a + b, 0) / 2)} each).</p>
       <div class="grid">${matchCard(r, i, f)}</div>${poLineup(r, i, f)}${poDestiny(r, i, f)}${poTiebreak(r, i, f)}${poSlots(r, i, f)}`;
   }).join('');
   return head + `<section class="band"><h2>Playoff matches</h2>${chips}${days}${matches}</section>`;
@@ -53,7 +53,7 @@ export function poLineup(r, i, f) {
     const home = f.h === t;
     const fix = L && rev;   // host correction after the deadline: folded away
     return `<${fix ? 'details' : 'div'} class="lineup">${fix ? `<summary>${esc(T.name)}: correct the playoff lineup (host)</summary>` : `<h3>${esc(T.name)}: playoff lineup</h3>`}<p class="note">${rev ? (L ? 'Host correction after the deadline. It does not use a Destiny Swap.' : 'The deadline has passed: send the lineup now. A host may confirm a forfeit for a missing lineup.') : `All ${S.season.teamSize} players, one per board. You can change it until ${esc(deadline(r))}.`}</p>
-      ${S.season.bp.map((pt, b) => `<div class="lr"><span class="bn">Board ${b + 1}<small>${pt} pts</small></span>${dot(home ? R.homeWhite(f, b) : !R.homeWhite(f, b))}<select data-act="popick" data-k="${key}" data-b="${b}" aria-label="Board ${b + 1}"><option value="">Choose player</option>${T.players.map(p => `<option value="${p.id}"${d[b] === p.id ? ' selected' : ''}>${esc(p.name)} · Pot ${p.pot}</option>`).join('')}</select></div>`).join('')}
+      ${S.season.bp.map((pt, b) => `<div class="lr"><span class="bn">Board ${b + 1}<small>${pt} pts</small></span>${dot(home ? R.homeWhite(f, b, S.season.bp) : !R.homeWhite(f, b, S.season.bp))}<select data-act="popick" data-k="${key}" data-b="${b}" aria-label="Board ${b + 1}"><option value="">Choose player</option>${T.players.map(p => `<option value="${p.id}"${d[b] === p.id ? ' selected' : ''}>${esc(p.name)} · Pot ${p.pot}</option>`).join('')}</select></div>`).join('')}
       ${v.e.length ? `<ul class="bad">${v.e.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       <div class="row"><button data-act="posubmit" data-k="${key}" data-t="${t}" data-r="${r}" data-i="${i}"${v.ok ? '' : ' disabled'}>${L ? 'Update lineup' : 'Submit lineup'}</button></div></${fix ? 'details' : 'div'}>`;
   }).join('');
@@ -120,9 +120,9 @@ export function playoffRules() {
     ...plan.map(m => `${m.name}: ${src(m.h)} v ${src(m.a)}.`),
     'The playoffs start after every league round and both team battles are completed.',
     `All ${s.teamSize} players of each team play, on ${s.teamSize} boards. Board points for a win: ${s.pbp.join(', ')}. A draw earns half.`,
-    `Colour code 1: the first-listed team plays White on Boards ${whiteBoards(s.teamSize)} and Black on the other boards. Colour code 2: the reverse.`,
+    `Colours: the board points of a team's White boards equal the board points of its Black boards (${R.fmt(s.pbp.reduce((a, b) => a + b, 0) / 2)} each). Colour code 1: the first-listed team plays White on Boards ${whiteBoards(s.pbp)} and Black on the other boards. Colour code 2: the reverse.`,
     `Destiny Swap: ${s.destinySwaps} per team in the season. The captain swaps the boards of two of the team's players within 2 hours after the playoff lineups are shown.`,
-    'A team that does not send its lineup forfeits, once a host confirms it. The opponent wins every board.',
+    `A team that does not send its lineup forfeits, once a host confirms it. The opponent wins every board (${R.fmt(s.pbp.reduce((a, b) => a + b, 0))} board points).`,
     'A level playoff match goes to a 5+5 tiebreak game. The player with the fewest league games plays it. If the tiebreak game is drawn, the player with the next fewest league games plays the next one, and so on.',
     'When two or more players share the fewest league games, the captain picks which of them plays.',
     'In each tiebreak game, the player with more league games chooses colours.',
@@ -141,13 +141,44 @@ export function playoffFields(v, dis = '') {
 export const poPatch = v => { const fmt = v.playoff_format || 'none', n = +v.playoff_teams || 0;
   return { playoff_format: fmt, playoff_teams: R.playoffSizes(fmt).includes(n) ? n : R.playoffSizes(fmt).slice(-1)[0], destiny_swaps: +v.destiny_swaps || 0 }; };
 
-// Playoff board points on Setup (PO-4, migration 020): one point per player (board), from 0 to 20 in steps of 0.5.
+// Playoff board points on Setup (PO-4, migration 020; PO-6, migration 024): one point per player (board),
+// from 0 to 20 in steps of 0.5, with an exact equal-points White/Black split.
 // The points lock when the first playoff match exists (dis = ' disabled').
+export const poPointsOf = form => {
+  const out = [];
+  for (let i = 0; form.elements['pbp' + i]; i++) out.push(Number(form.elements['pbp' + i].value));
+  return out;
+};
+export function poPointsNote(pts) {
+  if (!pts.length) return '';
+  if (pts.some(x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2))))
+    return '<p class="msg err" data-pbpnote>Each playoff board point is from 0 to 20, in steps of 0.5.</p>';
+  const err = R.playoffSplitError(pts);
+  if (err) return `<p class="msg err" data-pbpnote>${esc(err)}</p>`;
+  const split = R.playoffColourSplit(pts);
+  return `<p class="note" data-pbpnote>Colour 1: first team White on boards ${whiteBoards(pts)} (${R.fmt(split.whitePts)} pts each for White and Black).</p>`;
+}
+// Returns true (and shows the error) when the entered playoff points are invalid or have no equal White/Black split.
+export function poPointsRefuse(form, size) {
+  const f0 = form.elements.pbp0;
+  if (!f0 || f0.disabled) return false;
+  if (form.elements.team_size && +form.elements.team_size.value !== size) return false;
+  const pts = poPointsOf(form), note = form.querySelector('[data-pbpnote]');
+  if (note) note.outerHTML = poPointsNote(pts);
+  if (pts.length !== size) return false;
+  if (pts.some(x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2)))) {
+    say('Each playoff board point is from 0 to 20, in steps of 0.5.', true); f0.focus?.(); return true;
+  }
+  const err = R.playoffSplitError(pts);
+  if (err) { say(err, true); f0.focus?.(); return true; }
+  return false;
+}
 export function poPointsFields(s, dis = '') {
   const def = R.defaultPlayoffPoints(s.teamSize);
   return `<fieldset class="ct pbp"><legend>Playoff board points for a win (a draw earns half)</legend><div class="pts">${s.pbp.map((x, i) =>
     `<label class="fld">Board ${i + 1} <input name="pbp${i}" type="number" inputmode="decimal" min="0" max="20" step="0.5" required value="${x}" size="4"${dis}></label>`).join('')}</div>
-    ${dis ? '' : `<p class="note">Default for ${s.teamSize} players: ${def.join(', ')}. <button type="button" class="ghost sm" data-act="popts" data-pts="${def.join(',')}">Use the default points</button> A new team size sets the default points of that size.</p>`}</fieldset>`;
+    ${poPointsNote(s.pbp)}
+    ${dis ? '' : `<p class="note">Default for ${s.teamSize} players: ${def.join(', ')}. <button type="button" class="ghost sm" data-act="popts" data-pts="${def.join(',')}">Use the default points</button> White and Black board points must be equal. A new team size sets the default points of that size.</p>`}</fieldset>`;
 }
 
 // The points of the form, or nothing when the fields are locked or the team size changes (the database then sets the default).
@@ -159,7 +190,12 @@ export const poPointsPatch = (v, size) => {
 // Click actions of this module (one "if" per data-act).
 export async function click(a, el, e) {
   if (a === 'postage') { ui.pr = +el.dataset.r; render(); return; }
-  if (a === 'popts') { el.dataset.pts.split(',').forEach((x, i) => { const f = el.form.elements['pbp' + i]; if (f) f.value = x; }); return; }
+  if (a === 'popts') {
+    el.dataset.pts.split(',').forEach((x, i) => { const f = el.form.elements['pbp' + i]; if (f) f.value = x; });
+    const note = el.form.querySelector('[data-pbpnote]');
+    if (note) note.outerHTML = poPointsNote(poPointsOf(el.form));
+    return;
+  }
   if (a === 'poadd') {
     const d = el.dataset;
     return act(async () => { await store.addPlayoffMatch(LG.season.id, +d.stage, +d.slot, LG.teams[+d.h].id, LG.teams[+d.a].id); ui.pr = +d.stage; },
