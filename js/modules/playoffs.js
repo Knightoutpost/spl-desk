@@ -15,7 +15,7 @@ export function vPlayoffs() {
   const tieAtCut = table[s.poTeams - 1]?.tie && table[s.poTeams]?.tie;
   const src = x => (x.seed ? `${x.seed}${['st', 'nd', 'rd'][x.seed - 1] || 'th'} place` : `${x.win ? 'Winner' : 'Loser'} of ${plan.find(m => m.key === (x.win || x.lose)).name}`);
   const tn = (t, x) => (t != null && fin.ok ? esc(LG.teams[t].name) : esc(src(x)));
-  const gate = fin.ok ? '' : `<p class="msg">The playoffs start after ${!fin.rounds ? 'every league round is closed' : ''}${!fin.rounds && !fin.battles ? ' and ' : ''}${!fin.battles ? 'both team-battle places are in for every team (Table)' : ''}. Until then the bracket shows places, not teams.</p>`;
+  const gate = fin.ok ? '' : `<p class="notice info">The playoffs start after ${!fin.rounds ? 'every league round is closed' : ''}${!fin.rounds && !fin.battles ? ' and ' : ''}${!fin.battles ? 'both team-battle places are in for every team (Table)' : ''}. Until then the bracket shows places, not teams.</p>`;
   const rows = br.matches.map(m => {
     const f = m.fixture, sc = f && R.matchScore(P, m.stage, m.slot), w = m.winner != null ? LG.teams[m.winner].name : '';
     const status = !f ? (m.ht != null && m.at != null && fin.ok ? 'Ready to create' : 'Waiting') : w ? `${esc(w)} wins` : sc.forfeit ? 'Forfeit' : R.playoffTied(P, m.stage, m.slot) ? 'Level: tiebreak' : sc.done ? 'Finished' : 'In play';
@@ -23,10 +23,10 @@ export function vPlayoffs() {
       ? ` <button class="sm" data-act="poadd" data-stage="${m.stage}" data-slot="${m.slot}" data-h="${m.ht}" data-a="${m.at}">Create match</button>` : '';
     return `<tr${f && m.stage === ui.pr ? ' class="q"' : ''}><td>${esc(m.name)}</td><td>${tn(m.ht, m.h)} v ${tn(m.at, m.a)}</td><td>${f ? `${R.fmt(sc.h)} – ${R.fmt(sc.a)}` : '–'}</td><td>${status}${add}</td></tr>`;
   }).join('');
-  const champ = br.champion != null ? `<p class="msg ok">Champion: ${esc(LG.teams[br.champion].name)}</p>` : '';
+  const champ = br.champion != null ? `<p class="notice ok">Champion: ${esc(LG.teams[br.champion].name)}</p>` : '';
   const head = `<section class="band"><h2>${esc(s.name)}</h2>${statusNote()}
     <p class="sub">${esc(R.PLAYOFF_FORMATS[s.poFormat])}. Top ${s.poTeams} teams, ${plan.length} match${plan.length === 1 ? '' : 'es'}. All ${s.teamSize} players play; board points ${s.pbp.join(', ')}. Destiny Swaps per team: ${s.destinySwaps}.</p>
-    ${gate}${tieAtCut ? `<p class="msg err">Places ${s.poTeams} and ${s.poTeams + 1} are level on every tiebreak: a tiebreak match decides who qualifies. Settle it before you create the playoff matches.</p>` : ''}${champ}
+    ${gate}${tieAtCut ? `<p class="notice warn">Places ${s.poTeams} and ${s.poTeams + 1} are level on every tiebreak: a tiebreak match decides who qualifies. Settle it before you create the playoff matches.</p>` : ''}${champ}
     <div class="scroll"><table><thead><tr><th>Match</th><th>Teams</th><th>Score</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   if (!P.fixtures.length) return head;
   if (ui.pr >= P.fixtures.length) ui.pr = P.fixtures.length - 1;
@@ -52,7 +52,7 @@ export function poLineup(r, i, f) {
     const d = ui.draft[key] || (ui.draft[key] = L ? [...L.b] : S.season.bp.map(() => '')), v = R.validateLineup(S, t, r, d.map(x => x || null));
     const home = f.h === t;
     const fix = L && rev;   // host correction after the deadline: folded away
-    return `<${fix ? 'details' : 'div'} class="lineup">${fix ? `<summary>${esc(T.name)}: correct the playoff lineup (host)</summary>` : `<h3>${esc(T.name)}: playoff lineup</h3>`}<p class="note">${rev ? (L ? 'Host correction after the deadline. It does not use a Destiny Swap.' : 'The deadline has passed: send the lineup now. A host may confirm a forfeit for a missing lineup.') : `All ${S.season.teamSize} players, one per board. You can change it until ${esc(deadline(r))}.`}</p>
+    return `<${fix ? 'details' : 'div'} class="lineup">${fix ? `<summary>${esc(T.name)}: correct the playoff lineup (host)</summary>` : `<h3>${esc(T.name)}: playoff lineup</h3>`}${rev && !L ? '<p class="notice warn">The deadline has passed: send the lineup now. A host may confirm a forfeit for a missing lineup.</p>' : `<p class="note">${rev ? 'Host correction after the deadline. It does not use a Destiny Swap.' : `All ${S.season.teamSize} players, one per board. You can change it until ${esc(deadline(r))}.`}</p>`}
       ${S.season.bp.map((pt, b) => `<div class="lr"><span class="bn">Board ${b + 1}<small>${pt} pts</small></span>${dot(home ? R.homeWhite(f, b, S.season.bp) : !R.homeWhite(f, b, S.season.bp))}<select data-act="popick" data-k="${key}" data-b="${b}" aria-label="Board ${b + 1}"><option value="">Choose player</option>${T.players.map(p => `<option value="${p.id}"${d[b] === p.id ? ' selected' : ''}>${esc(p.name)} · Pot ${p.pot}</option>`).join('')}</select></div>`).join('')}
       ${v.e.length ? `<ul class="bad">${v.e.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       <div class="row"><button data-act="posubmit" data-k="${key}" data-t="${t}" data-r="${r}" data-i="${i}"${v.ok ? '' : ' disabled'}>${L ? 'Update lineup' : 'Submit lineup'}</button></div></${fix ? 'details' : 'div'}>`;
@@ -152,9 +152,9 @@ export const poPointsOf = form => {
 export function poPointsNote(pts) {
   if (!pts.length) return '';
   if (pts.some(x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2))))
-    return '<p class="msg err" data-pbpnote>Each playoff board point is from 0 to 20, in steps of 0.5.</p>';
+    return '<p class="notice bad" data-pbpnote>Each playoff board point is from 0 to 20, in steps of 0.5.</p>';
   const err = R.playoffSplitError(pts);
-  if (err) return `<p class="msg err" data-pbpnote>${esc(err)}</p>`;
+  if (err) return `<p class="notice bad" data-pbpnote>${esc(err)}</p>`;
   const split = R.playoffColourSplit(pts);
   return `<p class="note" data-pbpnote>Colour 1: first team White on boards ${whiteBoards(pts)} (${R.fmt(split.whitePts)} pts each for White and Black).</p>`;
 }
@@ -203,7 +203,7 @@ export async function click(a, el, e) {
   }
   if (a === 'poclose' || a === 'poopen') {
     const r = +el.dataset.r;
-    if (a === 'poclose' && !confirmTwice(el, 'Tap again to close this playoff stage')) return;
+    if (a === 'poclose' && !confirmTwice(el, 'Do you want to close this playoff stage?')) return;
     return act(() => store.updateRound(LG.season.id, R.PLAYOFF_BASE + r, { closed: a === 'poclose' }), a === 'poclose' ? 'Playoff stage closed.' : 'Playoff stage open again.');
   }
   if (a === 'posubmit') {
@@ -214,7 +214,7 @@ export async function click(a, el, e) {
   if (a === 'dswap') {
     const d = el.dataset, x = ui.dsa, y = ui.dsb;
     if (x === '' || y === '' || x == null || y == null || x === y) { say('Pick two different boards.', true); render(); return; }
-    if (!confirmTwice(el, `Tap again: swaps boards ${+x + 1} and ${+y + 1}`)) return;
+    if (!confirmTwice(el, `Swaps boards ${+x + 1} and ${+y + 1}.`)) return;
     ui.dsa = ui.dsb = '';
     return act(() => store.destinySwap(S.fixtures[+d.r][+d.i].id, teamId(+d.t), +x, +y), 'Destiny Swap made.');
   }

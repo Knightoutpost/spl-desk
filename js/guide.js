@@ -3,17 +3,17 @@ const PLAYERS = `
 <h3>Sign in</h3>
 <ol>
 <li>Open https://knightoutpost.github.io/spl-league-desk/.</li>
-<li>Type your email. Tap <b>Email me a sign-in link</b>.</li>
-<li>Open the email on the same device. Tap the link. Check the spam folder if the email is missing.</li>
-<li>If you are new, tap <b>New player? Register</b>. Enter your name, email, Lichess ID and Chess.com ID. The Telegram username is optional.</li>
+<li>Type your email. Select <b>Email me a sign-in link</b>.</li>
+<li>Open the email on the same device. Open the link. Check the spam folder if the email is missing.</li>
+<li>If you are new, select <b>New player? Register</b>. Enter your name, email, Lichess ID and Chess.com ID. The Telegram username is optional.</li>
 <li>Open the email link after you register.</li>
 </ol>
 <h3>Play your game</h3>
 <ol>
-<li>Tap <b>My team</b>. It shows the previous and the selected round of your team: both lineups, every player's time windows and the agreed times.</li>
-<li>Open <b>Your game</b> in the round card. Find your board, your colour and your opponent. Tap the opponent's Lichess link.</li>
+<li>Open <b>My team</b>. It shows the previous and the selected round of your team: both lineups, every player's time windows and the agreed times.</li>
+<li>Open <b>Your game</b> in the round card. Find your board, your colour and your opponent. Open the opponent's Lichess link.</li>
 <li>Give up to 3 start windows. Each window is 40 minutes. Use either playing day. Each window must start before 23:00 IST.</li>
-<li>A changed time, result, day or colour is not saved at once. It is outlined, and a bar at the bottom shows the unsaved changes. Tap <b>Save changes</b> in the bar.</li>
+<li>A changed time, result, day or colour is not saved at once. It is outlined, and a bar at the bottom shows the unsaved changes. Select <b>Save changes</b> in the bar.</li>
 <li>The app sets the agreed start at the earliest overlap of both players' windows.</li>
 <li>Play a game on Lichess at the season&#39;s time control ({TC}; see <b>Rules</b>).</li>
 <li>Record the result in <b>Your game</b> under <b>My team</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
@@ -22,11 +22,11 @@ const PLAYERS = `
 <h3>Join a season</h3>
 <ol>
 <li>Sign in. Register first if you are new.</li>
-<li>When a season is open for entries, tap <b>Join</b> on <b>Home</b>.</li>
+<li>When a season is open for entries, select <b>Join</b> on <b>Home</b>.</li>
 <li>Read the season rules and the auction rules. Tick <b>I have read and accept the rules</b>.</li>
 <li>Tick <b>Volunteer as captain</b> or <b>Volunteer as host</b> if you want. You cannot tick both. A host cannot be a captain.</li>
-<li>Tap <b>Join</b>. Home shows your place and your status.</li>
-<li>Tap <b>Withdraw</b> to leave. You can withdraw until the teams are set.</li>
+<li>Select <b>Join</b>. Home shows your place and your status.</li>
+<li>Select <b>Withdraw</b> to leave. You can withdraw until the teams are set.</li>
 </ol>
 <h3>The waitlist</h3>
 <ul>
@@ -107,13 +107,13 @@ const CAPTAINS = `
 <ol>
 <li>Open <b>More → Auction</b>. Anyone can watch. Sign in as a captain to bid.</li>
 <li>The <b>Lot</b> tab shows the player, the pot, the base price, the price now, the leader and a 15-second clock. Each bid resets the clock.</li>
-<li>Tap <b>Bid</b>. The button shows the next price: base price first, then +0.25L (A/B) or +0.20L (C/D). A button that is grey shows the reason.</li>
+<li>Select <b>Bid</b>. The button shows the next price: base price first, then +0.25L (A/B) or +0.20L (C/D). A button that is grey shows the reason.</li>
 <li>Your max bid is on the screen. It is your wallet minus the money the app reserves for your open slots. <b>Pots</b> shows the numbers, so you can check it.</li>
 <li>When the clock ends, the server sells to the leader. <b>Sold</b> shows for 5 seconds. When only one team can take a player, the app sells him to that team at base price (auto-sale).</li>
 <li>A player without a bid comes up again in <b>Round 2</b>.</li>
-<li>Then the pick round runs. On your turn, tap <b>Pick</b> on a legal player. You have 60 seconds. After that the app picks the cheapest legal player for you.</li>
+<li>Then the pick round runs. On your turn, select <b>Pick</b> on a legal player. You have 60 seconds. After that the app picks the cheapest legal player for you.</li>
 <li><b>Teams</b> shows every team: pot counts, both wallets, reserves, max bid, average rating and players. <b>Log</b> shows every step and a TSV download.</li>
-<li>The seed hash is on every tab. After the auction, the seed shows and anyone can tap <b>Check draw</b>.</li>
+<li>The seed hash is on every tab. After the auction, the seed shows and anyone can select <b>Check draw</b>.</li>
 </ol>
 `;
 
@@ -131,36 +131,36 @@ const HOSTS = `
 </ul>
 <h3>Start a new season</h3>
 <ol>
-<li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (4, or players − 2 from 8 players) and the league legs (1 = single round robin, 2 = double round robin). Tap <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. League board points: board k = boards − 0.5 × (k − 1), for example 4, 3.5, 3, 2.5 for 4 boards and 6 to 3.5 for 6 boards. A forfeit gives the opponent the sum of all board points.</li>
+<li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (4, or players − 2 from 8 players) and the league legs (1 = single round robin, 2 = double round robin). Select <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. League board points: board k = boards − 0.5 × (k − 1), for example 4, 3.5, 3, 2.5 for 4 boards and 6 to 3.5 for 6 boards. A forfeit gives the opponent the sum of all board points.</li>
 <li>With an odd number of teams the app adds a phantom team when it generates the fixtures. The team that meets the phantom team rests in that round. Each team rests once per leg. A rest scores nothing.</li>
 <li>Open <b>Setup</b>. Complete <b>Season rules</b>.</li>
-<li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram. Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Tap <b>Check roster</b>. Fix any line the check names. Tap <b>Import</b>.</li>
-<li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Tap <b>Save captains</b>.</li>
-<li>Open <b>Lichess ratings</b>. Tap <b>Fetch Lichess ratings</b> just before the start. The app stores each player's Lichess rapid rating for <b>Hot form</b> (Table → Players). After the start a fetch fills only players without a rating.</li>
-<li>Open <b>Fixtures</b>. Tap <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
+<li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram. Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Select <b>Check roster</b>. Fix any line the check names. Select <b>Import</b>.</li>
+<li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Select <b>Save captains</b>.</li>
+<li>Open <b>Lichess ratings</b>. Select <b>Fetch Lichess ratings</b> just before the start. The app stores each player's Lichess rapid rating for <b>Hot form</b> (Table → Players). After the start a fetch fills only players without a rating.</li>
+<li>Open <b>Fixtures</b>. Select <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
 <li>Open <b>Mock rounds</b>. Set up the practice rounds.</li>
-<li>Tap <b>Start season</b>.</li>
+<li>Select <b>Start season</b>.</li>
 </ol>
 <h3>Entries</h3>
 <ol>
-<li>Open <b>Setup → Entries</b>. Tap <b>Open entries</b>. The planned teams must be set.</li>
+<li>Open <b>Setup → Entries</b>. Select <b>Open entries</b>. The planned teams must be set.</li>
 <li>Read the counts line: in, pending, waiting, and how many more players make one more team.</li>
 <li>When enough players fill one more team, the screen shows <b>Approve one more team</b> and <b>Decline</b>. Approve raises the planned teams by 1. Decline keeps the extra players on the waitlist.</li>
 <li>With fewer entrants than planned, use <b>Reduce teams</b>. The minimum is 4 teams.</li>
-<li>Tap <b>Close entries</b> when the players are final. Closing fixes the team count and the players. Pending entrants then wait.</li>
-<li>Tap <b>Download entries (TSV)</b> for a list of every entrant with contacts. The auction puts the players into teams. Only for a season without the in-app auction: fill the team and pot columns and paste the rows into <b>Roster</b>.</li>
+<li>Select <b>Close entries</b> when the players are final. Closing fixes the team count and the players. Pending entrants then wait.</li>
+<li>Select <b>Download entries (TSV)</b> for a list of every entrant with contacts. The auction puts the players into teams. Only for a season without the in-app auction: fill the team and pot columns and paste the rows into <b>Roster</b>.</li>
 <li>A season host can be added when the season is created, or later under <b>More → Seasons</b>.</li>
 <li>A host or organizer cannot volunteer as captain.</li>
 </ol>
 <h3>Seeding</h3>
 <ol>
 <li>Close the entries. Open <b>Setup → Seeding</b>.</li>
-<li>Tap <b>Fetch ratings</b>. The app reads Lichess and Chess.com for each player who is in. Chess.com is read one player at a time, so this takes time. Fetch again at any time before the freeze.</li>
+<li>Select <b>Fetch ratings</b>. The app reads Lichess and Chess.com for each player who is in. Chess.com is read one player at a time, so this takes time. Fetch again at any time before the freeze.</li>
 <li>Read the offsets line. With fewer than 8 pairs the app uses the default: Chess.com rapid +250, Lichess blitz +200, Chess.com blitz +400.</li>
-<li>If a player has no rating, tap <b>Override</b>. Enter a rating and a reason of at least 5 characters. The reason is public. <b>Clear override</b> also needs a reason.</li>
-<li>Tap <b>Freeze ratings</b>. The freeze stores the offsets. <b>Unfreeze</b> needs a public reason.</li>
+<li>If a player has no rating, select <b>Override</b>. Enter a rating and a reason of at least 5 characters. The reason is public. <b>Clear override</b> also needs a reason.</li>
+<li>Select <b>Freeze ratings</b>. The freeze stores the offsets. <b>Unfreeze</b> needs a public reason.</li>
 <li>Set the pot sizes (empty = default), the base price bands and the wallets A/B and C/D. <b>Suggest split</b> divides a purse by the base prices of each group.</li>
-<li>Tap <b>Pick captain</b> for each team. A volunteer is captain at once. Any other player is asked and must accept on <b>Home</b>. A host or organizer cannot be a captain.</li>
+<li>Select <b>Pick captain</b> for each team. A volunteer is captain at once. Any other player is asked and must accept on <b>Home</b>. A host or organizer cannot be a captain.</li>
 <li>Read <b>Start check</b>. Every line must pass before the auction can start. A red wallet is below its start reserve.</li>
 </ol>
 <ul>
@@ -169,13 +169,13 @@ const HOSTS = `
 </ul>
 <h3>Regular work</h3>
 <ul>
-<li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; tap <b>Undo forfeit</b> only for a genuine reason. In the playoffs, tap <b>Confirm forfeit</b>.</li>
+<li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; select <b>Undo forfeit</b> only for a genuine reason. In the playoffs, select <b>Confirm forfeit</b>.</li>
 <li><b>Fixtures</b>: record late results. Fix a wrong result at any time.</li>
-<li><b>My team games</b>: pick the team, open <b>Captain tools</b>, correct any lineup. Tap <b>Save correction (host)</b>. Handle substitutions.</li>
-<li><b>League table</b>: tap <b>Waive penalty</b>. Set the team-battle bonus places.</li>
-<li><b>Playoffs</b>: tap <b>Create match</b>. Set the days and the colours.</li>
-<li><b>Rules</b>: tap <b>Edit rules</b>. Paste the rulebook.</li>
-<li><b>Setup</b>: tap <b>Download season backup (JSON)</b> after each round.</li>
+<li><b>My team games</b>: pick the team, open <b>Captain tools</b>, correct any lineup. Select <b>Save correction (host)</b>. Handle substitutions.</li>
+<li><b>League table</b>: select <b>Waive penalty</b>. Set the team-battle bonus places.</li>
+<li><b>Playoffs</b>: select <b>Create match</b>. Set the days and the colours.</li>
+<li><b>Rules</b>: select <b>Edit rules</b>. Paste the rulebook.</li>
+<li><b>Setup</b>: select <b>Download season backup (JSON)</b> after each round.</li>
 </ul>
 <h3>A host who plays</h3>
 <ul>
@@ -191,7 +191,7 @@ const HOSTS = `
 <li>Pick the reason: Disqualified or Withdrew.</li>
 <li>Pick the first round the player misses. The replacement plays from that round.</li>
 <li>Enter the replacement's name and Lichess ID. The email is optional.</li>
-<li>Tick the check box. Tap <b>Replace player</b>. The app cannot undo a replacement.</li>
+<li>Tick the check box. Select <b>Replace player</b>. The app cannot undo a replacement.</li>
 </ol>
 <ul>
 <li>The replacement takes the pot of the player who leaves.</li>
@@ -213,13 +213,13 @@ const HOSTS = `
 </ul>
 <h3>Auction (hosts)</h3>
 <ol>
-<li>Open <b>Setup → Seeding</b>. When every start check line passes, tap <b>Create teams</b>. The app makes one team per captain and shows the seed hash. Seeding is then fixed.</li>
-<li>Before the start you can undo the teams. Enter a public reason of at least 5 characters. Tap <b>Undo teams</b>.</li>
-<li>Tap <b>Start auction</b>. Open <b>More → Auction</b> to run it.</li>
+<li>Open <b>Setup → Seeding</b>. When every start check line passes, select <b>Create teams</b>. The app makes one team per captain and shows the seed hash. Seeding is then fixed.</li>
+<li>Before the start you can undo the teams. Enter a public reason of at least 5 characters. Select <b>Undo teams</b>.</li>
+<li>Select <b>Start auction</b>. Open <b>More → Auction</b> to run it.</li>
 <li><b>Pause</b> stops the clock. <b>Resume</b> gives the lot its remaining time.</li>
 <li><b>Undo last sale</b> works after a sale (not an auto-sale), before the next lot. Pause first, so the form stays. Enter a public reason. The same player comes up again at his base price.</li>
 <li>You can bid or pick for any team. Choose the team. The log shows your name.</li>
-<li>After the auction, tap <b>Check draw</b>. The app recomputes every lot from the revealed seed.</li>
+<li>After the auction, select <b>Check draw</b>. The app recomputes every lot from the revealed seed.</li>
 </ol>
 `;
 

@@ -167,7 +167,7 @@ export function auDone() {
   if (a.status !== 'done') return '';
   const c = AU.check;
   return `<div class="card"><h3>Auction complete</h3><p class="sub">The seed is revealed. Anyone can recompute every lot from it.</p><div class="row"><button data-act="auccheck">Check draw</button></div>
-    ${c ? `<div class="alert ${c.ok ? 'good' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}</div>`;
+    ${c ? `<div class="notice ${c.ok ? 'ok' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}</div>`;
 }
 
 // The result of a closed lot, for 5 seconds.
@@ -193,7 +193,7 @@ export function auBidBox(a, lot) {
   const next = lot.next_bid;
   const why = a.status !== 'live' ? 'The auction is paused.' : a.lot_state !== 'bidding' ? 'This lot is closed.' : a.lot_leader === sel.team_id ? `${sel.name} leads.`
     : sel.max_bid == null ? `${sel.name} cannot take this player (team shape or pot rule). See Pots.` : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
-  return `${pickSel}${host ? '<p class="note">You are a host. You bid on behalf of the team. The log shows your name.</p>' : ''}
+  return `${pickSel}${host ? '<p class="notice warn">You are a host. You bid on behalf of the team. The log shows your name.</p>' : ''}
     <p><b>${esc(sel.name)}</b>: max bid on this lot <b>${sel.max_bid == null ? 'none (cannot take him)' : lakh(sel.max_bid)}</b>. Wallets A/B ${lakh(sel.wallet_ab)}, C/D ${lakh(sel.wallet_cd)}.</p>
     <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}`;
 }
@@ -207,7 +207,7 @@ export function auPickBox(a) {
   return `<div class="card"><div class="k">Pick round · pick ${a.pick_no}</div><div class="big">${esc(team.name)} picks</div>
     <div class="clock" data-cd="${Date.parse(a.pick_ends_at)}">…</div>
     <p class="sub">The team picks one player at his base price. When the 60 seconds end, the app picks the cheapest legal player. Order: ${order}. ${st.unsold.length} players are left.</p>
-    ${can && me.isAdmin && !me.captainOf.includes(tid) ? '<p class="note">You are a host. You pick on behalf of the team. The log shows your name.</p>' : ''}
+    ${can && me.isAdmin && !me.captainOf.includes(tid) ? '<p class="notice warn">You are a host. You pick on behalf of the team. The log shows your name.</p>' : ''}
     <div class="scroll"><table class="tg"><thead><tr>${can ? '<th></th>' : ''}<th>Player</th><th>Pot</th><th>Rank</th><th>Rating</th><th>Base</th></tr></thead><tbody>${legal.map(u =>
       `<tr>${can ? `<td><button class="sm" data-act="aupick" data-team="${esc(tid)}" data-id="${esc(u.person_id)}">Pick</button></td>` : ''}<td>${esc(u.name)}</td><td>${potPill(u)}</td><td>${u.rank}</td><td>${u.rating ?? '–'}</td><td>${lakh(u.base)}</td></tr>`).join('')}</tbody></table></div>
     ${legal.length ? '' : '<p class="note">This team has no legal pick.</p>'}</div>`;
@@ -215,7 +215,7 @@ export function auPickBox(a) {
 
 export function auLot() {
   const st = AU.st, a = st.auction, lot = st.lot;
-  if (a.status === 'ready') return `<div class="card"><p class="sub">The auction has not started. ${me?.isAdmin ? 'Tap Start auction above.' : 'A host starts it. This page updates by itself.'}</p></div>`;
+  if (a.status === 'ready') return `<div class="card"><p class="sub">The auction has not started. ${me?.isAdmin ? 'Select Start auction above.' : 'A host starts it. This page updates by itself.'}</p></div>`;
   if (a.status === 'done') return '<div class="card"><p class="sub">The auction is complete. Teams shows the squads. Log shows every step.</p></div>';
   if (a.phase === 'pick') return auPickBox(a);
   if (!lot) return '<div class="card"><p class="sub">Waiting for the next lot…</p></div>';
@@ -264,7 +264,7 @@ export function vAuction() {
   if (!AU.st) return `<section class="band"><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
-  <div id="au-off" class="alert bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
+  <div id="au-off" class="notice bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
   <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
   <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
   ${auHost()}${auDone()}
@@ -274,7 +274,7 @@ export function vAuction() {
 
 // Home: a card while the auction is ready, live or paused.
 export const auctionCard = () => (AU.st && auOpen() ? `<a class="card entry" href="${href('auction')}"><h3>The auction is ${{ ready: 'ready', live: 'live', paused: 'paused' }[auStatus()]}</h3>
-  <p class="sub">${auStatus() === 'ready' ? 'The teams are set. Watch the auction here when it starts.' : `${esc(auPhase(AU.st.auction))}${AU.st.auction.lot_no ? `, lot ${AU.st.auction.lot_no}` : ''}. Tap to watch or bid.`}</p></a>` : '');
+  <p class="sub">${auStatus() === 'ready' ? 'The teams are set. Watch the auction here when it starts.' : `${esc(auPhase(AU.st.auction))}${AU.st.auction.lot_no ? `, lot ${AU.st.auction.lot_no}` : ''}. Open to watch or bid.`}</p></a>` : '');
 
 // Setup → Seeding: create the teams, then start the auction.
 export function auctionSetup() {

@@ -13,6 +13,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 Inter, system-ui, sans-serif; overflow-x: clip; }
 h1, h2, h3 { font-family: Archivo, Inter, sans-serif; font-weight: 800; line-height: 1.05; text-wrap: balance; margin: 0 0 .4em; }
@@ -80,11 +81,20 @@ em { font-style: normal; font-size: 13px; color: var(--mute); }
 .c.w { background: #fff; } .c.k { background: #1c1b18; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bd select { padding: 0 4px; font-size: 15px; }
-.note, .sub, .wait { color: var(--mute); font-size: 14px; }
+.note, .sub { color: var(--mute); font-size: 14px; }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
-.msg { max-width: 1240px; margin: 0 0 16px; padding: 12px 14px; border-left: 4px solid var(--wood); background: var(--card); }
-#app > .msg { margin: 16px max(5vw, 16px) 0; }
-.msg.err { border-color: var(--bad); }
+/* Unified notice component (UI-12): info (default), ok, warn, bad. */
+.notice { border: 1px solid var(--line); border-left: 4px solid var(--wood); border-radius: 10px; padding: 12px 14px; margin: 14px 0; background: var(--card); }
+.notice.info { border-left-color: var(--wood); }
+.notice.ok { border-color: var(--ok); background: var(--done-bg); }
+.notice.warn { border-color: var(--warn); background: var(--warn-bg); }
+.notice.bad { border-color: var(--bad); }
+.notice.mock { border-left-style: dashed; }
+.notice ul { margin: 8px 0; padding-left: 20px; }
+.notice .note { margin: 6px 0 0; }
+#app > .notice { max-width: 1240px; margin: 16px max(5vw, 16px) 0; }
+.home > .notice, .cfg > .notice { grid-column: 1 / -1; margin: 0; }
+.card > .notice:last-child { margin-bottom: 0; }
 details.slots { margin-top: 6px; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .sl { display: grid; gap: 6px; padding: 8px 0; border-top: 1px dashed var(--line); }
@@ -153,7 +163,6 @@ ul.hosts { padding-left: 20px; line-height: 2; }
 /* Mock rounds: dashed chips, and a gap before the league rounds. */
 .chips button.mock { border-style: dashed; border-width: 2px; }
 .chips button.mock + button:not(.mock) { margin-left: 14px; }
-.mocknote { border-left: 3px dashed var(--wood); padding-left: 10px; }
 .fld.chk { display: flex; align-items: center; gap: 10px; max-width: none; min-height: 44px; padding: 6px 0; cursor: pointer; }
 .fld.chk input[type="checkbox"] { flex: none; width: 22px; height: 22px; min-height: 22px; padding: 0; margin: 0; accent-color: var(--wood); cursor: pointer; }
 .guide details { margin: 10px 0; }
@@ -164,7 +173,6 @@ ul.hosts { padding-left: 20px; line-height: 2; }
   display: flex; gap: 10px; align-items: flex-start; padding: 12px 12px 12px 14px; border-radius: 14px; box-shadow: 0 12px 28px rgba(0,0,0,.22);
   background: var(--ok); color: #fff; animation: toastin .2s ease-out; }
 #toast.err { background: var(--bad); }
-#toast[hidden] { display: none; }
 #toast > span { font-weight: 800; font-size: 18px; line-height: 1.3; }
 #toast p { margin: 0; flex: 1; font-weight: 500; }
 #toast button { color: inherit; border-color: rgba(255,255,255,.5); background: transparent; min-height: 44px; min-width: 44px; padding: 0 12px; flex: none; }
@@ -173,7 +181,6 @@ ul.hosts { padding-left: 20px; line-height: 2; }
 /* Unsaved changes bar (build step 2, 13 Dec 2026): fixed at the bottom; the toast moves above it. */
 #pendbar { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; align-items: center;
   padding: 10px max(5vw, 16px) max(10px, env(safe-area-inset-bottom)); background: var(--card); border-top: 3px solid var(--wood); box-shadow: 0 -8px 24px rgba(0,0,0,.12); }
-#pendbar[hidden] { display: none; }
 #pendbar p { margin: 0; flex: 1; min-width: 0; line-height: 1.3; }
 #pendbar p span { display: block; font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pendbar button[data-act="psave"] { background: var(--wood); border-color: var(--wood); color: var(--wood-ink); }
@@ -184,11 +191,6 @@ select.dirty, input.dirty { outline: 2px solid var(--wood); outline-offset: 1px;
 .steps span { flex: 1; text-align: center; font-size: 13px; font-weight: 600; padding: 7px 0; border-radius: 8px; background: var(--sq); color: var(--mute); }
 .steps span.on { background: var(--wood); color: var(--wood-ink); }
 .steps span.ok { background: var(--done-bg); color: var(--ok); }
-.alert { border: 1px solid var(--line); border-left-width: 4px; border-radius: 10px; padding: 12px 14px; margin: 14px 0; background: var(--card); }
-.alert.bad { border-color: var(--bad); }
-.alert.good { border-color: var(--ok); background: var(--done-bg); }
-.alert ul { margin: 8px 0; padding-left: 20px; }
-.alert .note { margin: 6px 0 0; }
 .math { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 8px 0; font-size: 15px; }
 .math .no { color: var(--bad); font-weight: 700; } .math .yes { color: var(--ok); font-weight: 700; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--sq); white-space: nowrap; }
@@ -200,24 +202,26 @@ fieldset.ct legend { font-weight: 700; padding: 0 4px; }
 /* My team games (build step 5, 13 Dec 2026): previous and selected round side by side on wide screens. */
 .tgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); margin: 12px 0; }
 .tgrid .card > p.sub { margin: 8px 0; }
+.tgrid .card header { grid-template-columns: minmax(0, 1fr) auto; }
+.tgrid .card header .sc { font: 500 13px/1.3 Inter, system-ui, sans-serif; color: var(--mute); text-align: right; white-space: normal; background: none; padding: 0; }
+/* Unified data table (UI-12): scrolls inside .scroll on narrow screens; .compact fits 4-column round cards at 375 px. */
 table.tg { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.tg th, table.tg td { text-align: left; vertical-align: top; padding: 6px 6px; border-bottom: 1px solid var(--line); }
-table.tg td:first-child { width: 2.2em; font-weight: 700; }
-table.tg td small { display: block; color: var(--mute); font-size: 12px; font-weight: 400; line-height: 1.35; }
+table.tg th, table.tg td { text-align: left; vertical-align: top; padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.tg td:first-child { font-weight: 700; }
+table.tg td small { display: block; color: var(--mute); font-size: 12px; font-weight: 400; line-height: 1.35; white-space: normal; }
+table.tg td.wrap { white-space: normal; min-width: 10em; }
 table.tg tr.mine td { background: var(--sq); }
-table.tg tr.ag td { border-bottom: 1px solid var(--line); padding-top: 0; font-size: 13px; }
-table.tg tr:has(+ tr.ag) td { border-bottom: 0; }
+table.tg tr.ovrow td { white-space: normal; background: var(--sq); }
+table.tg.compact { table-layout: fixed; }
+table.tg.compact th, table.tg.compact td { white-space: normal; overflow-wrap: anywhere; }
+table.tg.compact th:first-child { width: 2.4em; }
+table.tg.compact th:last-child { width: 3.6em; }
+table.tg.compact tr.ag td { padding-top: 0; font-size: 13px; }
+table.tg.compact tr:has(+ tr.ag) td { border-bottom: 0; }
 details.mygame, details.captools { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; background: var(--card); }
 details.mygame[open], details.captools[open] { padding-bottom: 12px; }
 details.captools { margin-top: 16px; border-left: 4px solid var(--wood); }
 details.mygame > summary, details.captools > summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
-.tgrid .card header { grid-template-columns: minmax(0, 1fr) auto; }
-.tgrid .card header .sc { font: 500 13px/1.3 Inter, system-ui, sans-serif; color: var(--mute); text-align: right; }
-table.tg { table-layout: fixed; }
-table.tg th:first-child { width: 2.4em; } table.tg th:last-child { width: 3.6em; }
-table.tg td { overflow-wrap: anywhere; }
-table.tg td, table.tg th { white-space: normal; }
-.tgrid .card header .sc { white-space: normal; background: none; padding: 0; }
 
 /* ---- Direction A layout (build step 6, 13 Dec 2026) ---- */
 .hd { align-items: center; padding-top: 14px; padding-bottom: 12px; }
@@ -254,7 +258,6 @@ nav.seg a.on { background: var(--card); color: var(--ink); box-shadow: inset 0 0
 nav.seg + section.band { padding-top: 16px; }
 /* Home */
 .home { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; }
-.home > .msg { grid-column: 1 / -1; }
 .home .card { margin: 0; }
 .home h3 { margin: 0 0 6px; font-size: 18px; }
 .home .row.sp h3 { margin: 0; }
@@ -284,17 +287,8 @@ table.mini tr.mine td { background: var(--sq); font-weight: 700; }
 .entrules { margin: 8px 0; }
 .entrules .rulesbody { max-height: 240px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .entform .fld.chk { margin: 6px 0; }
-table.ent td:nth-child(2) { white-space: normal; }
 
-/* ---- Seeding (migration 016): wide tables scroll sideways inside .scroll, also at 375 px ---- */
-table.tg.seedt { table-layout: auto; min-width: 780px; }
-table.tg.seedt th:first-child, table.tg.seedt th:last-child { width: auto; }
-table.tg.seedt td:first-child { width: auto; }
-table.tg.seedt td, table.tg.seedt th { overflow-wrap: normal; white-space: nowrap; }
-table.tg.seedt td:nth-child(2) { white-space: normal; min-width: 8em; }
-table.tg.seedt td small { white-space: normal; min-width: 10em; }
-table.seedlog td:nth-child(4), table.seedlog td:nth-child(5) { white-space: normal; min-width: 14em; }
-table.seedt tr.ovrow td { white-space: normal; background: var(--sq); }
+/* ---- Seeding (migration 016) ---- */
 .pv { color: var(--warn); font-size: 11px; margin-left: 2px; cursor: help; }
 .neg { color: var(--bad); font-weight: 700; }
 ul.seedchk { list-style: none; padding: 0; margin: 8px 0; }
@@ -317,10 +311,6 @@ nav.seg.auct button.ghost.on { background: var(--card); color: var(--ink); box-s
 .auc button.bidb { width: 100%; min-height: 58px; font-size: 20px; }
 .auc .result { padding: 12px 14px; border-radius: 10px; background: var(--done-bg); color: var(--ok); font: 800 20px/1.25 Archivo, sans-serif; margin: 8px 0; }
 .auc .result.r2 { background: var(--warn-bg); color: var(--warn); }
-.auc table.tg { table-layout: auto; min-width: 0; }
-.auc table.tg td, .auc table.tg th { white-space: nowrap; }
-.auc table.tg td:first-child { width: auto; }
-.auc table.tg td.wrap { white-space: normal; min-width: 14em; }
 .auc .chkbox { max-height: 40vh; overflow-y: auto; }
 .auc ul.plist { margin: 6px 0 0; padding-left: 18px; }
 .sub code { word-break: break-all; }

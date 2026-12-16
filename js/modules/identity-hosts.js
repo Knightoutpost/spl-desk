@@ -68,13 +68,13 @@ export async function click(a, el, e) {
     return act(async () => { await store.setVice(el.dataset.team, id); setMe(await store.me()); }, 'Vice-captain saved.');
   }
   if (a === 'viceclear' || a === 'vicestep') {
-    if (!confirmTwice(el, a === 'vicestep' ? 'Tap again to step down' : 'Tap again to clear the vice-captain')) return;
+    if (!confirmTwice(el, a === 'vicestep' ? 'Do you want to step down?' : 'Do you want to clear the vice-captain?')) return;
     return act(async () => { await store.setVice(el.dataset.team, null); setMe(await store.me()); }, a === 'vicestep' ? 'You stepped down as vice-captain.' : 'Vice-captain cleared.');
   }
   if (a === 'signout') { if (!await leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
   if (a === 'register' || a === 'register-cancel') { ui.reg = a === 'register'; render(); return; }
   if (a === 'rmhost') {
-    if (!confirmTwice(el, `Tap again to remove ${el.dataset.email} as host`)) return;
+    if (!confirmTwice(el, `Do you want to remove ${el.dataset.email} as host?`)) return;
     return act(async () => { await store.removeHost(el.dataset.email, el.dataset.season); setHosts(await store.listHosts()); }, 'Host removed.');
   }
 }
