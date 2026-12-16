@@ -3,7 +3,7 @@ import * as R from '../rules.js';
 import { store, me, LG, S } from './state.js';
 import { $, esc, RES, RES_TXT, ui, active, hasMock, rl, anyFixtures, fmtDate, dayLabel, fmtSlot, agreeText, deadline, roundDays, teamId, myTeam, canReport, dot, emptySl, say } from './core.js';
 import { act, header, href, until, render, confirmTwice } from './ui-shell.js';
-import { forfeitBlock } from './results-standings.js';
+import { forfeitBlock, checkedMark, canPostLink, linkForm } from './results-standings.js';
 
 export const RS_TXT = { done: 'completed', active: 'in progress', upcoming: 'upcoming' };
 // Mock round chips (M1, M2) come first, then league rounds (R1 ...).
@@ -52,9 +52,9 @@ export function matchCard(r, i, f) {
       const cell = canReport(f, r, b)
         ? `<select data-act="res" data-r="${r}" data-i="${i}" data-b="${b}" aria-label="Board ${b + 1} result">${RES.map(([v, l]) => `<option value="${v}"${(res[b] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
         : `<span class="rs">${res[b] ? RES_TXT[res[b]] : R.roundClosed(S, r) ? RES_TXT.Z : '–'}</span>`;
-      const tg = (S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<em class="tg">from Telegram</em>' : '';
+      const tg = ((S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<em class="tg">from Telegram</em>' : '') + checkedMark(r, i, b);
       return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${R.safeGameUrl(urls[b]) ? `<a class="gl" href="${esc(R.safeGameUrl(urls[b]))}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}</div>`;
-    }).join('') + slotsBlock(r, i, Lh, La);
+    }).join('') + (canPostLink(f, r) ? linkForm(r, i, f) : '') + slotsBlock(r, i, Lh, La);
   }
   return `<article class="card"><header><b>${esc(H.name)}${lateTxt(f.h) ? ' <small class="bad">late</small>' : ''}</b><span class="sc">${R.fmt(s.h)} – ${R.fmt(s.a)}</span><b class="r">${esc(A.name)}${lateTxt(f.a) ? ' <small class="bad">late</small>' : ''}</b></header>${forfeitBlock(r, i, f)}${body}</article>`;
 }

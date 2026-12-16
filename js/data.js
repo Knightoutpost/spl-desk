@@ -3,6 +3,7 @@
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
 import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 import * as R from './rules.js';
+import { reportCore, buildBoard } from '../supabase/functions/_shared/report-core.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
 export function buildState(rows) {
@@ -38,7 +39,7 @@ export function buildState(rows) {
   // League rounds (0 to 99) go to the main state. Mock rounds (round < 0) go to state.mock, indexed from 0
   // (Mock round 1). Playoff stages (round >= 100) go to state.po, indexed from 0. Every lookup below routes
   // a row to its own part by its fixture.
-  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, savedBy: {}, rounds: [], results: {}, urls: {}, sources: {}, slots: {} });
+  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, savedBy: {}, rounds: [], results: {}, urls: {}, sources: {}, checked: {}, slots: {} });
   const L = part(), M = part(), PO = { ...part(), tiebreaks: {}, destiny: [] }, fx = {};
   const partOf = round => (round < 0 ? [M, MOCK_BASE] : round >= PLAYOFF_BASE ? [PO, PLAYOFF_BASE] : [L, 0]);
   [...rows.fixtures].sort((a, b) => a.round - b.round || a.slot - b.slot).forEach(f => {
@@ -80,6 +81,7 @@ export function buildState(rows) {
     (x.P.results[k] ||= (x.P === PO ? season.pbp : season.bp).map(() => ''))[y.board] = y.outcome;
     if (y.game_url) (x.P.urls[k] ||= [])[y.board] = y.game_url;
     if (y.source === 'telegram') (x.P.sources[k] ||= [])[y.board] = 'telegram';
+    if (y.checked_at) (x.P.checked[k] ||= [])[y.board] = true;
   });
   rows.slots.forEach(y => {
     const x = at(y.fixture_id);
@@ -231,6 +233,16 @@ export async function supabaseStore(url, key) {
     async substitute(fixture, team, board, inId) { ok(await sb.rpc('make_substitution', { p_fixture: fixture, p_team: team, p_board: board, p_in: inId })); },
     async setSlots(fixture, team, board, times) { ok(await sb.rpc('set_slots', { p_fixture: fixture, p_team: team, p_board: board, p_times: times })); },
     async reportResult(fixture, board, outcome, url) { ok(await sb.rpc('report_result', { p_fixture: fixture, p_board: board, p_outcome: outcome, p_url: url || null })); },
+    // A member who is not a host posts the Lichess link. The Edge Function report-result checks the game and saves the result (migration 022).
+    async reportCheckedResult(fixture, board, url) {
+      const { data, error } = await sb.functions.invoke('report-result', { body: { fixtureId: fixture, board, url } });
+      if (error) {
+        let reason = ''; try { reason = (await error.context.json()).reason; } catch (e) { /* no body */ }
+        throw new Error(reason || 'The result could not be checked. Try again in a minute.');
+      }
+      if (!data?.ok) throw new Error(data?.reason || 'The result could not be checked.');
+      return data;
+    },
     async destinySwap(fixture, team, a, b) { ok(await sb.rpc('destiny_swap', { p_fixture: fixture, p_team: team, p_a: a, p_b: b })); },
     async setTiebreakPlayer(fixture, team, game, person) { ok(await sb.rpc('set_tiebreak_player', { p_fixture: fixture, p_team: team, p_game: game, p_person: person })); },
     async reportTiebreak(fixture, game, outcome) { ok(await sb.rpc('report_tiebreak', { p_fixture: fixture, p_game: game, p_outcome: outcome })); },
@@ -763,6 +775,7 @@ export function demoStore() {
     },
     async reportResult(fid, board, outcome, url) {
       const f = fixture(fid);
+      if (!hostOf(fid)) fail('Paste the Lichess game link. The app checks the game and saves the result.');
       if (board < 0 || board > (isPO(f) ? (seasonOf(f).team_size ?? 6) : (seasonOf(f).league_boards ?? 4)) - 1) fail('Pick a board.');
       guard(f);
       if (nLineups(fid) !== 2) fail('Both lineups must be in first.');
@@ -776,6 +789,40 @@ export function demoStore() {
       db.results = db.results.filter(x => x !== old);
       if (outcome) db.results.push({ fixture_id: fid, board, outcome, game_url: url || old?.game_url || null, source: 'app' });
       save();
+    },
+    // Same checks as report_result() and the Edge Function report-result (migration 022). The demo reads the game from Lichess in the browser.
+    async reportCheckedResult(fid, board, url) {
+      const f = fixture(fid), s = seasonOf(f);
+      if (board < 0 || board > (isPO(f) ? (s.team_size ?? 6) : (s.league_boards ?? 4)) - 1) fail('Pick a board.');
+      if (!meId()) fail('Sign in first.');
+      guard(f);
+      if (nLineups(fid) !== 2) fail('Both lineups must be in first.');
+      if (db.lineups.some(l => l.fixture_id === fid && !l.boards[board])) fail('There is no game on this board.');
+      if (!resultsOpen({ rounds: { [f.round]: { day2: roundOf(f)?.day2 } } }, f.round))
+        fail('Results closed at 23:00 on the second playing day. Ask a host to record this result.');
+      const out = await reportCore({ fixtureId: fid, board, url }, {
+        personId: meId(),
+        loadBoard: async () => buildBoard({ fixture: f, season: s, round: roundOf(f) || null, lineups: db.lineups.filter(l => l.fixture_id === fid), people: db.people }, board),
+        fetchGame: async id => {
+          const r = await fetch(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
+          if (r.status === 404) return null;
+          if (!r.ok) throw new Error('lichess ' + r.status);
+          return r.json();
+        },
+        record: async a => {
+          if (db.results.some(x => x.game_id === a.gameId && !(x.fixture_id === fid && x.board === board))) return { error: 'This Lichess game is already saved as another result.' };
+          // Same rule as record_checked_result(): never replace a host's result or a result from another game.
+          const old = db.results.find(x => x.fixture_id === fid && x.board === board);
+          if (old && !old.game_id) return { error: 'This board already has a result that was not checked on Lichess. Ask a host to change it.' };
+          if (old && old.game_id !== a.gameId) return { error: 'This board already has a result from another Lichess game. Ask a host to change it.' };
+          db.results = db.results.filter(x => !(x.fixture_id === fid && x.board === board));
+          db.results.push({ fixture_id: fid, board, outcome: a.outcome, game_url: a.url, game_id: a.gameId, checked_at: new Date().toISOString(), source: 'app' });
+          save();
+          return {};
+        },
+      });
+      if (!out.ok) fail(out.reason);
+      return out;
     },
     // Same checks as the seasons table constraints and triggers in the database (migration 008).
     async createSeason(row) {

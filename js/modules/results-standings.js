@@ -1,7 +1,7 @@
 // Module results-standings (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
 import { store, me, S, hosts } from './state.js';
-import { $, esc, rl, fmtDate, fmtSlot, deadline, teamId, hostIn, say } from './core.js';
+import { $, esc, rl, fmtDate, fmtSlot, deadline, teamId, hostIn, say, editableIn, RES_TXT } from './core.js';
 import { act, pill, render, confirmTwice } from './ui-shell.js';
 import { statusNote, noFixtures } from './fixtures-rounds.js';
 
@@ -26,6 +26,24 @@ export function forfeitBlock(r, i, f) {
   return hostIn(f)
     ? `<p class="note">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. <button class="ghost sm danger" data-act="forfeit" data-id="${f.id}" data-side="${due}">Confirm forfeit: ${esc(ffName(f, due))}</button></p>`
     : `<p class="note">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. A host decides whether the match is forfeited.</p>`;
+}
+
+// Result entry (BT-2, user decision 15 Dec 2026). A host picks the result in a dropdown (hosts keep a path without a link).
+// Anyone else posts the Lichess game link: the server reads the game on Lichess and saves the result only if it matches the board.
+export const checkedMark = (r, i, b) => ((S.checked?.[r + '|' + i] || [])[b] ? ' <em class="tg" title="The server read this game on Lichess">checked on Lichess</em>' : '');
+// Can this person post a game link for a match? Any signed-in player of the league, while results are open. Hosts of the match use the dropdown.
+export const canPostLink = (f, r) => !!me?.personId && !hostIn(f) && editableIn(r, f) && R.resultsOpen(S, r);
+export function linkNote() {
+  return `Play a ${esc(S.season.timeControl)} game on Lichess. Paste the game link when the game is finished. The result is read from the Lichess game. If the game does not match the board, the app says why.`;
+}
+// Link form for one board (My team) or, without a board, a board picker (Fixtures).
+export function linkForm(r, i, f, b) {
+  const key = `data-form="result" data-r="${r}" data-i="${i}"`, url = `<input name="url" type="url" required placeholder="https://lichess.org/… (game link)" aria-label="Lichess game link">`;
+  if (b != null) return `<form class="row" ${key} data-b="${b}">${url}<button>Check and save</button></form>`;
+  const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r];
+  if (!Lh || !La) return '';
+  const opts = S.season.bp.map((_, k) => (Lh.b[k] && La.b[k] ? `<option value="${k}">Board ${k + 1}: ${esc(S.pm[Lh.b[k]]?.name)} v ${esc(S.pm[La.b[k]]?.name)}</option>` : '')).join('');
+  return opts ? `<details class="slots"><summary>Post a result with a Lichess link</summary><p class="note">${linkNote()}</p><form class="row" ${key}><select name="board" aria-label="Board">${opts}</select>${url}<button>Check and save</button></form></details>` : '';
 }
 
 // My team games (build step 5, user decision 13 Dec 2026). Replaces My games and Captain.
@@ -89,6 +107,14 @@ export async function click(a, el, e) {
 }
 
 // Form submits of this module (one "if" per data-form).
-export function submit(k, form, v, e) {
-  if (k === 'result') { const f = S.fixtures[+form.dataset.r][+form.dataset.i]; if (v.url.trim() && !R.safeGameUrl(v.url)) return (say('The game link must start with https://lichess.org/', true), render()); return act(() => store.reportResult(f.id, +form.dataset.b, v.outcome, v.url.trim()), 'Result saved.'); }
+export async function submit(k, form, v, e) {
+  if (k !== 'result') return;
+  const r = +form.dataset.r, i = +form.dataset.i, f = S.fixtures[r][i], b = form.dataset.b != null ? +form.dataset.b : +v.board, url = (v.url || '').trim();
+  if (!R.lichessGameId(url)) return (say('Paste the Lichess game link, for example https://lichess.org/abcd1234.', true), render());
+  let out = null;
+  await act(async () => { out = await store.reportCheckedResult(f.id, b, url); }, '');
+  if (!out) return;
+  const hp = S.pm[S.lineups[f.h + '|' + r]?.b[b]]?.name || 'Home', ap = S.pm[S.lineups[f.a + '|' + r]?.b[b]]?.name || 'Away';
+  say(`Saved from the Lichess game: ${hp} ${RES_TXT[out.outcome]} ${ap}.`);
+  render();
 }

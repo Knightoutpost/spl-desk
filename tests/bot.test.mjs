@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseResults } from '../bot/parse.mjs';
-import { decide, buildPairings, ist } from '../bot/bot.mjs';
+import { decide, buildPairings, ist, checkMessages, lichessFetcher, linksOf } from '../bot/bot.mjs';
 
 const F1 = 'f1', T1 = 't1', T2 = 't2';
 const people = [
@@ -10,11 +10,11 @@ const people = [
   { id: 'a0', name: 'Neha', lichess: 'nehaq' }, { id: 'a1', name: 'Omar', lichess: 'omar_o' },
   { id: 'a2', name: 'Pia', lichess: 'pia_p' }, { id: 'a3', name: 'Quin', lichess: 'quin_q' },
 ];
-const contacts = [{ person_id: 'h0', telegram: 'aaravt' }, { person_id: 'a0', telegram: 'nehat' }];
+const contacts = [{ person_id: 'h0', telegram: 'aaravt' }, { person_id: 'a0', telegram: 'nehat' }, { person_id: 'x9', telegram: 'Spectator_T' }];
 const base = () => ({
-  season: { id: 's1', name: 'S', status: 'active' },
+  season: { id: 's1', name: 'S', status: 'active', league_boards: 4, team_size: 4, time_control: '10+5' },
   round: { season_id: 's1', round: 0, day1: '2026-12-13', day2: '2026-12-14', closed: false },
-  fixtures: [{ id: F1, slot: 0, home_team: T1, away_team: T2, colour: 1 }],
+  fixtures: [{ id: F1, slot: 0, home_team: T1, away_team: T2, colour: 1, round: 0 }],
   teams: [{ id: T1, name: 'Rook Lift' }, { id: T2, name: 'Pawn Storm' }],
   lineups: [
     { fixture_id: F1, team_id: T1, boards: ['h0', 'h1', 'h2', 'h3'] },
@@ -28,7 +28,30 @@ const parse = t => parseResults(t, P);
 const one = t => { const r = parse(t).results; assert.equal(r.length, 1, t); return r[0]; };
 
 // IST helpers: 23:50 IST on 14 Dec = 18:20 UTC; 00:10 IST on 15 Dec = 18:40 UTC on 14 Dec.
-const upd = (id, iso, text, chat = -100) => ({ update_id: id, message: { message_id: id, date: Date.parse(iso) / 1000, chat: { id: chat }, text } });
+const upd = (id, iso, text, chat = -100, from = 'aaravt') => ({ update_id: id, message: { message_id: id, date: Date.parse(iso) / 1000, chat: { id: chat }, text, ...(from ? { from: { username: from } } : {}) } });
+
+// Fake Lichess. Games are keyed by 8-character id; a missing id answers 404.
+const PLAYED = Date.parse('2026-12-13T08:00:00Z');
+const mkGame = (id, w, b, o = {}) => ({ id, variant: 'standard', status: 'mate', winner: 'white', createdAt: PLAYED, clock: { initial: 600, increment: 5 },
+  players: { white: { user: { name: w, id: w } }, black: { user: { name: b, id: b } } }, ...o });
+const fakeFetch = (games, calls = []) => async (url, opt) => {
+  calls.push([url, opt?.headers?.Accept]);
+  const g = games[url.split('/').pop()];
+  if (g === 'down') return { ok: false, status: 503, json: async () => ({}) };
+  return g ? { ok: true, status: 200, json: async () => g } : { ok: false, status: 404, json: async () => ({}) };
+};
+const GAMES = {
+  AAAA1111: mkGame('AAAA1111', 'aarav99', 'nehaq'), // B1: home White wins -> H
+  BBBB2222: mkGame('BBBB2222', 'omar_o', 'bela_b', { winner: 'black' }), // B2: home (Bela) is Black, wins -> H
+  CCCC3333: mkGame('CCCC3333', 'pia_p', 'chen88', { winner: undefined, status: 'draw' }), // B3 draw
+};
+const run = async (d, games = GAMES, calls) => {
+  d.checks = await checkMessages(d, { fetch: fakeFetch(games, calls) });
+  return decide(d).actions;
+};
+
+// Only what answers a message: result writes and replies (not the scorecard).
+const runM = async (...a) => (await run(...a)).filter(x => x.type === 'result' || x.replyTo);
 
 test('pairings: colours and sides', () => {
   assert.equal(P.length, 4);
@@ -105,40 +128,145 @@ test('ist conversion', () => {
   assert.equal(ist(Date.parse('2026-12-13T03:30:00Z')).min, 9 * 60);
 });
 
-test('date filter: 22:50 IST day2 kept, 23:10 IST day2 dropped (cutoff), day0 dropped', () => {
+test('date filter: 22:50 IST day2 kept, 23:10 IST day2 dropped (cutoff), day0 dropped', async () => {
   const d = base();
   d.now = new Date('2026-12-14T18:30:00Z');
   d.updates = [
-    upd(1, '2026-12-14T17:20:00Z', 'aarav99 1-0 nehaq'),
-    upd(2, '2026-12-14T17:40:00Z', 'omar_o 0-1 bela_b'),
-    upd(3, '2026-12-12T10:00:00Z', 'chen88 1-0 pia_p'),
-    upd(4, '2026-12-13T10:00:00Z', 'dev_d 1-0 quin_q', -999),
+    upd(1, '2026-12-14T17:20:00Z', 'https://lichess.org/AAAA1111'),
+    upd(2, '2026-12-14T17:40:00Z', 'https://lichess.org/BBBB2222', -100),
+    upd(3, '2026-12-12T10:00:00Z', 'https://lichess.org/CCCC3333'),
+    upd(4, '2026-12-13T10:00:00Z', 'https://lichess.org/CCCC3333', -999),
   ];
-  const rows = decide(d).actions.filter(a => a.type === 'result').map(a => a.row);
+  const rows = (await run(d)).filter(a => a.type === 'result');
   assert.equal(rows.length, 1);
-  assert.deepEqual([rows[0].board, rows[0].outcome, rows[0].source, rows[0].reported_by], [0, 'H', 'telegram', null]);
+  assert.deepEqual([rows[0].args.p_board, rows[0].args.p_outcome, rows[0].args.p_person, rows[0].args.p_game_id], [0, 'H', 'h0', 'AAAA1111']);
 });
 
-test('recording: reply text, note truncation, no duplicate for same result', () => {
+test('recording: link only, link with agreeing text, reply text, no duplicate for same game', async () => {
   const d = base();
-  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'omar_o 0-1 bela_b ' + 'x'.repeat(300))];
-  let acts = decide(d).actions;
-  assert.equal(acts[0].row.note.length, 200);
-  assert.equal(acts[1].text, 'Recorded: Round 1, Rook Lift v Pawn Storm, B2: Bela Rao 1–0 Omar');
-  assert.equal(acts[1].replyTo, 1);
-  d.results = [{ fixture_id: F1, board: 1, outcome: 'H' }];
-  acts = decide(d).actions.filter(a => a.type === 'result' || (a.type === 'send' && a.replyTo));
-  assert.equal(acts.length, 0);
-  d.results = [{ fixture_id: F1, board: 1, outcome: 'A' }]; // different -> overwritten
-  assert.equal(decide(d).actions.filter(a => a.type === 'result').length, 1);
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/BBBB2222')];
+  let acts = await runM(d);
+  const res = acts.filter(a => a.type === 'result');
+  assert.equal(res.length, 1);
+  assert.deepEqual(res[0].args, { p_fixture: F1, p_board: 1, p_outcome: 'H', p_url: 'https://lichess.org/BBBB2222', p_game_id: 'BBBB2222', p_person: 'h0' });
+  assert.equal(res[0].okText, 'Recorded: Round 1, Rook Lift v Pawn Storm, B2: Bela Rao 1–0 Omar (game checked)');
+  assert.equal(res[0].replyTo, 1);
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'omar_o 0-1 bela_b https://lichess.org/BBBB2222/black')]; // text agrees
+  assert.equal((await runM(d)).filter(a => a.type === 'result').length, 1);
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/BBBB2222')];
+  d.results = [{ fixture_id: F1, board: 1, outcome: 'H', game_id: 'BBBB2222' }]; // already saved from this game
+  assert.equal((await runM(d)).length, 0);
+  d.results = [{ fixture_id: F1, board: 1, outcome: 'H', game_id: null }]; // saved by hand: add the check
+  assert.equal((await runM(d)).filter(a => a.type === 'result').length, 1);
+  d.results = [{ fixture_id: F1, board: 1, outcome: 'A', game_id: null }];
+  assert.equal((await runM(d)).filter(a => a.type === 'result').length, 1);
 });
 
-test('usage hint when result-like but unmatched', () => {
+test('recording: two links in one message, one fetch each with Accept json', async () => {
   const d = base();
-  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'aarav99 1-0 omar_o'), upd(2, '2026-12-13T10:01:00Z', 'good luck all, 1-0 is my fav')];
-  const sends = decide(d).actions.filter(a => a.type === 'send' && a.replyTo);
-  assert.equal(sends.length, 1);
-  assert.match(sends[0].text, /^I could not match this to a Round 1 pairing\. Post: /);
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'done: https://lichess.org/AAAA1111, and https://lichess.org/CCCC3333.')];
+  const calls = [];
+  const acts = await runM(d, GAMES, calls);
+  assert.deepEqual(acts.filter(a => a.type === 'result').map(a => [a.args.p_board, a.args.p_outcome]), [[0, 'H'], [2, 'D']]);
+  assert.deepEqual(calls, [['https://lichess.org/game/export/AAAA1111', 'application/json'], ['https://lichess.org/game/export/CCCC3333', 'application/json']]);
+});
+
+test('refuse: text contradicts the game', async () => {
+  const d = base();
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'aarav99 0-1 nehaq https://lichess.org/AAAA1111')];
+  const acts = await runM(d);
+  assert.equal(acts.filter(a => a.type === 'result').length, 0);
+  assert.equal(acts.length, 1);
+  assert.match(acts[0].text, /^Not recorded\. Your text does not match the game: the game shows Aarav 1–0 Neha\.$/);
+  assert.equal(acts[0].replyTo, 1);
+});
+
+test('refuse: text names another pairing than the game', async () => {
+  const d = base();
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'chen88 1-0 pia_p https://lichess.org/AAAA1111')];
+  const acts = await runM(d);
+  assert.equal(acts.filter(a => a.type === 'result').length, 0);
+  assert.match(acts[0].text, /does not match the game/);
+});
+
+test('result text without a link: ask for the link, no fetch; chat is ignored', async () => {
+  const d = base();
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'aarav99 1-0 omar_o'), upd(2, '2026-12-13T10:01:00Z', 'aarav99 1-0 nehaq'), upd(3, '2026-12-13T10:02:00Z', 'good luck all, 1-0 is my fav')];
+  const calls = [];
+  const acts = await runM(d, GAMES, calls);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(acts.map(a => a.replyTo), [1, 2]);
+  for (const a of acts) assert.match(a.text, /^Post the Lichess game link here, for example https:\/\/lichess\.org\/abcd1234\./);
+  assert.ok(!acts.some(a => a.type === 'result'));
+});
+
+test('unknown sender: reply, no fetch, no write', async () => {
+  for (const from of ['stranger_t', null]) {
+    const d = base();
+    d.updates = [upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/AAAA1111', -100, from)];
+    const calls = [];
+    const acts = await runM(d, GAMES, calls);
+    assert.equal(calls.length, 0);
+    assert.equal(acts.length, 1);
+    assert.match(acts[0].text, /Add it in the app, or post the game link in the app\.$/);
+  }
+  const d = base(); // sender known by a contact that is not in the round, case-insensitive
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/AAAA1111', -100, 'spectator_t')];
+  assert.equal((await runM(d)).find(a => a.type === 'result').args.p_person, 'x9');
+});
+
+test('refuse: game of players who are not paired in the round', async () => {
+  const d = base();
+  d.updates = [
+    upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/DDDD4444'), // two outsiders
+    upd(2, '2026-12-13T10:01:00Z', 'https://lichess.org/EEEE5555'), // same team
+    upd(3, '2026-12-13T10:02:00Z', 'https://lichess.org/FFFF6666'), // right pair, wrong boards (home h0 v away a1)
+  ];
+  const games = { DDDD4444: mkGame('DDDD4444', 'xx_one', 'xx_two'), EEEE5555: mkGame('EEEE5555', 'aarav99', 'bela_b'), FFFF6666: mkGame('FFFF6666', 'aarav99', 'omar_o') };
+  const acts = await runM(d, games);
+  assert.equal(acts.filter(a => a.type === 'result').length, 0);
+  assert.equal(acts.length, 3);
+  for (const a of acts) assert.match(a.text, /^Not recorded\. The players of this game are not paired in Round 1\.$/);
+});
+
+test('refuse: Lichess 404, Lichess down, checkGame reasons', async () => {
+  const d = base();
+  d.updates = [
+    upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/ZZZZ0000'),
+    upd(2, '2026-12-13T10:01:00Z', 'https://lichess.org/DOWN0000'),
+    upd(3, '2026-12-13T10:02:00Z', 'https://lichess.org/AAAA1111'),
+    upd(4, '2026-12-13T10:03:00Z', 'https://lichess.org/GGGG7777'),
+  ];
+  const games = {
+    DOWN0000: 'down', AAAA1111: mkGame('AAAA1111', 'aarav99', 'nehaq', { clock: { initial: 900, increment: 10 } }),
+    GGGG7777: mkGame('GGGG7777', 'nehaq', 'aarav99'), // colours swapped
+  };
+  const acts = await runM(d, games);
+  assert.equal(acts.filter(a => a.type === 'result').length, 0);
+  assert.deepEqual(acts.map(a => a.text), [
+    'Not recorded. Lichess has no game with this link.',
+    'Not recorded. Lichess did not answer. Try again in a minute.',
+    'Not recorded. The time control must be 10+5.',
+    'Not recorded. The colours are swapped: aarav99 must play White and nehaq Black on this board. A host can record this result.',
+  ]);
+});
+
+test('refuse: game played outside the playing days', async () => {
+  const d = base();
+  d.updates = [upd(1, '2026-12-13T10:00:00Z', 'https://lichess.org/AAAA1111')];
+  const acts = await runM(d, { AAAA1111: mkGame('AAAA1111', 'aarav99', 'nehaq', { createdAt: Date.parse('2026-12-10T08:00:00Z') }) });
+  assert.match(acts[0].text, /not played in the playing days/);
+});
+
+test('linksOf: punctuation, hidden links, duplicates, non-game pages', () => {
+  assert.deepEqual(linksOf({ text: 'see (https://lichess.org/AAAA1111). Also https://lichess.org/AAAA1111/black and https://lichess.org/tv' }).map(l => l.id), ['AAAA1111']);
+  assert.deepEqual(linksOf({ text: 'my game', entities: [{ type: 'text_link', url: 'https://lichess.org/BBBB2222' }] }).map(l => l.id), ['BBBB2222']);
+  assert.equal(linksOf({ text: 'https://evil.example/https://lichess.org/AAAA1111x' }).length, 0);
+});
+
+test('lichessFetcher: 404 -> null, 5xx throws', async () => {
+  assert.equal(await lichessFetcher(fakeFetch({}))('QQQQ0000'), null);
+  await assert.rejects(lichessFetcher(fakeFetch({ QQQQ0000: 'down' }))('QQQQ0000'));
 });
 
 test('no writes for closed round, completed season, or no round', () => {
@@ -167,7 +295,7 @@ test('scorecard: not before 09:00 IST, once per slot, new slot posts again, day 
   assert.match(a[0].text, /Rook Lift 0–0 Pawn Storm/);
   assert.match(a[0].text, /B1 @aaravt \(W\) v @nehat \(B\) · no agreed time yet/);
   assert.match(a[0].text, /B2 Bela Rao \(B\) v Omar \(W\)/);
-  assert.match(a[0].text, /Post results here as: lichessname 1-0 lichessname$/);
+  assert.match(a[0].text, /Post the Lichess game link here to record a result\.$/);
   assert.deepEqual(a[0].logKeys, [K('2026-12-13', '09')]);
   d.sent = a[0].logKeys;
   d.now = new Date('2026-12-13T05:00:00Z'); // 10:30 IST, same slot, re-run
@@ -203,22 +331,22 @@ test('scorecard: lineups pending, times, played results and match score', () => 
   assert.match(t, /B4 .* · played: 1–0/);
 });
 
-test('scorecard: morning after day 2 posts only when results were recorded', () => {
+test('scorecard: morning after day 2 posts only when results were recorded', async () => {
   const d = base();
   d.now = new Date('2026-12-15T03:30:00Z'); // 09:00 IST on 15 Dec
   assert.equal(decide(d).actions.length, 0);
   // message at 22:00 IST on day 2 (16:30 UTC), recorded by the next morning's run
-  d.updates = [upd(1, '2026-12-14T16:30:00Z', 'aarav99 1-0 nehaq')];
-  const a = decide(d).actions;
-  assert.deepEqual(a.map(x => x.type), ['result', 'send', 'send']);
-  assert.match(a[2].text, /^Round 1 scorecard, results recorded after day 2/);
-  assert.match(a[2].text, /Rook Lift 4–0 Pawn Storm/);
-  assert.deepEqual(a[2].logKeys, [K('2026-12-15', '09')]);
-  d.updates = [upd(2, '2026-12-14T17:40:00Z', 'aarav99 1-0 nehaq')]; // after 23:00 cutoff
-  assert.equal(decide(d).actions.length, 0);
+  d.updates = [upd(1, '2026-12-14T16:30:00Z', 'https://lichess.org/AAAA1111')];
+  const a = await run(d);
+  assert.deepEqual(a.map(x => x.type), ['result', 'send']);
+  assert.match(a[1].text, /^Round 1 scorecard, results recorded after day 2/);
+  assert.match(a[1].text, /Rook Lift 4–0 Pawn Storm/);
+  assert.deepEqual(a[1].logKeys, [K('2026-12-15', '09')]);
+  d.updates = [upd(2, '2026-12-14T17:40:00Z', 'https://lichess.org/AAAA1111')]; // after 23:00 cutoff
+  assert.equal((await run(d)).length, 0);
   d.round.closed = true; // closed round: nothing
-  d.updates = [upd(1, '2026-12-14T16:30:00Z', 'aarav99 1-0 nehaq')];
-  assert.equal(decide(d).actions.length, 0);
+  d.updates = [upd(1, '2026-12-14T16:30:00Z', 'https://lichess.org/AAAA1111')];
+  assert.equal((await run(d)).length, 0);
 });
 
 const rem = d => decide(d).actions.filter(a => a.type === 'send' && a.text.startsWith('Starting within 3 hours'));
@@ -245,12 +373,13 @@ test('reminder: 3-hour window includes 180 min, excludes 181 min and started gam
   assert.equal(rem(d).length, 1);
 });
 
-test('reminder: no tag for a game with a result, even a result recorded in the same run', () => {
+test('reminder: no tag for a game with a result, even a result recorded in the same run', async () => {
   const d = remindBase();
   d.now = new Date('2026-12-13T14:00:00Z'); // 19:30 IST
   assert.doesNotMatch(rem(d)[0].text, /B2/);
   d.results = [];
-  d.updates = [upd(1, '2026-12-13T13:00:00Z', 'omar_o 0-1 bela_b')]; // B2 recorded now
+  d.updates = [upd(1, '2026-12-13T13:00:00Z', 'https://lichess.org/BBBB2222')]; // B2 recorded now
+  d.checks = await checkMessages(d, { fetch: fakeFetch(GAMES) });
   assert.doesNotMatch(rem(d)[0].text, /B2/);
   d.results = [{ fixture_id: F1, board: 0, outcome: 'D' }, { fixture_id: F1, board: 1, outcome: 'H' }];
   d.updates = [];
@@ -313,7 +442,7 @@ test('scorecard: names the resting team (odd number of teams) and handles 6-boar
   const d = base();
   d.now = new Date('2026-12-13T03:30:00Z');
   d.allTeams = [...d.teams, { id: 't3', name: 'Castle Crew' }];
-  assert.match(decide(d).actions[0].text, /\n\nRests: Castle Crew\n\nPost results here/);
+  assert.match(decide(d).actions[0].text, /\n\nRests: Castle Crew\n\nPost the Lichess game link here/);
   const d6 = base();
   d6.now = new Date('2026-12-13T03:30:00Z');
   d6.people = [...people, { id: 'h4', name: 'Eli', lichess: 'eli_e' }, { id: 'h5', name: 'Finn', lichess: 'finn_f' }, { id: 'a4', name: 'Rui', lichess: 'rui_r' }, { id: 'a5', name: 'Sol', lichess: 'sol_s' }];

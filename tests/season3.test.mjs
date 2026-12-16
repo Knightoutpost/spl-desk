@@ -24,6 +24,9 @@ const q = async (sql, p) => (await db.query(sql, p)).rows;
 const su = async () => { await db.exec('reset role'); await db.exec("select set_config('request.jwt.claims','',false)"); };
 const as = async email => { await db.exec('reset role'); await db.exec('set role authenticated'); await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ email })]); };
 const err = async (sql, p) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
+// BT-2 (migration 022): a member posts a Lichess link; the Edge Function checks the game; the service role records the result.
+let gseq = 0;
+const recErr = async (fid, b, o) => { await db.exec('reset role'); await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false)`); const g = 'Gm' + String(++gseq).padStart(6, '0'); return err('select record_checked_result($1,$2,$3,$4,$5,(select id from people limit 1))', [fid, b, o, 'https://lichess.org/' + g, g]); };
 const expectErr = async (n, sql, p, re) => { const m = await err(sql, p); ok(n, m !== null && (!re || re.test(m)), 'got: ' + m); };
 const expectOk = async (n, sql, p) => { const m = await err(sql, p); ok(n, m === null, 'got: ' + m); };
 
@@ -220,10 +223,9 @@ for (let r = 0; r < 9; r++) {
       if (r === 2 && f.id === fixOf(fx, T2).id && b === 0) {
         await as(emailOf[PID[24]]);
         const bb = (await lineup(f, T2)).indexOf(ids[61]);
-        await expectErr('E1: the disqualified player cannot record a result', 'select report_result($1,$2,$3)', [f.id, bb, 'H'], /Only the two players/);
+        await expectErr('E1: a member cannot call report_result (a game link is needed)', 'select report_result($1,$2,$3)', [f.id, bb, 'H'], /Paste the Lichess game link/);
       }
-      await as(who);
-      const m = await err('select report_result($1,$2,$3)', [f.id, b, o]);
+      const m = await recErr(f.id, b, o);
       if (m) ok(`R${r + 1} result board ${b + 1} by ${who}`, false, m);
     }
     if (e5) {    // E5: seed 53 withdraws after the reveal; other boards already have results.
@@ -237,8 +239,7 @@ for (let r = 0; r < 9; r++) {
       await su();
       ok('E5: the replacement takes pot D, whatever his rating', (await q('select pot from season_players where person_id=$1', [ids[65]]))[0].pot === 'D');
       ok('E5: the replacement is on the board in the shown R7 lineup', (await lineup(f, T8))[e5b] === ids[65]);
-      await as(emailOf[ids[65]]);
-      await expectOk('E5: the replacement records his own R7 result', "select report_result($1,$2,'D')", [f.id, e5b]);
+      { const m5 = await recErr(f.id, e5b, 'D'); ok('E5: the replacement\'s own R7 result is recorded (checked)', m5 === null, m5); }
       outcomes[f.id][e5b] = 'D';
     }
   }

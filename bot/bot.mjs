@@ -2,6 +2,8 @@
 import { pathToFileURL } from 'node:url';
 import { agree, homeWhite, defaultLeaguePoints, defaultPlayoffPoints, PLAYOFF_BASE } from '../js/rules.js';
 import { parseResults } from './parse.mjs';
+import { lichessGameId } from '../supabase/functions/_shared/lichess-check.js';
+import { buildBoard, reportCore } from '../supabase/functions/_shared/report-core.js';
 
 const IST_MS = 5.5 * 3600 * 1000;
 const SLOT_HOURS = [9, 12, 15, 18, 21]; // scheduled run hours, IST
@@ -72,8 +74,109 @@ function chunk(text, max = 3800) {
   return parts;
 }
 
+// ---------- checked results (BT-2) ----------
+
+const ASK_LINK = 'Post the Lichess game link here, for example https://lichess.org/abcd1234. The bot checks the game and saves the result.';
+const UNKNOWN_SENDER = 'I do not know your Telegram username. Add it in the app, or post the game link in the app.';
+
+const stripUsername = s => String(s || '').replace(/^@/, '').trim().toLowerCase();
+
+// Person id of the sender, from person_contacts.telegram, or null.
+export function senderOf(d, m) {
+  const u = stripUsername(m.from?.username);
+  if (!u) return null;
+  return (d.contacts || []).find(c => stripUsername(c.telegram) === u)?.person_id || null;
+}
+
+// Lichess game links of a message: [{ id, url }], at most 6, one per game.
+export function linksOf(m) {
+  const found = [];
+  for (const x of String(m.text).match(/https:\/\/lichess\.org\/[^\s<>]+/gi) || []) found.push(x.replace(/[.,;:!?)\]]+$/, ''));
+  for (const e of m.entities || []) if (e.type === 'text_link' && e.url) found.push(e.url);
+  const out = new Map();
+  for (const url of found) { const id = lichessGameId(url); if (id && !out.has(id)) out.set(id, { id, url }); }
+  return [...out.values()].slice(0, 6);
+}
+
+// Messages of the group inside the playing days, before the results cutoff. The last version of an edited message wins.
+export function eligibleMessages(d) {
+  const { round } = d;
+  const pairings = buildPairings(d);
+  const byId = new Map();
+  for (const u of d.updates || []) {
+    const m = u.message || u.edited_message;
+    if (!m || typeof m.text !== 'string') continue;
+    if (String(m.chat?.id) !== String(d.chatId)) continue;
+    const day = ist(m.date * 1000).date;
+    if (day !== round.day1 && day !== round.day2) continue;
+    // Results close at 23:00 IST (17:30 UTC) on playing day 2, as results_close_at() in the database.
+    if (m.date * 1000 >= Date.parse(round.day2 + 'T17:30:00Z')) continue;
+    byId.set(m.message_id, m);
+  }
+  return [...byId.values()].map(m => ({ m, links: linksOf(m), parsed: parseResults(m.text, pairings) }));
+}
+
+// fetchGame(id) for Lichess: game JSON, or null when Lichess has no such game. Throws when Lichess does not answer.
+export const lichessFetcher = (fetchImpl = fetch) => async id => {
+  const res = await fetchImpl(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Lichess ${res.status}`);
+  return res.json();
+};
+
+const lc = s => String(s || '').toLowerCase();
+const playerOf = p => lc(p?.user?.id || p?.user?.name);
+
+// Reads and checks every link of every eligible message. Returns Map(message_id -> [result]).
+// result: { ok: true, fixtureId, board, outcome, gameId, personId, skip? } | { ok: false, reason }.
+// deps: { fetchGame(id) } (default: Lichess with the global fetch).
+export async function checkMessages(d, deps = {}) {
+  const fetchGame = deps.fetchGame || lichessFetcher(deps.fetch);
+  const pairings = buildPairings(d);
+  const rn = roundName(d.round.round);
+  const existing = new Map((d.results || []).map(r => [r.fixture_id + '|' + r.board, r]));
+  const out = new Map();
+  for (const c of eligibleMessages(d)) {
+    const personId = senderOf(d, c.m);
+    if (!c.links.length || !personId) continue;
+    const list = [];
+    for (const { id } of c.links) list.push(await checkLink(id, c, personId));
+    out.set(c.m.message_id, list);
+  }
+  return out;
+
+  async function checkLink(id, c, personId) {
+    let game;
+    try { game = await fetchGame(id); }
+    catch (e) { return { ok: false, reason: 'Lichess did not answer. Try again in a minute.' }; }
+    if (!game) return { ok: false, reason: 'Lichess has no game with this link.' };
+    const names = [playerOf(game.players?.white), playerOf(game.players?.black)];
+    const pr = names[0] && names[1] && pairings.find(p => {
+      const pair = [lc(p.home.lichess), lc(p.away.lichess)];
+      return pair.includes(names[0]) && pair.includes(names[1]) && names[0] !== names[1];
+    });
+    if (!pr) return { ok: false, reason: `The players of this game are not paired in ${rn}.` };
+    const r = await reportCore({ fixtureId: pr.fixtureId, board: pr.board, url: 'https://lichess.org/' + id }, {
+      personId,
+      loadBoard: async (fixtureId, board) => buildBoard({
+        fixture: d.fixtures.find(f => f.id === fixtureId), season: d.season, round: d.round, lineups: d.lineups, people: d.people,
+      }, board),
+      fetchGame: async () => game,
+      record: async () => ({}), // the write happens through record_checked_result after decide()
+    });
+    if (!r.ok) return r;
+    // A result text next to the link must agree with the game.
+    const said = c.parsed.results.filter(x => x.fixtureId === pr.fixtureId && x.board === pr.board);
+    const wrong = said.find(x => x.outcome !== r.outcome);
+    if (wrong || (!said.length && c.parsed.results.length && c.links.length === 1))
+      return { ok: false, reason: `Your text does not match the game: the game shows ${pr.home.name} ${scoreText(r.outcome)} ${pr.away.name}.` };
+    const have = existing.get(pr.fixtureId + '|' + pr.board);
+    return { ok: true, fixtureId: pr.fixtureId, board: pr.board, outcome: r.outcome, gameId: id, personId, skip: have?.game_id === id && have.outcome === r.outcome };
+  }
+}
+
 // d = {season, round, fixtures, teams, lineups, people, contacts, slots, results, updates, now(Date), chatId, sent(Set|array of log keys)}
-// Returns {actions:[{type:'result',row} | {type:'send',text,replyTo?,logKeys?}]}
+// Returns {actions:[{type:'result',args,okText,replyTo} | {type:'send',text,replyTo?,logKeys?}]}
 export function decide(d) {
   const actions = [];
   const { season, round } = d;
@@ -85,34 +188,31 @@ export function decide(d) {
   const results = new Map((d.results || []).map(r => [r.fixture_id + '|' + r.board, r.outcome]));
   const pk = p => p.fixtureId + '|' + p.board;
 
-  // 1. messages -> results
-  for (const u of d.updates || []) {
-    const m = u.message || u.edited_message;
-    if (!m || typeof m.text !== 'string') continue;
-    if (String(m.chat?.id) !== String(d.chatId)) continue;
-    const day = ist(m.date * 1000).date;
-    if (day !== round.day1 && day !== round.day2) continue;
-    // Results close at 23:00 IST (17:30 UTC) on playing day 2, as results_close_at() in the database.
-    if (m.date * 1000 >= Date.parse(round.day2 + 'T17:30:00Z')) continue;
-    const parsed = parseResults(m.text, pairings);
-    const lines = [];
-    for (const r of parsed.results) {
+  // 1. messages -> checked results. A result needs a Lichess game link; checkMessages() has read the games (d.checks).
+  const taken = new Set(); // boards queued in this run
+  for (const c of eligibleMessages(d)) {
+    const { m } = c;
+    const reply = text => actions.push({ type: 'send', text, replyTo: m.message_id });
+    if (!c.links.length) {
+      if (c.parsed.results.length || c.parsed.looksLikeResult) reply(ASK_LINK);
+      continue;
+    }
+    if (!senderOf(d, m)) { reply(UNKNOWN_SENDER); continue; }
+    const refusals = [];
+    for (const r of d.checks?.get(m.message_id) || []) {
+      if (!r.ok) { if (!refusals.includes(r.reason)) refusals.push(r.reason); continue; }
       const key = r.fixtureId + '|' + r.board;
-      if (results.get(key) === r.outcome) continue;
+      if (r.skip || taken.has(key + '|' + r.gameId)) continue;
+      taken.add(key + '|' + r.gameId);
       results.set(key, r.outcome);
       const p = pairings.find(x => pk(x) === key);
       actions.push({
-        type: 'result',
-        row: { fixture_id: r.fixtureId, board: r.board, outcome: r.outcome, game_url: null, source: 'telegram', note: m.text.slice(0, 200), reported_by: null },
+        type: 'result', replyTo: m.message_id,
+        args: { p_fixture: r.fixtureId, p_board: r.board, p_outcome: r.outcome, p_url: 'https://lichess.org/' + r.gameId, p_game_id: r.gameId, p_person: r.personId },
+        okText: `Recorded: ${rn}, ${p.homeTeam} v ${p.awayTeam}, B${r.board + 1}: ${p.home.name} ${scoreText(r.outcome)} ${p.away.name} (game checked)`,
       });
-      lines.push(`Recorded: ${rn}, ${p.homeTeam} v ${p.awayTeam}, B${r.board + 1}: ${p.home.name} ${scoreText(r.outcome)} ${p.away.name}`);
     }
-    if (lines.length) actions.push({ type: 'send', text: lines.join('\n'), replyTo: m.message_id });
-    else if (!parsed.results.length && parsed.looksLikeResult)
-      actions.push({
-        type: 'send', replyTo: m.message_id,
-        text: `I could not match this to a ${rn} pairing. Post: <your lichess name> 1-0 <opponent lichess name> (or 0-1, ½-½).`,
-      });
+    if (refusals.length) reply(`Not recorded. ${refusals.join(' ')}`);
   }
 
   // 2. scorecard and reminders. Playing days, plus the morning after day 2 (scorecard only, when this run recorded results).
@@ -172,7 +272,7 @@ export function decide(d) {
     const playing = new Set(d.fixtures.flatMap(f => [f.home_team, f.away_team]));
     const rests = (d.allTeams || []).filter(t => !playing.has(t.id)).map(t => t.name);
     if (rests.length && d.fixtures.length) out.push('', `Rests: ${rests.join(', ')}`);
-    if (dayNum) out.push('', 'Post results here as: lichessname 1-0 lichessname');
+    if (dayNum) out.push('', 'Post the Lichess game link here to record a result.');
     const parts = chunk(out.join('\n'));
     parts.forEach((text, i) => actions.push({ type: 'send', text, logKeys: i === parts.length - 1 ? [sumKey] : undefined }));
   }
@@ -217,8 +317,8 @@ async function main() {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Supabase ${method} ${path} -> ${res.status} ${await res.text()}`);
     const t = await res.text();
+    if (!res.ok) { const e = new Error(`Supabase ${method} ${path} -> ${res.status} ${t}`); e.status = res.status; e.body = t; throw e; }
     return t ? JSON.parse(t) : null;
   };
   const tg = async (method, body) => {
@@ -241,7 +341,7 @@ async function main() {
 
   // The season in progress first; otherwise an upcoming season that is playing a mock round.
   let season = null, round = null;
-  for (const s of await rest('seasons?status=in.(active,setup)&select=id,name,status,board_points,playoff_board_points,league_boards,team_size&order=status.asc,created_at.desc')) {
+  for (const s of await rest('seasons?status=in.(active,setup)&select=id,name,status,board_points,playoff_board_points,league_boards,team_size,time_control&order=status.asc,created_at.desc')) {
     const r = activeRound(await rest(`rounds?season_id=eq.${s.id}&select=*&order=round.asc`), s.status);
     if (r) { season = s; round = r; break; }
   }
@@ -257,30 +357,45 @@ async function main() {
       rest(`teams?id=${inList(tids)}&select=id,name`),
       rest(`lineups?fixture_id=${inList(fids)}&select=fixture_id,team_id,boards`),
       rest(`slots?fixture_id=${inList(fids)}&select=fixture_id,board,side,times`),
-      rest(`results?fixture_id=${inList(fids)}&select=fixture_id,board,outcome`),
+      rest(`results?fixture_id=${inList(fids)}&select=fixture_id,board,outcome,game_id`),
     ]);
     const pids = [...new Set(lineups.flatMap(l => l.boards || []).filter(Boolean))];
-    if (pids.length)
-      [people, contacts] = await Promise.all([
-        rest(`people?id=${inList(pids)}&select=id,name,lichess`),
-        rest(`person_contacts?person_id=${inList(pids)}&select=person_id,telegram`),
-      ]);
+    if (pids.length) people = await rest(`people?id=${inList(pids)}&select=id,name,lichess`);
+    // Every known Telegram username: the sender of a result may not play in this round.
+    contacts = await rest('person_contacts?telegram=not.is.null&select=person_id,telegram');
   }
   const logRows = [
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`summary:${season.id}:${round.round}:`)}*&select=key`)),
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`remind:`)}*&select=key`)),
   ];
 
-  const { actions } = decide({
+  const input = {
     season, round, fixtures, teams, allTeams, lineups, people, contacts, slots, results, updates, now,
     chatId: env.TELEGRAM_CHAT_ID, sent: logRows.map(r => r.key),
+  };
+  input.checks = await checkMessages(input);
+  const { actions } = decide(input);
+  const say = (text, replyTo) => tg('sendMessage', {
+    chat_id: env.TELEGRAM_CHAT_ID, text, ...(replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {}),
   });
 
   for (const a of actions) {
     try {
       if (a.type === 'result') {
-        if (dry) console.log('[dry] upsert result', JSON.stringify(a.row));
-        else await rest('results?on_conflict=fixture_id,board', { method: 'POST', prefer: 'resolution=merge-duplicates', body: a.row });
+        if (dry) console.log('[dry] record_checked_result', JSON.stringify(a.args), '\n' + a.okText + '\n');
+        else {
+          try { await rest('rpc/record_checked_result', { method: 'POST', body: a.args }); }
+          catch (e) {
+            // The database refuses (results closed, game already saved, ...): tell the sender, do not fail the run.
+            let msg = '';
+            try { msg = e.status === 400 ? JSON.parse(e.body).message || '' : ''; } catch { /* not JSON */ }
+            if (!msg) throw e;
+            console.log('Refused: ' + msg);
+            await say(`Not recorded. ${msg}`, a.replyTo);
+            continue;
+          }
+          await say(a.okText, a.replyTo);
+        }
       } else if (a.type === 'send') {
         if (dry) console.log('[dry] send' + (a.replyTo ? ` (reply to ${a.replyTo})` : '') + ':\n' + a.text + '\n');
         else {

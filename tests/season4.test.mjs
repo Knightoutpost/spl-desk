@@ -39,6 +39,9 @@ const one = async (sql, p) => Object.values((await q(sql, p))[0])[0];
 const su = async () => { await db.exec('reset role'); await db.exec("select set_config('request.jwt.claims','',false)"); };
 const as = async email => { await db.exec('reset role'); await db.exec('set role authenticated'); await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ email })]); };
 const err = async (sql, p) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
+// BT-2 (migration 022): a member posts a Lichess link; the Edge Function checks the game; the service role records the result.
+let gseq = 0;
+const recErr = async (fid, b, o) => { await db.exec('reset role'); await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false)`); const g = 'Gm' + String(++gseq).padStart(6, '0'); return err('select record_checked_result($1,$2,$3,$4,$5,(select id from people limit 1))', [fid, b, o, 'https://lichess.org/' + g, g]); };
 const expectErr = async (n, sql, p, re) => { const m = await err(sql, p); ok(n, m !== null && (!re || re.test(m)), 'got: ' + m); };
 const expectOk = async (n, sql, p) => { const m = await err(sql, p); ok(n, m === null, 'got: ' + m); };
 await db.exec(`
@@ -151,8 +154,7 @@ for (let r = 0; r < 9; r++) {
     const La = (await q('select boards from lineups where fixture_id=$1 and team_id=$2', [f.id, f.away_team]))[0].boards;
     for (let b = 0; b < 4; b++) {
       const o = outcome(Lh[b], La[b]), byKP = Lh[b] === OP.id || La[b] === OP.id;
-      await as(byKP ? KPm : ORG);
-      const m = await err('select report_result($1,$2,$3)', [f.id, b, o]);
+      let m; if (byKP) m = await recErr(f.id, b, o); else { await as(ORG); m = await err('select report_result($1,$2,$3)', [f.id, b, o]); }
       if (m) ok(`R${r + 1} result ${f.slot}/${b}${byKP ? ' (OP as player)' : ''}`, false, m);
     }
   }
@@ -167,8 +169,8 @@ for (let r = 0; r < 9; r++) {
     const bJ = (await q('select boards from lineups where fixture_id=$1 and team_id=$2', [dj.id, T('J').id]))[0].boards, vb = bJ.indexOf(VI.id);
     const other = [0, 1, 2, 3].find(b => b !== vb);
     await as(VIm);
-    await expectErr(`R${r + 1} Team D v Team J: SH cannot change a result on another board there`, 'select report_result($1,$2,$3)', [dj.id, other, 'D'], /Only the two players|host/);
-    if (vb >= 0) await expectOk(`R${r + 1} Team D v Team J: SH records his own board as a player`, 'select report_result($1,$2,$3)', [dj.id, vb, (await q('select outcome from results where fixture_id=$1 and board=$2', [dj.id, vb]))[0].outcome]);
+    await expectErr(`R${r + 1} Team D v Team J: SH cannot change a result on another board there`, 'select report_result($1,$2,$3)', [dj.id, other, 'D'], /Paste the Lichess game link/);
+    if (vb >= 0) { const o = (await q('select outcome from results where fixture_id=$1 and board=$2', [dj.id, vb]))[0].outcome; await su(); await db.query('delete from results where fixture_id=$1 and board=$2', [dj.id, vb]); /* 022: a checked result never replaces an unchecked one */ const mv = await recErr(dj.id, vb, o); ok(`R${r + 1} Team D v Team J: SH's own board is recorded as a checked result`, mv === null, mv); }
     await as(KPm);
     await expectErr(`R${r + 1} Team D v Team J: OP cannot set a forfeit there`, "update fixtures set forfeit='h' where id=$1", [dj.id]);
   }
