@@ -1,7 +1,7 @@
 // Module fixtures-rounds (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
 import { store, me, LG, S } from './state.js';
-import { $, esc, RES, RES_TXT, ui, active, hasMock, rl, anyFixtures, fmtDate, dayLabel, fmtSlot, agreeText, deadline, roundDays, teamId, myTeam, canReport, dot, emptySl } from './core.js';
+import { $, esc, RES, RES_TXT, ui, active, hasMock, rl, anyFixtures, fmtDate, dayLabel, fmtSlot, agreeText, deadline, roundDays, teamId, myTeam, canReport, dot, emptySl, say } from './core.js';
 import { act, header, href, until, render, confirmTwice } from './ui-shell.js';
 import { forfeitBlock } from './results-standings.js';
 
@@ -129,7 +129,9 @@ export async function click(a, el, e) {
     return act(async () => { await store.createFixtures(rows, [{ season_id: LG.season.id, round }]); ui.mock = true; ui.r = m; }, `Mock round ${m + 1} added. Set its two playing days and colours below.`);
   }
   if (a === 'delmock') {
-    const m = LG.mock.fixtures.length - 1;
+    // The round comes from the button, not from the list now: delete the round the person clicked, or nothing.
+    const m = +el.dataset.m;
+    if (m !== LG.mock.fixtures.length - 1) { say(`Mock round ${m + 1} is no longer the last one. Nothing was deleted.`, true); render(); return; }
     if (!confirmTwice(el, `Tap again: deletes Mock round ${m + 1} with its lineups and results`)) return;
     return act(async () => { await store.deleteRound(LG.season.id, m + R.MOCK_BASE); ui.mock = false; ui.r = -1; }, `Mock round ${m + 1} deleted.`);
   }
