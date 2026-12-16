@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
       const f = (await db.from('fixtures').select('id, season_id, round, colour, home_team, away_team').eq('id', fixtureId).maybeSingle()).data;
       if (!f) return { error: 'Match not found.' };
       const [s, r, l] = await Promise.all([
-        db.from('seasons').select('time_control, team_size, league_boards').eq('id', f.season_id).single(),
+        db.from('seasons').select('time_control, team_size, league_boards, playoff_board_points').eq('id', f.season_id).single(),
         db.from('rounds').select('day1, day2').eq('season_id', f.season_id).eq('round', f.round).maybeSingle(),
         db.from('lineups').select('team_id, boards').eq('fixture_id', fixtureId),
       ]);

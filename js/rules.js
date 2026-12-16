@@ -1,3 +1,6 @@
+import { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, playoffColourSplit, playoffWhiteBoards } from '../supabase/functions/_shared/lichess-check.js';
+export { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, playoffColourSplit, playoffWhiteBoards };
+
 // League rules. Pure functions, no DOM, no network.
 // All functions read a season state S built by buildState() in data.js:
 //   S.season  {id,name,slug,status,cfg:{jokers,cdSwaps,subs},latePenalty,bp:[4,3.5,3,2.5],bonusPlaces:[4,4,2,2,1,1,0,0],
@@ -50,8 +53,13 @@ export const resting = (S, r) => S.teams.map((_, t) => t).filter(t => !(S.fixtur
 export const boardMinLimit = (nTeams, teamSize = 6, legs = 1) => Math.max(0, Math.floor(leagueMatches(nTeams, legs) / teamSize));
 // Default league board points for B boards: board k (1-based) = B - 0.5 (k - 1). 4 boards: 4, 3.5, 3, 2.5.
 export const defaultLeaguePoints = (boards = 4) => Array.from({ length: boards }, (_, k) => boards - 0.5 * k);
-// Default playoff board points for a team size n: board k = n - 0.5 (k - 1), for example 6 -> 6,5.5,5,4.5,4,3.5 (rule of 12 Dec 2026).
-export const defaultPlayoffPoints = (size = 6) => defaultLeaguePoints(size);
+// Default playoff board points are re-exported from lichess-check.js: board k = n - 0.5 (k - 1),
+// with +0.5 on the last board for n = 6 and n = 10 (PO-6, 17 Dec 2026), e.g. 6 -> 6,5.5,5,4.5,4,4 (sum 29).
+// Error message when playoff board points have no equal White/Black split, or null if balanced.
+export const playoffSplitError = pts => {
+  const s = playoffColourSplit(pts);
+  return s.ok ? null : `No equal White/Black split: closest is ${fmt(s.low)} vs ${fmt(s.high)}.`;
+};
 
 // Circle-method round robin. Returns rounds of {h,a} team indexes.
 // Even n: n - 1 rounds of n / 2 matches. Odd n: a phantom team is added and the team drawn against it rests (no match),
@@ -75,10 +83,12 @@ export function roundRobin(n, legs = 1) {
 
 export const bonusPts = (S, place) => (place ? S.season.bonusPlaces[place - 1] ?? 0 : 0);
 
-// Colour code 1: home team is White on boards 1 and 4, Black on 2 and 3. Code 2: reverse.
-// From board 5 on (playoffs, and league matches with 6 or more boards), code 1 gives the home team Black on board 5,
-// White on 6, Black on 7, White on 8, and so on (b is 0-based: White on every odd b from 4).
-export const homeWhite = (f, b) => (f.col === 1) === (b < 4 ? b === 0 || b === 3 : b % 2 === 1);
+// Colour code 1: in league and mock matches, home team is White on boards 1 and 4, Black on 2 and 3,
+// then Black on 5, White on 6, Black on 7, White on 8, and so on (b is 0-based: White on every odd b from 4).
+// In playoffs (pass playoffPoints, the season's playoff board points), code 1 gives the home team White
+// on the deterministic balanced White set W so White and Black board points are equal (PO-6, 17 Dec 2026).
+// Code 2: reverse.
+export const homeWhite = (f, b, playoffPoints = null) => boardHomeIsWhite(f.col, b, playoffPoints);
 
 export const fixIdx = (S, t, r) => S.fixtures[r].findIndex(f => f.h === t || f.a === t);
 export const abCount = (S, b) => b.filter(x => x && grp(S.pm[x]) === 'AB').length;
@@ -951,5 +961,3 @@ export function buildSel({ r, mock, t, tab } = {}) {
 }
 // A game link is shown and saved only when it starts with https://lichess.org/ (same rule as the database check).
 export const safeGameUrl = u => (typeof u === 'string' && /^https:\/\/lichess\.org\//.test(u.trim()) ? u.trim() : '');
-// Checked results (BT-2): the same module runs in the Edge Function report-result, in the demo store and in tests.
-export { lichessGameId, checkGame, boardHomeIsWhite } from '../supabase/functions/_shared/lichess-check.js';

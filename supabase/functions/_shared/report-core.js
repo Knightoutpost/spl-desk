@@ -1,5 +1,5 @@
 // Logic of the Edge Function report-result. Plain ES module; the dependencies are injected so Node tests can fake them.
-import { lichessGameId, checkGame, checkTiebreakGame, boardHomeIsWhite } from './lichess-check.js';
+import { lichessGameId, checkGame, checkTiebreakGame, boardHomeIsWhite, defaultPlayoffPoints } from './lichess-check.js';
 
 const IST_MS = 330 * 60000;
 const day = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, +String(d).slice(8, 10));
@@ -16,7 +16,8 @@ export function buildBoard(rows, board) {
   const hid = home.boards?.[board], aid = away.boards?.[board];
   if (!hid || !aid) return { error: 'There is no game on this board.' };
   const li = id => people.find(p => p.id === id)?.lichess;
-  const homeIsWhite = boardHomeIsWhite(f.colour, board), hl = li(hid), al = li(aid);
+  const poPts = f.round >= 100 ? (s.playoff_board_points || defaultPlayoffPoints(Number(s.team_size ?? 6))) : null;
+  const homeIsWhite = boardHomeIsWhite(f.colour, board, poPts), hl = li(hid), al = li(aid);
   if (!hl || !al) return { error: 'A player of this board has no Lichess username.' };
   // No playing days: no time window, so an old game between the same players would pass (review of PR #43, 2026-12-16).
   if (!round?.day1 || !round?.day2) return { error: 'This round has no playing days yet. Ask a host to record this result.' };

@@ -48,9 +48,9 @@ ok('default league points: 4 boards = 4, 3.5, 3, 2.5', R.defaultLeaguePoints(4).
 ok('default league points: 6 boards = 6 .. 3.5', R.defaultLeaguePoints(6).join() === '6,5.5,5,4.5,4,3.5');
 ok('default league points: 8 boards = 8 .. 4.5', R.defaultLeaguePoints(8).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 ok('default playoff points: 4 players', R.defaultPlayoffPoints(4).join() === '4,3.5,3,2.5');
-ok('default playoff points: 6 players = 6 .. 3.5', R.defaultPlayoffPoints(6).join() === '6,5.5,5,4.5,4,3.5');
+ok('default playoff points: 6 players = 6 .. 4, 4', R.defaultPlayoffPoints(6).join() === '6,5.5,5,4.5,4,4');
 ok('default playoff points: 8 players = 8 .. 4.5', R.defaultPlayoffPoints(8).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
-ok('default playoff points: 10 players start at 10', R.defaultPlayoffPoints(10).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,5.5');
+ok('default playoff points: 10 players start at 10 (last +0.5)', R.defaultPlayoffPoints(10).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6');
 ok('league board options: 4 for 4 and 6 players; 4 or players - 2 from 8', R.leagueBoardOptions(4).join() === '4' && R.leagueBoardOptions(6).join() === '4' && R.leagueBoardOptions(8).join() === '4,6'
   && R.leagueBoardOptions(10).join() === '4,8' && R.leagueBoardOptions(12).join() === '4,10');
 ok('colour 1, 6 league boards: home White on 1, 4 and 6 (playoff pattern)', [0, 1, 2, 3, 4, 5].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true,false,true');
@@ -220,7 +220,7 @@ const demoRoster = (n, size, tag = 'd') => [...Array(n).keys()].flatMap(t => [..
   ok('demo: league boards 4 -> 6 in setup sets 6 .. 3.5', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '6,5.5,5,4.5,4,3.5');
   await store.updateSeason(s6.id, { team_size: 10 });
   { const x = (await store.listSeasons()).find(y => y.id === s6.id);
-    ok('demo: team size 8 -> 10 resets the league boards to 4 (6 no longer fits), the league points and the playoff points', x.league_boards === 4 && x.board_points.join() === '4,3.5,3,2.5' && x.playoff_board_points.join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,5.5'); }
+    ok('demo: team size 8 -> 10 resets the league boards to 4 (6 no longer fits), the league points and the playoff points', x.league_boards === 4 && x.board_points.join() === '4,3.5,3,2.5' && x.playoff_board_points.join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6'); }
   await store.updateSeason(s6.id, { league_boards: 8 });
   ok('demo: 10 players, 8 league boards: points 8 .. 4.5', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '8,7.5,7,6.5,6,5.5,5,4.5');
   await store.updateSeason(s6.id, { team_size: 4, league_boards: 4 });
@@ -305,8 +305,9 @@ grant usage on schema auth to anon, authenticated;
 grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
-// The migration alone is safe to run again on top of the schema (idempotent).
+// The migration alone is safe to run again on top of the schema (idempotent); then re-apply 024 which updates default_playoff_points.
 { let m = null; try { await db.exec(fs.readFileSync(new URL('../supabase/migrations/009_odd_teams_boards.sql', import.meta.url), 'utf8')); } catch (e) { m = e.message; } ok('migration 009 runs again without error', m === null, String(m)); }
+await db.exec(fs.readFileSync(new URL('../supabase/migrations/024_playoff_colour_balance.sql', import.meta.url), 'utf8'));
 const ORG = 'org@x.com';
 await db.exec(`insert into hosts (email, permanent) values ('${ORG}', true)`);
 await as(ORG);
@@ -366,7 +367,7 @@ ok('db: league boards 4 -> 6 sets 6 .. 3.5', (await q("select board_points b fro
 await expectOk('db: team size 8 -> 10 in setup (league boards 6 no longer fit)', "update seasons set team_size=10 where slug='lb6'");
 {
   const x = (await q("select league_boards lb, board_points b, playoff_board_points p from seasons where slug='lb6'"))[0];
-  ok('db: ... league boards back to 4, league points 4 .. 2.5, playoff points 10 .. 5.5', x.lb === 4 && x.b.map(Number).join() === '4,3.5,3,2.5' && x.p.map(Number).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,5.5');
+  ok('db: ... league boards back to 4, league points 4 .. 2.5, playoff points 10 .. 6, 6', x.lb === 4 && x.b.map(Number).join() === '4,3.5,3,2.5' && x.p.map(Number).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6');
 }
 await db.query("update seasons set league_boards=8 where slug='lb6'");
 ok('db: 10 players, 8 league boards: points 8 .. 4.5', (await q("select board_points b from seasons where slug='lb6'"))[0].b.map(Number).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
