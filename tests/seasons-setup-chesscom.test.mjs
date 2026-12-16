@@ -31,6 +31,11 @@ const rows = (tag, extra = () => {}) => {
   ok('parser: header ChessCom accepted', p.rows && p.rows[0].chesscom === 'cc_one' && p.rows[0].captain === true, JSON.stringify(p));
   p = R.parseRoster('Team 01, N1, li_one, A, one@example.test, , , x!');
   ok('parser: bad Chess.com username named', /bad Chess\.com username "x!"/.test(p.error || ''), p.error);
+  // Review of PR #41, 2026-12-16: a header without a Chess.com column turns column 8 off.
+  p = R.parseRoster('Team,Player,Lichess,Pot,Email,Role,Telegram,Note\nTeam 01, N1, li_one, A, one@example.test, c, , note');
+  ok('parser: header without Chess.com: column 8 not read', p.rows && p.rows[0].chesscom === '', JSON.stringify(p.rows));
+  p = R.parseRoster(`${head}\nTeam 01, N1, li_one, A, one@example.test, c, , CC_X\nTeam 01, N2, li_two, C, two@example.test, , , cc_x`);
+  ok('parser: same Chess.com ID twice in one paste refused', (p.problems || []).some(x => /Chess\.com ID cc_x is used twice/.test(x)), JSON.stringify(p.problems));
 }
 
 // ---------------------------------------------------------------- database
@@ -83,6 +88,8 @@ ok('db: bad ID refused', /not valid/.test((await imp(rows('d', (r, t, k) => { if
   ok('demo: ID of another person refused, names the ID', /Chess\.com ID cc_beta already belongs to Lichess ID e_t1_p1/.test(dm || ''), dm);
   const st = await store.loadSeason(s.id);
   ok('demo: old roster kept after the refusal', st.teams.length === 4 && st.teams.every(t => t.players.length === 4));
+  const dd = await msg(() => store.importRoster(s.id, rows('e', (r, t, k) => { if (t === 3 && k <= 1) r.chesscom = k ? 'CC_Dup' : 'cc_dup'; })));
+  ok('demo: same ID twice in one roster refused', /cc_dup is used twice/.test(dd || ''), dd);
   ok('demo: bad ID refused', /not valid/.test((await msg(() => store.importRoster(s.id, rows('e', (r, t, k) => { if (t === 3 && k === 0) r.chesscom = 'x!'; })))) || ''));
 }
 

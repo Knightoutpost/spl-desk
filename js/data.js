@@ -852,6 +852,7 @@ export function demoStore() {
       if (re) fail(re);
       // Same role and email checks as import_roster() in the database (migration 010).
       if (rows.some(r => r.host) && !isAdmin()) fail('Only an organizer can make a player a host in the roster. Remove "host" from the Role column.');
+      const ccSeen = new Map();
       for (const r of rows) {
         if (r.captain && r.vice) fail(`${r.name} is marked as captain and vice-captain. Pick one.`);
         const em = (r.email || '').toLowerCase(), li = r.lichess.toLowerCase();
@@ -864,6 +865,8 @@ export function demoStore() {
           if (!/^[a-z0-9_-]{3,25}$/.test(cc)) fail(`The Chess.com ID "${cc}" of ${r.name} is not valid. Use 3 to 25 letters, digits, "_" or "-".`);
           const own = db.people.find(p => p.chesscom === cc);
           if (own && own.lichess !== li) fail(`The Chess.com ID ${cc} already belongs to Lichess ID ${own.lichess}. One Chess.com ID per player.`);
+          if (ccSeen.has(cc) && ccSeen.get(cc) !== li) fail(`The Chess.com ID ${cc} is used twice in the roster. One Chess.com ID per player.`);
+          ccSeen.set(cc, li);
         }
       }
       db.fixtures = db.fixtures.filter(f => f.season_id !== sid);
