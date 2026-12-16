@@ -899,12 +899,22 @@ export function demoStore() {
       if (re) fail(re);
       // Same role and email checks as import_roster() in the database (migration 010).
       if (rows.some(r => r.host) && !isAdmin()) fail('Only an organizer can make a player a host in the roster. Remove "host" from the Role column.');
+      const ccSeen = new Map();
       for (const r of rows) {
         if (r.captain && r.vice) fail(`${r.name} is marked as captain and vice-captain. Pick one.`);
         const em = (r.email || '').toLowerCase(), li = r.lichess.toLowerCase();
         const other = em && db.contacts.find(c => c.email === em && db.people.find(p => p.id === c.person_id)?.lichess !== li);
         if (other) fail(`The email ${em} already belongs to Lichess ID ${db.people.find(p => p.id === other.person_id).lichess}. One email per player.`);
         if (r.host && !em) fail(`${r.name} is marked as host but has no email. A host signs in with an email.`);
+        // Same Chess.com check as import_roster() in the database (migration 021).
+        const cc = String(r.chesscom || '').trim().toLowerCase();
+        if (cc) {
+          if (!/^[a-z0-9_-]{3,25}$/.test(cc)) fail(`The Chess.com ID "${cc}" of ${r.name} is not valid. Use 3 to 25 letters, digits, "_" or "-".`);
+          const own = db.people.find(p => p.chesscom === cc);
+          if (own && own.lichess !== li) fail(`The Chess.com ID ${cc} already belongs to Lichess ID ${own.lichess}. One Chess.com ID per player.`);
+          if (ccSeen.has(cc) && ccSeen.get(cc) !== li) fail(`The Chess.com ID ${cc} is used twice in the roster. One Chess.com ID per player.`);
+          ccSeen.set(cc, li);
+        }
       }
       db.fixtures = db.fixtures.filter(f => f.season_id !== sid);
       db.rounds = db.rounds.filter(f => f.season_id !== sid);
@@ -916,6 +926,7 @@ export function demoStore() {
         const li = r.lichess.toLowerCase();
         let p = db.people.find(x => x.lichess === li);
         if (!p) { p = { id: uid(), name: r.name, lichess: li }; db.people.push(p); } else p.name = r.name;
+        if (r.chesscom && String(r.chesscom).trim()) p.chesscom = String(r.chesscom).trim().toLowerCase();
         if (r.email || r.telegram) {
           let c = db.contacts.find(x => x.person_id === p.id);
           if (!c) { c = { person_id: p.id }; db.contacts.push(c); }

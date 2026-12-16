@@ -347,6 +347,11 @@ export const expectedScore = (r, o) => 1 / (1 + 10 ** ((o - r) / 400));
 // formRows returns every rated player (plus may be negative: for checks only, never shown).
 // hotForm keeps plus > 0. Order: plus, then games, then name. Returns at most `top` rows.
 export const hotForm = (S, top = 10) => formRows(S).filter(x => x.plus > 0.005).slice(0, top);
+// Hot form shows from round 3 (user decision RS-6, 15 Dec 2026): after one or two games the plus is mostly noise.
+// Open when rounds 1 and 2 are closed (round 3 is active), or when the season is completed.
+export const HOT_FORM_FROM_ROUND = 3;
+export const hotFormOpen = S => S.season.status === 'completed'
+  || S.fixtures.filter((_, r) => S.rounds?.[r]?.closed).length >= HOT_FORM_FROM_ROUND - 1;
 export function formRows(S) {
   const rows = {};
   const row = (pid, t) => (rows[pid] ||= { id: pid, name: S.pm[pid]?.name || '?', t, team: S.teams[t]?.name || '', pot: S.pm[pid]?.pot || '', rating: S.pm[pid]?.rating, G: 0, BP: 0, xBP: 0, opp: 0 });
@@ -484,7 +489,8 @@ export const activeRound = S => {
   return k < 0 ? Math.max(0, S.fixtures.length - 1) : k;
 };
 
-// Roster text: one player per line: team, player, lichess, pot[, email[, captain[, telegram]]]
+// Roster text: one player per line: team, player, lichess, pot[, email[, role[, telegram[, chess.com]]]]
+// Chess.com ID (optional): column 8, or the column whose header names chess.com / chesscom. A header row without it: no Chess.com column.
 // Columns are separated by commas, or by tabs (rows copied from Google Sheets or Excel).
 // The captain column is "c", "y", "yes", "captain" or "true". Telegram is the @username, with or without "@".
 // Role column (6): any of c / captain / yes (captain), vc / vice (vice-captain), host (host of this season),
@@ -505,16 +511,21 @@ export function parseRole(v) {
 // opts = {teamSize, nTeams, requireEmail}. The app sets requireEmail: a player signs in with this email (user rule, 13 Dec 2026).
 export function parseRoster(text, opts = {}) {
   const rows = [], problems = [];
+  let ccCol = 7;
   text.split(/\r?\n/).forEach((line, n) => {
     // Commas, or tabs when the rows are pasted from a spreadsheet.
     const c = line.split(line.includes('\t') ? '\t' : ',').map(x => x.trim());
-    if (c.length < 4 || !c[0] || c[3].toLowerCase() === 'pot') return;
+    // A header row sets the Chess.com column. A header without one turns the column off, so extra columns are never read as IDs.
+    if (c.length >= 4 && c[3].toLowerCase() === 'pot') { ccCol = c.findIndex(x => /^chess\.?com/i.test(x)); return; }
+    if (c.length < 4 || !c[0]) return;
     const at = `Line ${n + 1}`, pot = c[3].toUpperCase(), role = parseRole(c[5]);
     if (!/^[ABCD]$/.test(pot)) problems.push(`${at}: unknown pot "${c[3]}". Use A, B, C or D. (Unknown pot on line: ${line})`);
     if (!/^[A-Za-z0-9_-]{2,30}$/.test(c[2])) problems.push(`${at}: bad Lichess username "${c[2]}". (Bad Lichess username on line: ${line})`);
+    const cc = (c[ccCol] || '').toLowerCase();
+    if (cc && !/^[a-z0-9_-]{3,25}$/.test(cc)) problems.push(`${at}: bad Chess.com username "${c[ccCol]}". Use 3 to 25 letters, digits, "_" or "-", or leave it empty.`);
     if (role.bad) problems.push(`${at}: unknown role "${role.bad}". Use c, vc or host.`);
     rows.push({ line: n + 1, team: c[0], name: c[1], lichess: c[2], pot, email: (c[4] || '').toLowerCase(),
-      captain: role.captain, vice: role.vice, host: role.host, telegram: (c[6] || '').replace(/^@/, '') });
+      captain: role.captain, vice: role.vice, host: role.host, telegram: (c[6] || '').replace(/^@/, ''), chesscom: cc });
   });
   if (problems.length) return { error: problems[0], problems };
   if (!rows.length) return { error: 'Paste the roster first.', problems: ['Paste the roster first.'] };
@@ -529,7 +540,7 @@ export const validateRoster = (rows, opts = {}) => rosterProblems(rows, opts)[0]
 // Every roster problem, in this order: repeated IDs and emails, missing emails, team count, team size, roles.
 // Half of each team comes from pots A/B and half from pots C/D.
 export function rosterProblems(rows, { teamSize: size = 6, nTeams = null, requireEmail = false } = {}) {
-  const out = [], teams = new Map(), seen = new Map(), mails = new Map(), at = r => (r.line ? `Line ${r.line}` : r.name);
+  const out = [], teams = new Map(), seen = new Map(), mails = new Map(), ccs = new Map(), at = r => (r.line ? `Line ${r.line}` : r.name);
   for (const r of rows) {
     const k = r.lichess.toLowerCase();
     if (seen.has(k)) out.push(`${r.lichess} appears twice (${at(seen.get(k))} and ${at(r)}).`);
@@ -537,6 +548,9 @@ export function rosterProblems(rows, { teamSize: size = 6, nTeams = null, requir
     const m = (r.email || '').toLowerCase();
     if (m && mails.has(m)) out.push(`${at(mails.get(m))} and ${at(r)}: the email ${m} is used twice. One email per player.`);
     else if (m) mails.set(m, r);
+    const cc = String(r.chesscom || '').trim().toLowerCase();
+    if (cc && ccs.has(cc)) out.push(`${at(ccs.get(cc))} and ${at(r)}: the Chess.com ID ${cc} is used twice. One Chess.com ID per player.`);
+    else if (cc) ccs.set(cc, r);
     if (m && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)) out.push(`${at(r)} (${r.name}): "${m}" is not an email address.`);
     if (!m && requireEmail) out.push(`${at(r)} (${r.name}): no email. Every player needs the email they sign in with.`);
     if (!m && r.host) out.push(`${at(r)} (${r.name}) is marked as host but has no email. A host signs in with an email.`);

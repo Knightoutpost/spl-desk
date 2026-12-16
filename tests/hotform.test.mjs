@@ -43,6 +43,25 @@ const all = { h0: 1500, h1: 1500, h2: 1400, h3: 1800, a0: 1500, a1: 1900, a2: 14
 ok('hotForm: a game counts only when both players have a rating', R.formRows(mkS({ ratings: { ...all, a0: null } })).find(x => x.id === 'h0') === undefined);
 ok('hotForm: no ratings at all = empty', R.hotForm(mkS()).length === 0);
 ok('hotForm: a forfeit match does not count', R.formRows(mkS({ ratings: all, ff: 'h' })).length === 0);
+
+// Hot form shows from round 3 (RS-6, 15 Dec 2026): open when 2 league rounds are closed, or the season is completed.
+{
+  const st = (closed, status = 'active') => {
+    const S = mkS({ ratings: all });
+    S.season.status = status;
+    S.fixtures = [0, 1, 2, 3].map(() => S.fixtures[0]);
+    S.rounds = closed.map(c => ({ day1: '2026-01-03', day2: '2026-01-04', closed: c }));
+    return S;
+  };
+  ok('hotFormOpen: from round 3', R.HOT_FORM_FROM_ROUND === 3);
+  ok('hotFormOpen: round 1 active: hidden', !R.hotFormOpen(st([false, false, false, false])));
+  ok('hotFormOpen: round 2 active (1 closed): hidden', !R.hotFormOpen(st([true, false, false, false])));
+  ok('hotFormOpen: round 3 active (2 closed): shown', R.hotFormOpen(st([true, true, false, false])));
+  ok('hotFormOpen: later rounds: shown', R.hotFormOpen(st([true, true, true, false])));
+  ok('hotFormOpen: season completed: shown even with fewer closed rounds', R.hotFormOpen(st([true, false, false, false], 'completed')));
+  ok('hotFormOpen: season in setup: hidden', !R.hotFormOpen(st([false, false, false, false], 'setup')));
+  ok('hotFormOpen: no rounds yet: hidden', !R.hotFormOpen({ ...st([]), rounds: [] }));
+}
 ok('hotForm: "neither played" and empty results do not count', R.formRows(mkS({ ratings: all, res: ['X', '', 'X', ''] })).length === 0);
 ok('hotForm: nobody above (all draws at equal ratings) = empty', R.hotForm(mkS({ ratings: { h0: 1500, h1: 1500, h2: 1500, h3: 1500, a0: 1500, a1: 1500, a2: 1500, a3: 1500 }, res: ['D', 'D', 'D', 'D'] })).length === 0);
 

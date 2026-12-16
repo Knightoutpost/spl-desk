@@ -105,7 +105,7 @@ export function vSetup() {
   ${N ? `<h3 id="su-fixtures">Fixtures</h3>${!S.fixtures.length ? `<p class="sub">Generate a ${s.legs === 2 ? 'double' : 'single'} round robin: ${R.leagueRounds(N, s.legs)} rounds.${N % 2 ? ' With an odd number of teams one team rests in each round.' : ''} ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first with home and away swapped.' : ''} Then set each round's two playing days and each match's colour code from the colour table.</p><div class="row"><button data-act="genfix">Generate fixtures</button></div>` : `<p class="sub">Colour 1: first-listed team is White on boards ${whiteBoards(s.leagueBoards)}. Colour 2: the reverse. Each round has two playing days. The Telegram bot reads results and sends reminders only on those days.</p>${setup ? '<div class="row"><button class="ghost" data-act="regenfix">Delete and regenerate fixtures</button></div>' : ''}
     ${fixtureRows(S, done)}`}` : ''}
   ${N && !done ? `<h3 id="su-mock">Mock rounds</h3><p class="sub">Practice rounds before the league starts, normally 2. Taking part is optional for teams and players. Teams are paired at random. Mock results show on Fixtures → Mock rounds and never count in the league table. Starting the season closes all mock rounds.</p>
-    <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
+    <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock" data-m="${S.mock.fixtures.length - 1}">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
   ${setup && me.allSeasons ? `<h3 id="su-danger">Danger zone</h3><p class="sub">Deleting a season removes its teams, fixtures and results for good. Download the backup first.</p><div class="row"><button class="ghost danger" data-act="delseason">Delete this season</button></div>` : ''}
@@ -123,14 +123,14 @@ export function ratingsBox(s, done) {
 }
 
 // Roster import in 3 steps: paste, check, import (user request, 13 Dec 2026). Nothing is imported until the check passes.
-export const ROSTER_HEAD = 'Team,Player,Lichess,Pot,Email,Role,Telegram';
+export const ROSTER_HEAD = 'Team,Player,Lichess,Pot,Email,Role,Telegram,Chess.com';
 export function rosterBox(s, others) {
   const st = ui.rc ? (ui.rc.error ? 2 : 3) : 1;
   const step = (n, t) => `<span class="${n < st || (n === 3 && ui.rcDone) ? 'ok' : n === st ? 'on' : ''}">${n} ${t}</span>`;
   return `<div class="steps" aria-label="Roster import steps">${step(1, 'Paste')}${step(2, 'Check')}${step(3, 'Import')}</div>
-  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username</b>. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email: it is the address the sign-in link goes to. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
+  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username, Chess.com username</b>. The Telegram and Chess.com columns are optional. An empty Chess.com column keeps the ID already saved for that player; an ID that belongs to another player is refused. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email: it is the address the sign-in link goes to. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
   <p class="sub">This season: ${s.nTeams ? `<b>${s.nTeams} teams × ${s.teamSize} players = ${s.nTeams * s.teamSize} players</b>` : `at least 4 teams of ${s.teamSize} players`}, each team ${s.teamSize / 2} A/B and ${s.teamSize / 2} C/D. Importing replaces this season's roster and fixtures.</p>
-  <textarea id="csv" rows="10" placeholder="Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav">${esc(ui.csv || '')}</textarea>
+  <textarea id="csv" rows="10" placeholder="Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc">${esc(ui.csv || '')}</textarea>
   <div class="row"><button data-act="rcheck">Check roster</button><button class="ghost" data-act="rtemplate">Download template</button>${others.length ? `<select id="copyfrom" aria-label="Season to copy from">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="ghost" data-act="copyroster">Copy roster from that season</button>` : ''}</div>
   <div id="rcheck">${rosterCheck(s)}</div>`;
 }
@@ -186,7 +186,7 @@ export async function click(a, el, e) {
   }
   if (a === 'rsetn') return act(async () => { await store.updateSeason(S.season.id, { n_teams: +el.dataset.n }); ui.rc = null; }, `This season now has ${el.dataset.n} teams. Tap Check roster again.`);
   if (a === 'rtemplate') {
-    const ex = ['Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav', 'Rook Lift, Neha, neha22, C, neha@example.com, vc, ', 'Rook Lift, Ravi, ravi7, B, ravi@example.com, host, '];
+    const ex = ['Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc', 'Rook Lift, Neha, neha22, C, neha@example.com, vc, , ', 'Rook Lift, Ravi, ravi7, B, ravi@example.com, host, , '];
     const a2 = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([ROSTER_HEAD + '\n' + ex.join('\n') + '\n'], { type: 'text/csv' })), download: 'spl-roster-template.csv' });
     a2.click(); URL.revokeObjectURL(a2.href); return;
   }
