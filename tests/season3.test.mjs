@@ -391,8 +391,8 @@ const kc = (await q('select tiebreak_candidates($1,$2,0) c', [F.id, fh]))[0].c;
 ok('E6: the replacement (0 league games) is the only tiebreak candidate of his team', kc.length === 1 && kc[0] === ids[66], JSON.stringify(kc));
 ok('E6: the replacement has 0 league games in app and database', R.leagueGames(LP, ids[66]) === 0 && (await q('select league_games($1,$2) g', [sid, ids[66]]))[0].g === 0);
 await pickTb(F, 0);
-await as(emailOf[ids[66]]);
-await expectOk('E6: the replacement records his drawn tiebreak game 1', "select report_tiebreak($1,0,'D')", [F.id]);
+await as(SH);   // BT-4: only a host calls report_tiebreak
+await expectOk('E6: the host records the drawn tiebreak game 1 of the replacement', "select report_tiebreak($1,0,'D')", [F.id]);
 LP = await loadLG();
 await pickTb(F, 1);
 const g1 = (await q('select home_person from tiebreaks where fixture_id=$1 and game=1', [F.id]))[0]?.home_person;

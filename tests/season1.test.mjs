@@ -291,8 +291,9 @@ for (const t of [E.home_team, E.away_team]) {
   ok(`${tm(t).name}: two players share the fewest league games, so the captain picks`, js.length === 2, js.length);
   if (js.length > 1) {
     const notCand = tp[t].map(p => p.id).find(id => !js.includes(id));
-    await as(capEmail(tm(t)));
+    await as(HOST);   // BT-4: only a host calls report_tiebreak; members post a Lichess link (see tiebreak-checked.test.mjs)
     await expectErr(`${tm(t).name}: the tiebreak result waits for the captain's pick`, 'select report_tiebreak($1,0,$2)', [E.id, 'D'], /pick the tiebreak player/);
+    await as(capEmail(tm(t)));
     await expectErr(`${tm(t).name}: a player with more league games cannot be picked`, 'select set_tiebreak_player($1,$2,0,$3)', [E.id, t, notCand], /fewest league games/);
     await expectOk(`${tm(t).name}: captain picks the tiebreak player`, 'select set_tiebreak_player($1,$2,0,$3)', [E.id, t, js[js.length - 1]]);
   }

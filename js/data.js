@@ -3,7 +3,7 @@
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
 import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 import * as R from './rules.js';
-import { reportCore, buildBoard } from '../supabase/functions/_shared/report-core.js';
+import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak } from '../supabase/functions/_shared/report-core.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
 export function buildState(rows) {
@@ -97,7 +97,7 @@ export function buildState(rows) {
   // Playoff tiebreak games and Destiny Swaps.
   (rows.tiebreaks || []).forEach(y => {
     const x = at(y.fixture_id);
-    if (x) (PO.tiebreaks[x.r + '|' + x.i] ||= [])[y.game] = { hp: y.home_person || '', ap: y.away_person || '', res: y.outcome || '' };
+    if (x) (PO.tiebreaks[x.r + '|' + x.i] ||= [])[y.game] = { hp: y.home_person || '', ap: y.away_person || '', res: y.outcome || '', url: y.game_url || '', checked: !!y.checked_at };
   });
   (rows.destiny || []).forEach(y => { const x = at(y.fixture_id); if (x) PO.destiny.push({ t: tIdx[y.team_id], r: x.r, i: x.i, a: y.board_a, b: y.board_b }); });
   // Players who left the team, and their replacements (in = null until the host adds one).
@@ -166,6 +166,16 @@ export async function supabaseStore(url, key) {
   const sb = createClient(url, key);
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   const inFx = (q, ids) => (ids.length ? q.in('fixture_id', ids) : q.eq('fixture_id', '00000000-0000-0000-0000-000000000000'));
+  // A member who is not a host posts the Lichess link. The Edge Function report-result checks the game and saves the result (migrations 022 and 023).
+  const checkedCall = async body => {
+    const { data, error } = await sb.functions.invoke('report-result', { body });
+    if (error) {
+      let reason = ''; try { reason = (await error.context.json()).reason; } catch (e) { /* no body */ }
+      throw new Error(reason || 'The result could not be checked. Try again in a minute.');
+    }
+    if (!data?.ok) throw new Error(data?.reason || 'The result could not be checked.');
+    return data;
+  };
 
   return {
     demo: false,
@@ -233,16 +243,9 @@ export async function supabaseStore(url, key) {
     async substitute(fixture, team, board, inId) { ok(await sb.rpc('make_substitution', { p_fixture: fixture, p_team: team, p_board: board, p_in: inId })); },
     async setSlots(fixture, team, board, times) { ok(await sb.rpc('set_slots', { p_fixture: fixture, p_team: team, p_board: board, p_times: times })); },
     async reportResult(fixture, board, outcome, url) { ok(await sb.rpc('report_result', { p_fixture: fixture, p_board: board, p_outcome: outcome, p_url: url || null })); },
-    // A member who is not a host posts the Lichess link. The Edge Function report-result checks the game and saves the result (migration 022).
-    async reportCheckedResult(fixture, board, url) {
-      const { data, error } = await sb.functions.invoke('report-result', { body: { fixtureId: fixture, board, url } });
-      if (error) {
-        let reason = ''; try { reason = (await error.context.json()).reason; } catch (e) { /* no body */ }
-        throw new Error(reason || 'The result could not be checked. Try again in a minute.');
-      }
-      if (!data?.ok) throw new Error(data?.reason || 'The result could not be checked.');
-      return data;
-    },
+    async reportCheckedResult(fixture, board, url) { return checkedCall({ fixtureId: fixture, board, url }); },
+    // The same function checks a tiebreak game (body field "tiebreak" = 0-based game, migration 023).
+    async reportCheckedTiebreak(fixture, game, url) { return checkedCall({ fixtureId: fixture, tiebreak: game, url }); },
     async destinySwap(fixture, team, a, b) { ok(await sb.rpc('destiny_swap', { p_fixture: fixture, p_team: team, p_a: a, p_b: b })); },
     async setTiebreakPlayer(fixture, team, game, person) { ok(await sb.rpc('set_tiebreak_player', { p_fixture: fixture, p_team: team, p_game: game, p_person: person })); },
     async reportTiebreak(fixture, game, outcome) { ok(await sb.rpc('report_tiebreak', { p_fixture: fixture, p_game: game, p_outcome: outcome })); },
@@ -1006,6 +1009,7 @@ export function demoStore() {
     // Same checks as report_tiebreak() in the database. A side with one candidate needs no pick.
     async reportTiebreak(fid, game, outcome) {
       const f = fixture(fid), s = seasonOf(f);
+      if (!hostOf(fid)) fail('Paste the Lichess game link. The app checks the game and saves the result.');
       guard(f);
       const LG = fullState(s.id), x = LG.fx[fid], P = LG.po;
       if (!isPO(f) || !playoffTied(P, x.r, x.i)) fail('A tiebreak game is played only when a playoff match ends level.');
@@ -1017,11 +1021,57 @@ export function demoStore() {
         if (!g[k]) { const c = tiebreakCandidates(LG, x.r, x.i, LG.tIdx[tm], game); if (c.length === 1) g[k] = c[0].id; }
       });
       if (!g.home_person || !g.away_person) { save(); fail('A captain must pick the tiebreak player first: two or more players share the fewest league games.'); }
-      if (!(hostOf(fid) || isCaptain(f.home_team) || isCaptain(f.away_team) || [g.home_person, g.away_person].includes(meId())))
-        fail('Only the two players, their captains or a host can record this result.');
       if (outcome && !['H', 'D', 'A'].includes(outcome)) fail('Unknown result.');
       g.outcome = outcome || null;
+      g.reported_by = meId(); g.game_id = null; g.checked_at = null; g.game_url = null; g.game_at = null;
       save();
+    },
+    // Same checks as record_checked_tiebreak() and the Edge Function report-result (migration 023). The demo reads the game from Lichess in the browser.
+    async reportCheckedTiebreak(fid, game, url) {
+      const f = fixture(fid), s = seasonOf(f);
+      if (!meId()) fail('Sign in first.');
+      guard(f);
+      const LG = fullState(s.id), x = LG.fx[fid], P = LG.po;
+      if (!isPO(f)) fail('A tiebreak game is played only in a playoff match.');
+      const prev0 = (P.tiebreaks[x.r + '|' + x.i] || []).slice(0, game);
+      if (!playoffTied(P, x.r, x.i) || prev0.length < game || prev0.some(y => y?.res !== 'D'))
+        fail('A tiebreak game is played only when a playoff match ends level and every earlier tiebreak game is drawn.');
+      // The same data as tiebreak_pair(): the stored pick, else the only candidate.
+      const pair = () => {
+        const g = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game);
+        const pick = (k, tm) => g?.[k] || (() => { const c = tiebreakCandidates(LG, x.r, x.i, LG.tIdx[tm], game); return c.length === 1 ? c[0].id : null; })();
+        return { home_person: pick('home_person', f.home_team), away_person: pick('away_person', f.away_team) };
+      };
+      const out = await reportTiebreakCore({ fixtureId: fid, game, url }, {
+        personId: meId(),
+        loadTiebreak: async () => {
+          const prev = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game - 1);
+          return buildTiebreak({ fixture: f, season: s, round: roundOf(f) || null, pair: pair(), people: db.people, prevAt: prev?.game_at ? Date.parse(prev.game_at) : null }, game);
+        },
+        fetchGame: async id => {
+          const r = await fetch(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
+          if (r.status === 404) return null;
+          if (!r.ok) throw new Error('lichess ' + r.status);
+          return r.json();
+        },
+        record: async a => {
+          const pr = pair();
+          if (!pr.home_person || !pr.away_person) return { error: 'A captain must pick the tiebreak player first: two or more players share the fewest league games.' };
+          if (db.results.some(y => y.game_id === a.gameId) || db.tiebreaks.some(y => y.game_id === a.gameId && !(y.fixture_id === fid && y.game === game)))
+            return { error: 'This Lichess game is already saved as another result.' };
+          let g = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game);
+          // Same rule as record_checked_tiebreak(): never replace a host's result or a result from another game.
+          if (g?.outcome && !g.game_id) return { error: 'This tiebreak game already has a result that was not checked on Lichess. Ask a host to change it.' };
+          if (g?.outcome && g.game_id !== a.gameId) return { error: 'This tiebreak game already has a result from another Lichess game. Ask a host to change it.' };
+          if (!g) { g = { fixture_id: fid, game, home_person: null, away_person: null, outcome: null }; db.tiebreaks.push(g); }
+          Object.assign(g, { home_person: pr.home_person, away_person: pr.away_person, outcome: a.outcome, reported_by: a.personId,
+            game_id: a.gameId, game_url: a.url, game_at: new Date(a.gameAt).toISOString(), checked_at: new Date().toISOString() });
+          save();
+          return {};
+        },
+      });
+      if (!out.ok) fail(out.reason);
+      return out;
     },
     async updateFixture(id, patch) { needAdmin(); const f = fixture(id);
       if ('forfeit' in patch && (patch.forfeit ?? null) !== (f.forfeit ?? null) && playsFx(id)) fail('You play in this match, so another host must change its forfeit.'); Object.assign(f, patch); save(); },
