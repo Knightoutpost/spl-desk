@@ -9,7 +9,7 @@ import { whiteBoards } from './lineups-jokers.js';
 // The playoff part of the season (LG.po). Stage r = round 100 + r. Seeds come from the league table.
 export function vPlayoffs() {
   const s = LG.season, P = LG.po, plan = R.playoffPlan(s.poFormat, s.poTeams);
-  if (!plan.length) return `<section class="band"><h2>Playoffs · ${esc(s.name)}</h2><p class="sub">This season has no playoffs. A host sets the playoff format on More → Setup.</p></section>`;
+  if (!plan.length) return `<section class="band"><h2>${esc(s.name)}</h2><p class="sub">This season has no playoffs. A host sets the playoff format on More → Setup.</p></section>`;
   const table = R.standings(LG), seeds = table.slice(0, s.poTeams).map(x => x.i), fin = R.leagueFinished(LG);
   const br = R.playoffBracket(LG, seeds), host = !!me?.isAdmin;
   const tieAtCut = table[s.poTeams - 1]?.tie && table[s.poTeams]?.tie;
@@ -24,7 +24,7 @@ export function vPlayoffs() {
     return `<tr${f && m.stage === ui.pr ? ' class="q"' : ''}><td>${esc(m.name)}</td><td>${tn(m.ht, m.h)} v ${tn(m.at, m.a)}</td><td>${f ? `${R.fmt(sc.h)} – ${R.fmt(sc.a)}` : '–'}</td><td>${status}${add}</td></tr>`;
   }).join('');
   const champ = br.champion != null ? `<p class="msg ok">Champion: ${esc(LG.teams[br.champion].name)}</p>` : '';
-  const head = `<section class="band"><h2>Playoffs · ${esc(s.name)}</h2>${statusNote()}
+  const head = `<section class="band"><h2>${esc(s.name)}</h2>${statusNote()}
     <p class="sub">${esc(R.PLAYOFF_FORMATS[s.poFormat])}. Top ${s.poTeams} teams, ${plan.length} match${plan.length === 1 ? '' : 'es'}. All ${s.teamSize} players play; board points ${s.pbp.join(', ')}. Destiny Swaps per team: ${s.destinySwaps}.</p>
     ${gate}${tieAtCut ? `<p class="msg err">Places ${s.poTeams} and ${s.poTeams + 1} are level on every tiebreak: a tiebreak match decides who qualifies. Settle it before you create the playoff matches.</p>` : ''}${champ}
     <div class="scroll"><table><thead><tr><th>Match</th><th>Teams</th><th>Score</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;

@@ -63,7 +63,7 @@ export function savedLine(t, r) {
 export function vTable() {
   if (!S.teams.length) return noFixtures();
   const rows = R.standings(S), N = S.teams.length, edit = !!me?.isAdmin;
-  return `<section class="band">${statusNote()}<h2>League table · ${esc(S.season.name)}</h2><p class="sub">Team points = board points + team-battle bonus − late-lineup penalties. Tiebreaks: head-to-head board points, then matches won.</p>
+  return `<section class="band">${statusNote()}<h2>${esc(S.season.name)}</h2><p class="sub">Team points = board points + team-battle bonus − late-lineup penalties. Tiebreaks: head-to-head board points, then matches won.</p>
   <div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Board pts</th><th>Bonus</th><th>Late</th><th>Pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr class="${S.season.poFormat !== 'none' && k < S.season.poTeams ? 'q' : ''}"><td>${k + 1}</td><td>${esc(x.name)}${x.tie ? ' <small class="bad">tiebreak match</small>' : ''}</td><td>${x.P}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${R.fmt(x.BP)}</td><td>${x.bonus}</td><td>${x.pen ? '−' + R.fmt(x.pen) : ''}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`).join('')}</tbody></table></div>
   ${S.late.size ? `<h3>Late lineups</h3><p class="sub">Each late lineup costs ${R.fmt(S.season.latePenalty)} team point${S.season.latePenalty === 1 ? '' : 's'}.${edit ? ' A host can waive a penalty for a genuine reason.' : ''}</p><ul>${[...S.late].map(k => { const [t, r] = k.split('|').map(Number), f = S.fixtures[r][R.fixIdx(S, t, r)];
     return `<li>${esc(S.teams[t].name)}, ${rl(r)}${hostIn(f) ? ` <button class="ghost sm" data-act="waive" data-f="${f.id}" data-t="${t}">Waive penalty</button>` : ''}</li>`; }).join('')}</ul>` : ''}
@@ -79,7 +79,7 @@ export function vTable() {
 export function vPlayers() {
   if (!S.teams.length) return noFixtures();
   const rows = R.playerBoard(S), mine = me?.personId, open = R.hotFormOpen(S), hot = open ? R.hotForm(S) : [], hotIds = new Set(hot.map(x => x.id)), rated = S.teams.some(T => T.players.some(p => p.rating));
-  return `<section class="band">${statusNote()}<h2>Player leaderboard · ${esc(S.season.name)}</h2>${hotBox(hot, rated, mine, open)}<p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
+  return `<section class="band">${statusNote()}<h2>${esc(S.season.name)}</h2>${hotBox(hot, rated, mine, open)}<p class="sub">Board points each player scored in league games: the board's points for a win, half for a draw. Forfeits and games nobody played do not count. Order: board points, then score %, then wins.</p>
   ${rows.length ? `<div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>G</th><th>W</th><th>D</th><th>L</th><th>Score %</th><th>Board pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr${x.id === mine ? ' class="q"' : ''}><td>${k + 1}</td><td>${esc(x.name)} <em>${esc(x.pot)}</em>${hotIds.has(x.id) ? ' <span class="pill hot">Hot</span>' : ''}</td><td>${esc(x.team)}</td><td>${x.G}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${Math.round(x.pct * 100)}%</td><td><b>${R.fmt(x.BP)}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="note">No league games with a result yet.</p>'}</section>`;
 }
 

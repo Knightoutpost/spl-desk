@@ -14,16 +14,16 @@ export const resFor = (v, home) => (!v ? '' : home || v === 'D' || v === 'X' || 
 
 export function vTeam() {
   if (!anyFixtures()) return noFixtures();
-  if (!me) return `<section class="band"><h2>My team games</h2><p class="sub">Sign in with the email the hosts have for you to see your team's games, lineups and time windows.</p></section>`;
+  if (!me) return `<section class="band"><p class="sub">Sign in with the email the hosts have for you to see your team's games, lineups and time windows.</p></section>`;
   const mine = myTeam();
   const list = me.isAdmin ? S.teams.map((_, i) => i) : [...new Set([...(mine != null ? [mine] : []), ...captainTeams()])];
-  if (!list.length) return `<section class="band"><h2>My team games</h2><p class="sub">You are not on a team in ${esc(S.season.name)}. If this is wrong, ask a host to check your email in the roster.</p></section>`;
+  if (!list.length) return `<section class="band"><p class="sub">You are not on a team in ${esc(S.season.name)}. If this is wrong, ask a host to check your email in the roster.</p></section>`;
   if (!list.includes(ui.t)) ui.t = mine ?? list[0];
   if (!S.fixtures.length) return `<section class="band">${statusNote()}<p class="sub">No league fixtures yet.</p>${roundChips()}</section>`;
   // The selected round can belong to another set of rounds (league or mock) after a switch: fall back to the current round.
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
   const t = ui.t, r = ui.r, T = S.teams[t];
-  return `<section class="band lineup">${statusNote()}<h2>My team games: ${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
+  return `<section class="band lineup">${statusNote()}<h2>${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}${roundChips()}${roundNote(r)}
   <div class="tgrid">${r > 0 ? teamRound(t, r - 1, R.roundStatus(S, r - 1) === 'active' ? 'In progress' : 'Previous') : ''}${teamRound(t, r, r > 0 ? 'Selected' : 'This round')}</div>${captainPanel(t, r)}${viceBox(t)}${renameBox(t)}</section>`;
 }
 
@@ -107,7 +107,7 @@ export const coverageRule = (m, B = 4) => (m ? `Every player must play each of t
 export function vBoards() {
   if (!S.teams.length) return noFixtures();
   const t = ui.t, T = S.teams[t], cv = R.coverage(S, t);
-  return `<section class="band">${statusNote()}<h2>Board coverage</h2><p class="sub">${coverageRule(cv.min, R.leagueBoards(S))} ${cv.R} match${cv.R === 1 ? '' : 'es'} still without a lineup you can see.</p>${teamSel()}
+  return `<section class="band">${statusNote()}<p class="sub">${coverageRule(cv.min, R.leagueBoards(S))} ${cv.R} match${cv.R === 1 ? '' : 'es'} still without a lineup you can see.</p>${teamSel()}
   <div class="scroll"><table class="cov"><thead><tr><th>Player</th><th>Pot</th>${S.season.bp.map((_, b) => `<th>B${b + 1}</th>`).join('')}<th>Games</th><th>Still needs</th></tr></thead><tbody>${T.players.map(p => { const c = cv.c[p.id], h = cv.inh[p.id], gone = p.left != null;
     return `<tr><td>${esc(p.name)}${p.id === T.captainId ? ' <em>(C)</em>' : p.id === T.viceId ? ' <em>(VC)</em>' : ''}${leftNote(p) ? ` <small>${esc(leftNote(p).trim())}</small>` : ''}</td><td>${p.pot}</td>${c.map((x, i) => `<td class="${gone ? '' : cv.eff[p.id][i] >= Math.max(cv.min, 1) ? 'y' : 'n'}">${x || '·'}${h[i] ? `<small title="Taken over from the player he replaced"> +${h[i]}</small>` : ''}</td>`).join('')}<td>${c.reduce((a, b) => a + b, 0)}</td><td>${gone ? '–' : esc(R.needText(cv.need[p.id]) || 'Done')}</td></tr>`; }).join('')}</tbody></table></div>
   ${T.players.some(p => cv.inh[p.id].some(Boolean)) ? '<p class="note">+n = games on that board taken over from the player he replaced. Each player keeps his own games.</p>' : ''}
