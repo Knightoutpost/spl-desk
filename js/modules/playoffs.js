@@ -86,13 +86,16 @@ export function poTiebreak(r, i, f) {
     };
     const hp = x.hp || (R.tiebreakCandidates(LG, r, i, f.h, g).length === 1 && R.tiebreakCandidates(LG, r, i, f.h, g)[0].id);
     const ap = x.ap || (R.tiebreakCandidates(LG, r, i, f.a, g).length === 1 && R.tiebreakCandidates(LG, r, i, f.a, g)[0].id);
-    const can = editableIn(r, f) && hp && ap && (captainIn(f.h, f) || captainIn(f.a, f) || [hp, ap].includes(me?.personId));
+    // BT-4 (migration 023): a host picks the result in the dropdown (no link: forfeits, disputes). Anyone else posts the Lichess game link.
+    const can = editableIn(r, f) && hp && ap && hostIn(f);
+    const post = !!me?.personId && !hostIn(f) && editableIn(r, f) && hp && ap && !x.res;
+    const gl = R.safeGameUrl(x.url);
     const res = can ? `<select data-act="tbres" data-r="${r}" data-i="${i}" data-g="${g}" aria-label="Tiebreak ${g + 1} result">${[['', 'Result'], ['H', '1–0'], ['D', '½–½'], ['A', '0–1']].map(([v, l]) => `<option value="${v}"${(x.res || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="rs">${x.res ? RES_TXT[x.res] : '–'}</span>`;
     const chooser = hp && ap ? (R.leagueGames(LG, hp) > R.leagueGames(LG, ap) ? S.pm[hp].name : R.leagueGames(LG, ap) > R.leagueGames(LG, hp) ? S.pm[ap].name : '') : '';
-    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${chooser ? `<em class="tg">${esc(chooser)} chooses colours</em>` : ''}</div>`);
+    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${chooser ? `<em class="tg">${esc(chooser)} chooses colours</em>` : ''}${link}</div>${form}`);
     if (x.res !== 'D') break;
   }
-  return `<div class="lineup"><h3>Tiebreak</h3><p class="sub">The match is level. The player with the fewest league games plays a 5+5 game. After a draw, the next fewest plays. When players share the fewest, the captain picks. The player with more league games chooses colours.</p>${out.join('')}</div>`;
+  return `<div class="lineup"><h3>Tiebreak</h3><p class="sub">The match is level. The player with the fewest league games plays a 5+5 game. After a draw, the next fewest plays. When players share the fewest, the captain picks. The player with more league games chooses colours, so either player may play White. When the game is finished, paste the Lichess game link. The result is read from the Lichess game. A host can record a result without a link.</p>${out.join('')}</div>`;
 }
 
 // Time slots: each player sets their own; captains and hosts set them for their players.
@@ -122,7 +125,8 @@ export function playoffRules() {
     'A team that does not send its lineup forfeits, once a host confirms it. The opponent wins every board.',
     'A level playoff match goes to a 5+5 tiebreak game. The player with the fewest league games plays it. If the tiebreak game is drawn, the player with the next fewest league games plays the next one, and so on.',
     'When two or more players share the fewest league games, the captain picks which of them plays.',
-    'In each tiebreak game, the player with more league games chooses colours.']);
+    'In each tiebreak game, the player with more league games chooses colours.',
+    'A tiebreak result is posted with the Lichess game link. The app reads the game and saves the result. A host can record a result without a link.']);
 }
 
 // Playoff settings: format, number of teams, Destiny Swaps per team. The host sets them when creating the season.
@@ -178,4 +182,16 @@ export async function click(a, el, e) {
     ui.dsa = ui.dsb = '';
     return act(() => store.destinySwap(S.fixtures[+d.r][+d.i].id, teamId(+d.t), +x, +y), 'Destiny Swap made.');
   }
+}
+
+// Form submits of this module (one "if" per data-form).
+export async function submit(k, form, v, e) {
+  if (k !== 'tiebreak') return;
+  const r = +form.dataset.r, i = +form.dataset.i, g = +form.dataset.g, f = S.fixtures[r][i], url = (v.url || '').trim();
+  if (!R.lichessGameId(url)) return (say('Paste the Lichess game link, for example https://lichess.org/abcd1234.', true), render());
+  let out = null;
+  await act(async () => { out = await store.reportCheckedTiebreak(f.id, g, url); }, '');
+  if (!out) return;
+  say(`Saved from the Lichess game: tiebreak ${g + 1} ${RES_TXT[out.outcome]}.`);
+  render();
 }

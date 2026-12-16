@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { agree, homeWhite, defaultLeaguePoints, defaultPlayoffPoints, PLAYOFF_BASE } from '../js/rules.js';
 import { parseResults } from './parse.mjs';
 import { lichessGameId } from '../supabase/functions/_shared/lichess-check.js';
-import { buildBoard, reportCore } from '../supabase/functions/_shared/report-core.js';
+import { buildBoard, reportCore, buildTiebreak, reportTiebreakCore } from '../supabase/functions/_shared/report-core.js';
 
 const IST_MS = 5.5 * 3600 * 1000;
 const SLOT_HOURS = [9, 12, 15, 18, 21]; // scheduled run hours, IST
@@ -108,12 +108,14 @@ export function eligibleMessages(d) {
     if (!m || typeof m.text !== 'string') continue;
     if (String(m.chat?.id) !== String(d.chatId)) continue;
     const day = ist(m.date * 1000).date;
-    if (day !== round.day1 && day !== round.day2) continue;
     // Results close at 23:00 IST (17:30 UTC) on playing day 2, as results_close_at() in the database.
-    if (m.date * 1000 >= Date.parse(round.day2 + 'T17:30:00Z')) continue;
-    byId.set(m.message_id, m);
+    const inWindow = (day === round.day1 || day === round.day2) && m.date * 1000 < Date.parse(round.day2 + 'T17:30:00Z');
+    // BT-4: tiebreak games have no end of the window. A later message counts only for an open tiebreak game.
+    const late = !inWindow && !!d.tiebreakPairs?.length && m.date * 1000 >= Date.parse(round.day1 + 'T00:00:00+05:30');
+    if (!inWindow && !late) continue;
+    byId.set(m.message_id, { m, late });
   }
-  return [...byId.values()].map(m => ({ m, links: linksOf(m), parsed: parseResults(m.text, pairings) }));
+  return [...byId.values()].map(({ m, late }) => ({ m, late, links: linksOf(m), parsed: parseResults(m.text, pairings) }));
 }
 
 // fetchGame(id) for Lichess: game JSON, or null when Lichess has no such game. Throws when Lichess does not answer.
@@ -141,7 +143,8 @@ export async function checkMessages(d, deps = {}) {
     if (!c.links.length || !personId) continue;
     const list = [];
     for (const { id } of c.links) list.push(await checkLink(id, c, personId));
-    out.set(c.m.message_id, list);
+    const kept = list.filter(Boolean);
+    if (kept.length) out.set(c.m.message_id, kept);
   }
   return out;
 
@@ -151,6 +154,13 @@ export async function checkMessages(d, deps = {}) {
     catch (e) { return { ok: false, reason: 'Lichess did not answer. Try again in a minute.' }; }
     if (!game) return { ok: false, reason: 'Lichess has no game with this link.' };
     const names = [playerOf(game.players?.white), playerOf(game.players?.black)];
+    // BT-4: a game of the two players of an open tiebreak game (either colour order) goes to the tiebreak path.
+    const tb = names[0] && names[1] && names[0] !== names[1] && (d.tiebreakPairs || []).find(t => {
+      const pair = [lc(t.home.lichess), lc(t.away.lichess)];
+      return pair.includes(names[0]) && pair.includes(names[1]);
+    });
+    if (tb) return checkTiebreak(tb, id, game, personId);
+    if (c.late) return null;
     const pr = names[0] && names[1] && pairings.find(p => {
       const pair = [lc(p.home.lichess), lc(p.away.lichess)];
       return pair.includes(names[0]) && pair.includes(names[1]) && names[0] !== names[1];
@@ -173,6 +183,21 @@ export async function checkMessages(d, deps = {}) {
     const have = existing.get(pr.fixtureId + '|' + pr.board);
     return { ok: true, fixtureId: pr.fixtureId, board: pr.board, outcome: r.outcome, gameId: id, personId, skip: have?.game_id === id && have.outcome === r.outcome };
   }
+
+  // tb: { fixtureId, game, home, away ({ id, name, lichess }), prevAt (ms | null), have ({ game_id, outcome } | null) }.
+  async function checkTiebreak(tb, id, game, personId) {
+    const r = await reportTiebreakCore({ fixtureId: tb.fixtureId, game: tb.game, url: 'https://lichess.org/' + id }, {
+      personId,
+      loadTiebreak: async () => buildTiebreak({
+        fixture: d.fixtures.find(f => f.id === tb.fixtureId), season: d.season, round: d.round,
+        pair: { home_person: tb.home.id, away_person: tb.away.id }, people: [tb.home, tb.away], prevAt: tb.prevAt ?? null,
+      }, tb.game),
+      fetchGame: async () => game,
+      record: async () => ({}), // the write happens through record_checked_tiebreak after decide()
+    });
+    if (!r.ok) return r;
+    return { ok: true, kind: 'tiebreak', fixtureId: tb.fixtureId, game: tb.game, outcome: r.outcome, gameId: id, personId, gameAt: r.gameAt, skip: tb.have?.game_id === id && tb.have.outcome === r.outcome };
+  }
 }
 
 // d = {season, round, fixtures, teams, lineups, people, contacts, slots, results, updates, now(Date), chatId, sent(Set|array of log keys)}
@@ -193,6 +218,7 @@ export function decide(d) {
   for (const c of eligibleMessages(d)) {
     const { m } = c;
     const reply = text => actions.push({ type: 'send', text, replyTo: m.message_id });
+    if (c.late && !d.checks?.get(m.message_id)?.length) continue; // after the window: only tiebreak links count
     if (!c.links.length) {
       if (c.parsed.results.length || c.parsed.looksLikeResult) reply(ASK_LINK);
       continue;
@@ -201,6 +227,19 @@ export function decide(d) {
     const refusals = [];
     for (const r of d.checks?.get(m.message_id) || []) {
       if (!r.ok) { if (!refusals.includes(r.reason)) refusals.push(r.reason); continue; }
+      if (r.kind === 'tiebreak') {
+        const key = r.fixtureId + '|tb' + r.game + '|' + r.gameId;
+        if (r.skip || taken.has(key)) continue;
+        taken.add(key);
+        const f = d.fixtures.find(x => x.id === r.fixtureId), tp = d.tiebreakPairs.find(x => x.fixtureId === r.fixtureId && x.game === r.game);
+        const tn = id => d.teams.find(t => t.id === id)?.name || '?';
+        actions.push({
+          type: 'result', rpc: 'record_checked_tiebreak', replyTo: m.message_id,
+          args: { p_fixture: r.fixtureId, p_game: r.game, p_outcome: r.outcome, p_url: 'https://lichess.org/' + r.gameId, p_game_id: r.gameId, p_game_at: new Date(r.gameAt).toISOString(), p_person: r.personId },
+          okText: `Recorded: ${tn(f.home_team)} v ${tn(f.away_team)}, tiebreak ${r.game + 1}: ${tp.home.name} ${scoreText(r.outcome)} ${tp.away.name} (game checked)`,
+        });
+        continue;
+      }
       const key = r.fixtureId + '|' + r.board;
       if (r.skip || taken.has(key + '|' + r.gameId)) continue;
       taken.add(key + '|' + r.gameId);
@@ -364,13 +403,33 @@ async function main() {
     // Every known Telegram username: the sender of a result may not play in this round.
     contacts = await rest('person_contacts?telegram=not.is.null&select=person_id,telegram');
   }
+  // BT-4: open tiebreak games of playoff matches (decided by tiebreak_open, the two players by tiebreak_pair).
+  const tiebreakPairs = [];
+  const pfx = fixtures.filter(f => f.round >= 100);
+  if (pfx.length) {
+    const rows = await rest(`tiebreaks?fixture_id=${inList(pfx.map(f => f.id))}&select=fixture_id,game,outcome,game_id,game_at&order=game.asc`);
+    for (const f of pfx) {
+      const mine = rows.filter(x => x.fixture_id === f.id);
+      let g = 0;
+      while (mine.find(x => x.game === g)?.outcome === 'D') g++;
+      if (mine.some(x => x.outcome === 'H' || x.outcome === 'A')) continue; // decided
+      if (!await rest('rpc/tiebreak_open', { method: 'POST', body: { p_fixture: f.id, p_game: g } })) continue;
+      const pr = (await rest('rpc/tiebreak_pair', { method: 'POST', body: { p_fixture: f.id, p_game: g } }))?.[0];
+      if (!pr?.home_person || !pr?.away_person) continue;
+      const pp = await rest(`people?id=${inList([pr.home_person, pr.away_person])}&select=id,name,lichess`);
+      const who = id => pp.find(x => x.id === id);
+      if (!who(pr.home_person) || !who(pr.away_person)) continue;
+      const prev = mine.find(x => x.game === g - 1), have = mine.find(x => x.game === g);
+      tiebreakPairs.push({ fixtureId: f.id, game: g, home: who(pr.home_person), away: who(pr.away_person), prevAt: prev?.game_at ? Date.parse(prev.game_at) : null, have: have || null });
+    }
+  }
   const logRows = [
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`summary:${season.id}:${round.round}:`)}*&select=key`)),
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`remind:`)}*&select=key`)),
   ];
 
   const input = {
-    season, round, fixtures, teams, allTeams, lineups, people, contacts, slots, results, updates, now,
+    season, round, fixtures, teams, allTeams, lineups, people, contacts, slots, results, tiebreakPairs, updates, now,
     chatId: env.TELEGRAM_CHAT_ID, sent: logRows.map(r => r.key),
   };
   input.checks = await checkMessages(input);
@@ -382,9 +441,9 @@ async function main() {
   for (const a of actions) {
     try {
       if (a.type === 'result') {
-        if (dry) console.log('[dry] record_checked_result', JSON.stringify(a.args), '\n' + a.okText + '\n');
+        if (dry) console.log('[dry] ' + (a.rpc || 'record_checked_result'), JSON.stringify(a.args), '\n' + a.okText + '\n');
         else {
-          try { await rest('rpc/record_checked_result', { method: 'POST', body: a.args }); }
+          try { await rest('rpc/' + (a.rpc || 'record_checked_result'), { method: 'POST', body: a.args }); }
           catch (e) {
             // The database refuses (results closed, game already saved, ...): tell the sender, do not fail the run.
             let msg = '';

@@ -94,6 +94,7 @@ const CAPTAINS = `
 <li>All players of your team play, one on each board. The number of players per team (4 to 12) is a season setting, so a playoff match has that many boards. Board points start at 4 for 4 or 6 players, and at the number of players from 8 players, then fall by 0.5 for each board.</li>
 <li>A Destiny Swap swaps the boards of two of your players. Do it within 2 hours after the lineups show.</li>
 <li>A tiebreak uses the player with the fewest league games. If several players share that number, you pick one.</li>
+<li>Play the tiebreak game as 5+5 on Lichess. When it is finished, paste the Lichess game link under the tiebreak. The app reads the game and saves the result. Either player may play White.</li>
 </ul>
 <h3>If a player leaves</h3>
 <ol>
@@ -206,6 +207,7 @@ const HOSTS = `
 <ul>
 <li>Captains can use a Destiny Swap within 2 hours after the lineups show.</li>
 <li>In a tiebreak, a host can pick the player if several players share the fewest league games.</li>
+<li>A tiebreak result is posted with the Lichess game link. A host can record a tiebreak result without a link, for a forfeit or a dispute.</li>
 </ul>
 <h3>Auction (hosts)</h3>
 <ol>

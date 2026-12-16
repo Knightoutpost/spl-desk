@@ -1,5 +1,5 @@
 // Logic of the Edge Function report-result. Plain ES module; the dependencies are injected so Node tests can fake them.
-import { lichessGameId, checkGame, boardHomeIsWhite } from './lichess-check.js';
+import { lichessGameId, checkGame, checkTiebreakGame, boardHomeIsWhite } from './lichess-check.js';
 
 const IST_MS = 330 * 60000;
 const day = d => Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, +String(d).slice(8, 10));
@@ -46,4 +46,38 @@ export async function reportCore({ fixtureId, board, url }, deps) {
   const r = await deps.record({ fixtureId, board, outcome: c.outcome, url: 'https://lichess.org/' + id, gameId: id, personId: deps.personId });
   if (r?.error) return { ok: false, reason: r.error };
   return { ok: true, outcome: c.outcome, gameId: id };
+}
+
+// Turns database rows into the tiebreak data checkTiebreakGame needs, or { error }. Tiebreaks have no end of the window.
+// rows: { fixture, season, round (rounds row or null), pair: { home_person, away_person } | null, people: [{ id, lichess }], prevAt (ms | null) }.
+export function buildTiebreak(rows, game) {
+  const { fixture: f, season: s, round, pair, people = [], prevAt = null } = rows;
+  if (!f || !s) return { error: 'Match not found.' };
+  if (!(f.round >= 100)) return { error: 'A tiebreak game is played only in a playoff match.' };
+  if (!Number.isInteger(game) || game < 0 || game >= s.team_size) return { error: 'Pick a tiebreak game.' };
+  if (!pair?.home_person || !pair?.away_person) return { error: 'A captain must pick the tiebreak player first: two or more players share the fewest league games.' };
+  const li = id => people.find(p => p.id === id)?.lichess, hl = li(pair.home_person), al = li(pair.away_person);
+  if (!hl || !al) return { error: 'A player of this tiebreak game has no Lichess username.' };
+  if (!round?.day1 || !round?.day2) return { error: 'This round has no playing days yet. Ask a host to record this result.' };
+  return { home: hl, away: al, from: day(round.day1) - IST_MS, prevAt };
+}
+
+// deps: { personId, loadTiebreak(fixtureId, game) -> tiebreak data | { error }, fetchGame(id),
+//         record({ fixtureId, game, outcome, url, gameId, gameAt (ms), personId }) -> { error? } }.
+// Returns { ok: true, outcome, gameId, gameAt (ms) } or { ok: false, reason }.
+export async function reportTiebreakCore({ fixtureId, game, url }, deps) {
+  const id = lichessGameId(url);
+  if (!id) return { ok: false, reason: 'Paste the Lichess game link, for example https://lichess.org/abcd1234.' };
+  if (!deps.personId) return { ok: false, reason: 'Your account is not linked to a player. Ask a host.' };
+  const exp = await deps.loadTiebreak(fixtureId, game);
+  if (!exp || exp.error) return { ok: false, reason: exp?.error || 'Match not found.' };
+  let g;
+  try { g = await deps.fetchGame(id); }
+  catch (e) { return { ok: false, reason: 'Lichess did not answer. Try again in a minute.' }; }
+  if (!g) return { ok: false, reason: 'Lichess has no game with this link.' };
+  const c = checkTiebreakGame(g, exp);
+  if (!c.ok) return c;
+  const r = await deps.record({ fixtureId, game, outcome: c.outcome, url: 'https://lichess.org/' + id, gameId: id, gameAt: c.at, personId: deps.personId });
+  if (r?.error) return { ok: false, reason: r.error };
+  return { ok: true, outcome: c.outcome, gameId: id, gameAt: c.at };
 }
