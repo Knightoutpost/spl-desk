@@ -57,7 +57,7 @@ export function myGame(t, r, i, f, L, oL) {
   const home = f.h === t, oid = oL ? oL.b[b] || null : null, cur = (S.results[r + '|' + i] || [])[b] || '';
   const edit = editableIn(r, f);
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
-    ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a rated ${esc(S.season.timeControl)} game.</p>` : ''}
+    ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then tap Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
     ${oid ? `<p>Result: ${cur ? esc(resFor(cur, home)) + checkedMark(r, i, b) : 'not played yet'}</p>${canPostLink(f, r) ? `<p class="note">${linkNote()}</p>${linkForm(r, i, f, b)}` : ''}` : ''}</details>`;
 }

@@ -34,7 +34,7 @@ export const checkedMark = (r, i, b) => ((S.checked?.[r + '|' + i] || [])[b] ? '
 // Can this person post a game link for a match? Any signed-in player of the league, while results are open. Hosts of the match use the dropdown.
 export const canPostLink = (f, r) => !!me?.personId && !hostIn(f) && editableIn(r, f) && R.resultsOpen(S, r);
 export function linkNote() {
-  return `Play a rated ${esc(S.season.timeControl)} game on Lichess. Paste the game link when the game is finished. The result is read from the Lichess game. If the game does not match the board, the app says why.`;
+  return `Play a ${esc(S.season.timeControl)} game on Lichess. Paste the game link when the game is finished. The result is read from the Lichess game. If the game does not match the board, the app says why.`;
 }
 // Link form for one board (My team) or, without a board, a board picker (Fixtures).
 export function linkForm(r, i, f, b) {

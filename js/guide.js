@@ -15,7 +15,7 @@ const PLAYERS = `
 <li>Give up to 3 start windows. Each window is 40 minutes. Use either playing day. Each window must start before 23:00 IST.</li>
 <li>A changed time, result, day or colour is not saved at once. It is outlined, and a bar at the bottom shows the unsaved changes. Tap <b>Save changes</b> in the bar.</li>
 <li>The app sets the agreed start at the earliest overlap of both players' windows.</li>
-<li>Play a rated game on Lichess at the season&#39;s time control ({TC}; see <b>Rules</b>).</li>
+<li>Play a game on Lichess at the season&#39;s time control ({TC}; see <b>Rules</b>).</li>
 <li>Record the result in <b>Your game</b> under <b>My team</b>. Choose Won, Draw, Lost or Neither played. Add the game link.</li>
 <li>Or post the result in the Telegram group. Example: <code>aarav10 1-0 neha22</code>.</li>
 </ol>
