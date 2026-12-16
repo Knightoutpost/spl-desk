@@ -123,14 +123,14 @@ export function ratingsBox(s, done) {
 }
 
 // Roster import in 3 steps: paste, check, import (user request, 13 Dec 2026). Nothing is imported until the check passes.
-export const ROSTER_HEAD = 'Team,Player,Lichess,Pot,Email,Role,Telegram';
+export const ROSTER_HEAD = 'Team,Player,Lichess,Pot,Email,Role,Telegram,Chess.com';
 export function rosterBox(s, others) {
   const st = ui.rc ? (ui.rc.error ? 2 : 3) : 1;
   const step = (n, t) => `<span class="${n < st || (n === 3 && ui.rcDone) ? 'ok' : n === st ? 'on' : ''}">${n} ${t}</span>`;
   return `<div class="steps" aria-label="Roster import steps">${step(1, 'Paste')}${step(2, 'Check')}${step(3, 'Import')}</div>
-  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username</b>. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email: it is the address the sign-in link goes to. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
+  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username, Chess.com username</b>. The Telegram and Chess.com columns are optional. An empty Chess.com column keeps the ID already saved for that player; an ID that belongs to another player is refused. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email: it is the address the sign-in link goes to. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
   <p class="sub">This season: ${s.nTeams ? `<b>${s.nTeams} teams × ${s.teamSize} players = ${s.nTeams * s.teamSize} players</b>` : `at least 4 teams of ${s.teamSize} players`}, each team ${s.teamSize / 2} A/B and ${s.teamSize / 2} C/D. Importing replaces this season's roster and fixtures.</p>
-  <textarea id="csv" rows="10" placeholder="Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav">${esc(ui.csv || '')}</textarea>
+  <textarea id="csv" rows="10" placeholder="Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc">${esc(ui.csv || '')}</textarea>
   <div class="row"><button data-act="rcheck">Check roster</button><button class="ghost" data-act="rtemplate">Download template</button>${others.length ? `<select id="copyfrom" aria-label="Season to copy from">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="ghost" data-act="copyroster">Copy roster from that season</button>` : ''}</div>
   <div id="rcheck">${rosterCheck(s)}</div>`;
 }
@@ -186,7 +186,7 @@ export async function click(a, el, e) {
   }
   if (a === 'rsetn') return act(async () => { await store.updateSeason(S.season.id, { n_teams: +el.dataset.n }); ui.rc = null; }, `This season now has ${el.dataset.n} teams. Tap Check roster again.`);
   if (a === 'rtemplate') {
-    const ex = ['Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav', 'Rook Lift, Neha, neha22, C, neha@example.com, vc, ', 'Rook Lift, Ravi, ravi7, B, ravi@example.com, host, '];
+    const ex = ['Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc', 'Rook Lift, Neha, neha22, C, neha@example.com, vc, , ', 'Rook Lift, Ravi, ravi7, B, ravi@example.com, host, , '];
     const a2 = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([ROSTER_HEAD + '\n' + ex.join('\n') + '\n'], { type: 'text/csv' })), download: 'spl-roster-template.csv' });
     a2.click(); URL.revokeObjectURL(a2.href); return;
   }
