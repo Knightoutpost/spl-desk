@@ -45,7 +45,7 @@ export function shapeRefuse(form) {
 
 export function vSeasons() {
   const st = { setup: 'Upcoming', active: 'In progress', completed: 'Completed' };
-  return `<section class="band"><h2>Seasons</h2><p class="sub">Every season keeps its own teams, lineups, results and table. Completed seasons are locked and stay readable.</p>
+  return `<section class="band"><p class="sub">Every season keeps its own teams, lineups, results and table. Completed seasons are locked and stay readable.</p>
   <div class="scroll"><table class="ss"><thead><tr><th>Season</th><th>Status</th><th>Jokers</th><th>3 C/D options</th><th>Subs</th><th>Playoffs</th><th></th></tr></thead><tbody>${seasons.map(s => `<tr><td>${esc(s.name)}</td><td>${st[s.status]}</td><td>${s.jokers}</td><td>${s.cd_swaps}</td><td>${s.subs}</td><td>${s.playoff_format && s.playoff_format !== 'none' ? `${s.playoff_teams} teams, ${poMatches(s.playoff_format, s.playoff_teams)} matches` : 'None'}</td><td><a href="#/${esc(s.slug)}/table">Table</a> · <a href="#/${esc(s.slug)}/fixtures">Fixtures</a></td></tr>`).join('')}</tbody></table></div>
   ${entrantList()}
   ${seedPublic()}
@@ -67,11 +67,11 @@ export function vSeasons() {
 }
 
 export function vSetup() {
-  if (!me?.isAdmin) return `<section class="band"><h2>Setup</h2><p class="sub">Hosts only.</p></section>`;
+  if (!me?.isAdmin) return `<section class="band"><p class="sub">Hosts only.</p></section>`;
   const s = S.season, setup = s.status === 'setup', done = s.status === 'completed', N = S.teams.length;
   const others = seasons.filter(x => x.id !== s.id), current = seasons.find(x => x.status === 'active');
   const stName = { setup: 'upcoming', active: 'in progress', completed: 'completed' }[s.status];
-  return `<section class="band"><h2>Setup · ${esc(s.name)}</h2>
+  return `<section class="band"><h2>${esc(s.name)}</h2>
   <div class="stats"><span>Status: ${stName}</span><span>${N} teams${s.nTeams ? ` of ${s.nTeams}` : ''}</span><span>${s.teamSize} players per team</span><span>${s.leagueBoards} boards per league match</span><span>${s.legs === 2 ? 'Double' : 'Single'} round robin</span><span>${S.fixtures.length} rounds</span></div>
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}

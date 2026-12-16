@@ -39,7 +39,7 @@ export function vHosts() {
 // Each Lichess ID and Chess.com ID can belong to one email address only.
 export function vRegister() {
   const done = !!me, d = me?.pending || {};
-  return `<section class="band"><h2>${done ? 'Complete your registration' : 'Register as a player'}</h2>
+  return `<section class="band"><h1 id="screen-title" tabindex="-1">${done ? 'Complete your registration' : 'Register as a player'}</h1>
   <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Fill in your details. We check that your Lichess and Chess.com IDs are free, then email you a sign-in link. Open the link on this device to finish.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
   <p class="note">Registering creates your player account only. You read and accept the season rules and the auction rules when you join a season. ${S ? `<a href="${href('rules')}">Read the rules now</a>.` : ''}</p>
   <form class="cfg" data-form="register">

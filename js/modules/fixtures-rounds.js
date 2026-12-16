@@ -35,7 +35,7 @@ export function vFixtures() {
     : me?.isAdmin && active() && st === 'done' ? `<div class="row"><button class="ghost" data-act="openround" data-r="${r}">Reopen ${rl(r)}</button></div>` : '';
   const mt = myTeam(), hidden = mt != null && R.revealed(S, r) && st !== 'done' && !S.submitted.has(mt + '|' + r)
     ? `<p class="msg err">${esc(S.teams[mt].name)} has not sent its ${rl(r)} lineup. ${me?.isAdmin ? 'The opponent\'s lineup in your own match stays hidden until it does; as a host you see the other matches.' : 'Other lineups of this round stay hidden until it does.'} ${penaltyText()}</p>` : '';
-  return `<section class="band">${statusNote()}${hidden}<h2>${rl(r)} fixtures${d ? ` · ${esc(d)}` : ''}</h2><p class="sub">Games start before 23:00 on match day. Board points for a win: ${S.season.bp.join(', ')}; half for a draw. ${dot(1, false)} White ${dot(0, false)} Black.</p>${roundChips()}${roundNote(r)}${close}${restsNote(S, r)}<div class="grid">${S.fixtures[r].map((f, i) => matchCard(r, i, f)).join('')}</div></section>`;
+  return `<section class="band">${statusNote()}${hidden}<h2>${rl(r)}${d ? ` · ${esc(d)}` : ''}</h2><p class="sub">Games start before 23:00 on match day. Board points for a win: ${S.season.bp.join(', ')}; half for a draw. ${dot(1, false)} White ${dot(0, false)} Black.</p>${roundChips()}${roundNote(r)}${close}${restsNote(S, r)}<div class="grid">${S.fixtures[r].map((f, i) => matchCard(r, i, f)).join('')}</div></section>`;
 }
 
 export function matchCard(r, i, f) {
@@ -84,10 +84,10 @@ export function slotRow(r, i, b, t, side, pid, oppPid, canEdit) {
 // Mock round results and a mock table. Built from mock rounds only: the league table never uses them.
 export function vMock() {
   const M = LG.mock;
-  if (!M.fixtures.length) return `<section class="band"><h2>Mock rounds</h2><p class="sub">${esc(LG.season.name)} has no mock rounds.</p></section>`;
+  if (!M.fixtures.length) return `<section class="band"><p class="sub">${esc(LG.season.name)} has no mock rounds.</p></section>`;
   const rows = R.standings(M, true).sort((x, y) => (!!(y.P || y.live) - !!(x.P || x.live))), bp = M.season.bp;
   const res = (r, i) => M.fixtures[r][i];
-  return `<section class="band">${statusNote()}<h2>Mock rounds · ${esc(LG.season.name)}</h2><p class="sub">Practice rounds before the league. Taking part is optional. These scores and positions never count in the league table.</p>
+  return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">Practice rounds before the league. Taking part is optional. These scores and positions never count in the league table.</p>
   <h3>Mock table</h3><p class="sub">Same scoring as the league: team points = board points (${bp.join(', ')} for a win, half for a draw). Board points of matches still in play count at once. A team that has not played a mock game is listed last.</p>
   <div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Board pts</th><th>Pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr><td>${x.P || x.live ? k + 1 : '–'}</td><td>${esc(x.name)}</td><td>${x.P}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${R.fmt(x.BP)}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`).join('')}</tbody></table></div>
   ${M.fixtures.map((m, r) => `<h3>${R.roundLabel(M, r)}${M.rounds[r]?.day1 ? ` · ${esc(fmtDate(M.rounds[r].day1))}${M.rounds[r].day2 ? ' and ' + esc(fmtDate(M.rounds[r].day2)) : ''}` : ''} <small>${RS_TXT[R.roundStatus(M, r)]}</small></h3>

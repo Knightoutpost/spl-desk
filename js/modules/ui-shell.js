@@ -7,7 +7,7 @@ import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, de
 import { loadVice, vRegister, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
 import { loadEntries, entriesCard, captainCard } from './entries-seeding.js';
-import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard } from './auction.js';
+import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auPill } from './auction.js';
 import { statusNote, restsNote, penaltyText, vFixtures, vMock, slotTimes } from './fixtures-rounds.js';
 import { resFor, vTeam, whiteBoards, legsText, coverageRule, vBoards } from './lineups-jokers.js';
 import { vTable, vPlayers } from './results-standings.js';
@@ -61,22 +61,52 @@ export async function reload() {
 
 // ------------------------------------------------------------------ header
 
+const DEMO_BAR_KEY = 'spl-demo-bar';
+let demoBarOpen = null;
+let booted = false;
+export function isDemoBarOpen() {
+  if (demoBarOpen == null) {
+    try { demoBarOpen = localStorage.getItem(DEMO_BAR_KEY) === '1'; } catch { demoBarOpen = false; }
+  }
+  return demoBarOpen;
+}
+export function setDemoBarOpen(on) {
+  demoBarOpen = !!on;
+  try { localStorage.setItem(DEMO_BAR_KEY, demoBarOpen ? '1' : '0'); } catch { /* private mode */ }
+}
+
 export function header() {
-  const auth = store.demo
-    ? `<label class="who">Demo: act as<select data-act="actas"><option value="guest">Visitor (not signed in)</option><option value="admin"${store.actAs === 'admin' ? ' selected' : ''}>Host</option>${store.people()[0] ? `<option value="host:${store.people()[0].id}"${store.actAs.startsWith('host:') ? ' selected' : ''}>Host who plays (${esc(store.people()[0].name)})</option>` : ''}${
-        store.people().map(p => `<option value="${p.id}"${store.actAs === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${store.actAs === 'guest' ? '<button class="ghost sm" data-act="register">New player? Register</button>' : ''}`
+  if (me) ui.signinOpen = false;
+  const live = auStatus() === 'live';
+  const open = store.demo && isDemoBarOpen();
+  const authBtn = store.demo
+    ? `<button type="button" class="ghost sm hd-btn" data-act="demotoggle" aria-expanded="${open}" aria-controls="demo-bar">Demo ${open ? '▴' : '▾'}</button>`
     : me
-      ? `<span class="who">${esc(me.name || me.email)}${me.allSeasons ? ' · organizer' : me.isAdmin ? ' · host' : ''} <button class="ghost sm" data-act="signout">Sign out</button></span>`
-      : `<form class="who" data-form="signin"><input type="email" name="email" required placeholder="Your email" aria-label="Email"><button class="sm">Email me a sign-in link</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`;
-  const sel = seasons.length
-    ? `<label class="who">Season<select data-act="season">${seasons.map(s => `<option value="${esc(s.slug)}"${s.slug === ui.slug ? ' selected' : ''}>${esc(s.name)}${s.status === 'completed' ? ' (completed)' : s.status === 'setup' ? ' (upcoming)' : ' (in progress)'}</option>`).join('')}</select></label>`
+      ? `<button type="button" class="ghost sm hd-btn" data-act="signout">Sign out</button>`
+      : `<button type="button" class="sm hd-btn" data-act="signintoggle" aria-expanded="${!!ui.signinOpen}" aria-controls="signin-bar">Sign in</button>`;
+  const demoBar = open
+    ? `<div id="demo-bar" class="band hd-sub"><label class="hd-actas"><span>Act as</span><select data-act="actas"><option value="guest">Visitor (not signed in)</option><option value="admin"${store.actAs === 'admin' ? ' selected' : ''}>Host</option>${store.people()[0] ? `<option value="host:${store.people()[0].id}"${store.actAs.startsWith('host:') ? ' selected' : ''}>Host who plays (${esc(store.people()[0].name)})</option>` : ''}${
+        store.people().map(p => `<option value="${p.id}"${store.actAs === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${store.actAs === 'guest' ? '<button type="button" class="ghost sm hd-btn" data-act="register">Register</button>' : ''}</div>`
     : '';
-  // App bar (build step 6): title, who is signed in with team and role, season, sign-in. Five buttons below or at the bottom.
+  const signinBar = !store.demo && !me && ui.signinOpen
+    ? `<div id="signin-bar" class="band hd-sub"><form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Your email" aria-label="Email"><button class="sm">Email me a sign-in link</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form></div>`
+    : '';
+  const liveBar = live
+    ? `<div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div>`
+    : '';
+  const sel = seasons.length
+    ? `<select class="hd-sel" data-act="season" aria-label="Season">${seasons.map(s => `<option value="${esc(s.slug)}"${s.slug === ui.slug ? ' selected' : ''}>${esc(s.name)}${s.status === 'completed' ? ' (completed)' : s.status === 'setup' ? ' (upcoming)' : ' (in progress)'}</option>`).join('')}</select>`
+    : '';
+  // Compact app bar (UI-8, UI-9): brand + role, season select, auth/demo toggle on one line; demo act-as bar collapses.
   const mt = me && S ? myTeam() : null, capT = me && S ? S.teams.find(T => me.captainOf.includes(T.id)) : null;
   const role = !me ? 'Visitor' : me.allSeasons ? 'Organizer' : me.isAdmin ? 'Host' : capT ? (capT.captainId === me.personId ? 'Captain' : 'Vice-captain') : me.personId ? 'Player' : '';
   const sub = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name, role].filter(Boolean).map(esc).join(' · ');
-  $('#top').innerHTML = `<div class="band hd"><div><h1>SPL League Desk</h1><p class="who-line">${sub}</p></div><div class="bar">${sel}${auth}</div></div>`;
-  $('#nav').innerHTML = GROUPS.map(g => `<a href="${href(g.views[0])}" class="${g.views.includes(ui.view) ? 'on' : ''}"${g.views.includes(ui.view) ? ' aria-current="page"' : ''}><i aria-hidden="true">${g.ic}</i><span>${g.label}</span></a>`).join('');
+  $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">SPL League Desk</a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
+  $('#nav').innerHTML = GROUPS.map(g => {
+    const on = g.views.includes(ui.view);
+    const dot = g.k === 'more' && live ? '<span class="nav-live" aria-hidden="true"></span><span class="vh"> (Live auction)</span>' : '';
+    return `<a href="${href(g.views[0])}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}><i aria-hidden="true">${g.ic}</i><span>${g.label}</span>${dot}</a>`;
+  }).join('');
 }
 
 // ------------------------------------------------------------------ views
@@ -93,6 +123,14 @@ export const SHORT = { fixtures: 'League', mock: 'Mock rounds', playoffs: 'Playo
 export const groupOf = v => GROUPS.find(g => g.views.includes(v)) || GROUPS[0];
 export const viewShown = v => (v !== 'setup' || !!me?.isAdmin) && (v !== 'mock' || hasMock()) && (v !== 'auction' || !!AU.st);
 export const href = v => `#/${esc(ui.slug)}/${v}`;
+export function screenTitle(view = ui.view) {
+  const g = groupOf(view);
+  return view === g.views[0] ? g.label : `${g.label} › ${SHORT[view] || VIEWS[view]}`;
+}
+export function screenHead(view = ui.view) {
+  const g = groupOf(view), back = g.k === 'more' && view !== 'more';
+  return `<div class="band scr-head">${back ? `<a class="back" href="${href('more')}">← Back to More</a>` : ''}<h1 id="screen-title" tabindex="-1">${esc(screenTitle(view))}</h1></div>`;
+}
 export function groupSwitch() {
   const vs = groupOf(ui.view).views.filter(v => v !== 'more' && viewShown(v));
   return vs.length > 1 && ui.view !== 'more' ? `<nav class="seg band" aria-label="${esc(groupOf(ui.view).label)}">${vs.map(v => `<a href="${href(v)}" class="${v === ui.view ? 'on' : ''}"${v === ui.view ? ' aria-current="page"' : ''}>${SHORT[v]}</a>`).join('')}</nav>` : '';
@@ -182,10 +220,11 @@ export function miniTable(mine) {
 }
 
 export function vMore() {
+  const live = auStatus() === 'live';
   const items = [['rules', 'Rules', 'Tournament rules and this season’s settings.'], ['guide', 'Guide', 'How the app works for players, captains and hosts.'],
     ['boards', 'Board coverage', 'Games per board for every player of a team.'], ['players', 'Player leaderboard', 'Board points of every player.'],
     ['seasons', 'Seasons', 'Every season, past and upcoming.'], ...(AU.st ? [['auction', 'Auction', 'Live board: lot, teams, pots and the public log.']] : []), ...(me?.isAdmin ? [['setup', 'Setup', 'Hosts: season rules, roster, captains, fixtures, hosts.']] : [])];
-  return `<section class="band"><h2>More</h2><div class="menu">${items.map(([v, t, d]) => `<a class="card" href="${href(v)}"><b>${t}</b><span>${d}</span></a>`).join('')}</div></section>`;
+  return `<section class="band"><div class="menu">${items.map(([v, t, d]) => `<a class="card" href="${href(v)}"><b>${t}${v === 'auction' && live ? ` ${auPill('live')}` : ''}</b><span>${d}</span></a>`).join('')}</div></section>`;
 }
 
 // The standard tournament rules, with this season's settings filled in. Lines: "## heading", "- rule".
@@ -285,7 +324,7 @@ export function vRules() {
 
 export function vGuide() {
   const role = !me ? null : me.isAdmin || me.allSeasons || me.hostSeasons?.length ? 'host' : me.captainOf?.length ? 'captain' : 'player';
-  return `<section class="band guide"><h2>Guide</h2>${guideHtml(role, S?.season?.timeControl)}</section>`;
+  return `<section class="band guide">${guideHtml(role, S?.season?.timeControl)}</section>`;
 }
 
 // Shows ui.msg as a toast that stays on screen wherever the page is scrolled (user request, 13 Dec 2026).
@@ -400,11 +439,16 @@ export function render(fkIn) {
   pick();
   header();
   const needReg = !!me && !me.personId && !me.isAdmin;
-  if (ui.reg || needReg) { $('#app').innerHTML = vRegister(); restoreFocus(fk); toast(); return; }
+  if (ui.reg || needReg) {
+    $('#app').innerHTML = vRegister();
+    document.title = `${me ? 'Complete your registration' : 'Register as a player'} · SPL League Desk`;
+    restoreFocus(fk); toast(); return;
+  }
   const body = !S
     ? `<section class="band"><h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
-  $('#app').innerHTML = (S ? groupSwitch() : '') + body;
+  $('#app').innerHTML = screenHead() + (S ? groupSwitch() : '') + body;
+  document.title = `${screenTitle()} · SPL League Desk`;
   reapplyPend();
   restoreFocus(fk);
   toast();
@@ -485,8 +529,12 @@ export async function route() {
   if (S && h.sel.r != null && (h.sel.mock ? LG.mock : LG).fixtures[h.sel.r]) { ui.r = h.sel.r; ui.mock = h.sel.mock; pick(); }
   if (S && h.sel.t != null && h.sel.t < S.teams.length) ui.t = h.sel.t;
   render();
-  // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar.
-  if (newView) { window.scrollTo(0, Math.min(scrollY, $('#top').offsetHeight)); $('#nav a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar, and move focus to the screen title.
+  if (newView) {
+    window.scrollTo(0, Math.min(scrollY, $('#top').offsetHeight));
+    $('#nav a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (booted) $('#screen-title')?.focus({ preventScroll: true });
+  }
 }
 
 export async function boot() {
@@ -497,11 +545,14 @@ export async function boot() {
     ui.slug = parseHash().slug || ui.slug;
     await reload();
   } catch (e) { say(e.message, true); }
-  route();
+  await route();
+  booted = true;
 }
 
 // Click actions of this module (one "if" per data-act).
 export async function click(a, el, e) {
+  if (a === 'demotoggle') { setDemoBarOpen(!isDemoBarOpen()); render(); return; }
+  if (a === 'signintoggle') { ui.signinOpen = !ui.signinOpen; render(); if (ui.signinOpen) $('#signin-bar input[name="email"]')?.focus(); return; }
   if (a === 'psave') return savePending();
   if (a === 'pdiscard') { if (!confirmTwice(el, 'Tap again to discard')) return; clearPend(); say('Changes discarded.'); render(); return; }
   if (a === 'toastx') { $('#toast').hidden = true; return; }
