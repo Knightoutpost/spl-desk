@@ -5064,7 +5064,8 @@ begin
     insert into results (fixture_id, board, outcome, game_url, reported_by, source)
     values (p_fixture, p_board, p_outcome, nullif(p_url, ''), me, 'app')
     on conflict (fixture_id, board) do update
-      set outcome = excluded.outcome, game_url = coalesce(excluded.game_url, results.game_url),
+      -- No new link: keep the old one, unless it was the link of a checked game with another outcome (review 2026-12-16).
+      set outcome = excluded.outcome, game_url = coalesce(excluded.game_url, case when results.game_id is null then results.game_url end),
           reported_by = excluded.reported_by, reported_at = now(), source = 'app', note = null,
           game_id = null, checked_at = null;
   end if;
@@ -5076,6 +5077,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   f fixtures;
   v_old text;
+  v_n int;
 begin
   select * into f from fixtures where id = p_fixture;
   if not found then raise exception 'Match not found.'; end if;
@@ -5113,7 +5115,14 @@ begin
   values (p_fixture, p_board, p_outcome, p_url, p_person, 'app', p_game_id, clock_timestamp())
   on conflict (fixture_id, board) do update
     set outcome = excluded.outcome, game_url = excluded.game_url, reported_by = excluded.reported_by,
-        reported_at = now(), source = 'app', note = null, game_id = excluded.game_id, checked_at = excluded.checked_at;
+        reported_at = now(), source = 'app', note = null, game_id = excluded.game_id, checked_at = excluded.checked_at
+    -- Atomic guard (review 2026-12-16): a host result saved after the check above is never replaced.
+    -- ON CONFLICT locks the row and tests this against its latest version.
+    where results.game_id = excluded.game_id;
+  get diagnostics v_n = row_count;
+  if v_n = 0 then
+    raise exception 'This board got another result a moment ago. Ask a host to change it.';
+  end if;
 end $$;
 
 revoke execute on function record_checked_result(uuid, int, text, text, text, uuid) from public, anon, authenticated;

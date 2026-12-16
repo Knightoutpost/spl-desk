@@ -198,6 +198,13 @@ await as(HOST); await db.query("update seasons set status='active' where id=$1",
 await as(HOST);
 await expectOk('host changes a checked result', "select report_result($1,1,'H')", [fx.id]);
 { const r = await row(1); ok('host change clears game_id and checked_at', r.outcome === 'H' && r.game_id === null && r.checked_at === null); }
+{ const r = await row(1); ok('host change without a link drops the old game link (review 2026-12-16)', r.game_url === null, r.game_url); }
+await as(HOST);
+await expectOk('host re-saves a host result with a link', "select report_result($1,1,'H','https://lichess.org/QqQq1111')", [fx.id]);
+await expectOk('host re-saves without a link', "select report_result($1,1,'A')", [fx.id]);
+{ const r = await row(1); ok('a host link stays when the host saves again without one', r.game_url === 'https://lichess.org/QqQq1111' && r.outcome === 'A', r.game_url); }
+await as(HOST);
+await expectOk('host back to H', "select report_result($1,1,'H')", [fx.id]);
 await svc();
 await expectOk('freed game id can be used on another board', "select record_checked_result($1,3,'H','https://lichess.org/AbCd1234','AbCd1234',$2)", [fx.id, person]);
 // review fix 1: a checked result never replaces a host's result or a result checked from another game
