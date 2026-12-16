@@ -5092,7 +5092,10 @@ begin
   if exists (select 1 from lineups where fixture_id = p_fixture and boards[p_board + 1] is null) then
     raise exception 'There is no game on this board.';
   end if;
-  if now() >= coalesce(results_close_at(p_fixture), 'infinity') then
+  if results_close_at(p_fixture) is null then
+    raise exception 'This round has no playing days yet. Ask a host to record this result.';
+  end if;
+  if now() >= results_close_at(p_fixture) then
     raise exception 'Results closed at 23:00 on the second playing day. Ask a host to record this result.';
   end if;
   if exists (select 1 from results where game_id = p_game_id and not (fixture_id = p_fixture and board = p_board)) then

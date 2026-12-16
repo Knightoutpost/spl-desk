@@ -64,7 +64,8 @@ const rows = {
   ok('buildBoard board 1: home White', b.homeIsWhite && b.white === 'u_h0' && b.black === 'u_a0' && b.timeControl === '10+5');
   ok('buildBoard window: day 1 00:00 IST to day 2 23:00 IST', b.from === Date.UTC(2026, 11, 19, 18, 30) && b.to === Date.UTC(2026, 11, 21, 17, 30));
   const c = buildBoard(rows, 1); ok('buildBoard board 2: home Black', !c.homeIsWhite && c.white === 'u_a1' && c.black === 'u_h1');
-  ok('buildBoard no round row: no window', buildBoard({ ...rows, round: null }, 0).from === 0 && buildBoard({ ...rows, round: null }, 0).to === Infinity);
+  ok('buildBoard no round row: refused', /no playing days/.test(buildBoard({ ...rows, round: null }, 0).error || ''));
+  ok('buildBoard round without day 2: refused', /no playing days/.test(buildBoard({ ...rows, round: { ...rows.round, day2: null } }, 0).error || ''));
   ok('buildBoard board 5 refused', /Pick a board/.test(buildBoard(rows, 4).error));
   ok('buildBoard missing lineup refused', /Both lineups/.test(buildBoard({ ...rows, lineups: [rows.lineups[0]] }, 0).error));
   ok('buildBoard no game on board', /no game/.test(buildBoard({ ...rows, lineups: [{ team_id: 'th', boards: ['h0', null, 'h2', 'h3'] }, rows.lineups[1]] }, 1).error)); }
@@ -168,6 +169,11 @@ await as(HOST);
 await expectErr('host cannot call record_checked_result either', "select record_checked_result($1,1,'A','https://lichess.org/AbCd1234','AbCd1234',$2)", [fx.id, person], /permission denied/);
 await db.exec('reset role'); await db.exec('set role anon');
 await expectErr('anon cannot call record_checked_result', "select record_checked_result($1,1,'A','https://lichess.org/AbCd1234','AbCd1234',$2)", [fx.id, person], /permission denied/);
+// A round without playing days has no time window: refused (review of PR #43, 2026-12-16).
+await su(); await db.query('update rounds set day2 = null where season_id=$1 and round=0', [s1]);
+await svc();
+await expectErr('round without playing days: record_checked_result refused', "select record_checked_result($1,1,'A','https://lichess.org/AbCd1234','AbCd1234',$2)", [fx.id, person], /no playing days/);
+await days(-1, 1);
 await svc();
 await expectOk('service role: record_checked_result ok', "select record_checked_result($1,1,'A','https://lichess.org/AbCd1234','AbCd1234',$2)", [fx.id, person]);
 { const r = await row(1); ok('checked result stored with game_id, checked_at, source app, reporter', r.outcome === 'A' && r.game_id === 'AbCd1234' && r.checked_at && r.source === 'app' && r.reported_by === person && r.game_url === 'https://lichess.org/AbCd1234'); }
