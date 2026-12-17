@@ -471,6 +471,30 @@ export const revealed = (S, r, now = Date.now()) => { const t = revealAt(S, r); 
 // S.late = Set of "t|r" (from submitted_lineups(), so every reader sees it).
 export const lateCount = (S, t) => [...(S.late || [])].filter(k => +k.split('|')[0] === t).length;
 
+// Disruption claims (RS-1/RS-2, 17 Dec 2026): hosts settle claims manually in Telegram (10-move minimum, ±3.0 rule).
+// Claims across league boards, playoff boards and tiebreak games count toward the season limit; mock rounds never count.
+export const DISRUPTION_LIMIT = 3;
+export const DISRUPTION_MIN_MOVES = 10;
+export function disruptionClaims(LG, t = null) {
+  if (!LG) return [];
+  const out = [], add = (P, kind) => {
+    for (const [k, row] of Object.entries(P?.disrupted || {})) {
+      const [r, i] = k.split('|').map(Number);
+      (row || []).forEach((team, b) => { if (team != null && (t == null || team === t)) out.push({ t: team, kind, r, i, b }); });
+    }
+  };
+  if (!LG.isMock) add(LG, LG.isPlayoff ? 'playoff' : 'league');
+  if (!LG.isPlayoff && LG.po) add(LG.po, 'playoff');
+  const tbs = LG.isPlayoff ? LG.tiebreaks : LG.po?.tiebreaks;
+  for (const [k, games] of Object.entries(tbs || {})) {
+    const [r, i] = k.split('|').map(Number);
+    (games || []).forEach((g, idx) => { if (g?.disrupted != null && (t == null || g.disrupted === t)) out.push({ t: g.disrupted, kind: 'tiebreak', r, i, g: idx }); });
+  }
+  const ord = { league: 0, playoff: 1, tiebreak: 2 };
+  return out.sort((a, b) => (ord[a.kind] - ord[b.kind]) || a.r - b.r || a.i - b.i || (a.b ?? a.g) - (b.b ?? b.g));
+}
+export const disruptionCount = (LG, t) => disruptionClaims(LG, t).length;
+
 // Results close at 23:00 IST on playing day 2 (= day 2, 17:30 UTC). After that only a host records a result.
 // Same rule as results_close_at() in supabase/schema.sql.
 export function resultsCloseAt(S, r) {

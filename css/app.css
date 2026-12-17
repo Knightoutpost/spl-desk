@@ -71,6 +71,10 @@ select, input { min-height: 44px; border: 1px solid var(--line); border-radius: 
 .sc { font: 800 20px Archivo, sans-serif; white-space: nowrap; padding: 2px 10px; background: var(--sq); border-radius: 6px; }
 .bd { display: grid; grid-template-columns: 44px minmax(0, 1fr) 104px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .bd .gl { grid-column: 2 / -1; font-size: 13px; display: inline-flex; align-items: center; min-height: 44px; justify-self: start; }
+.bd .dis { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.bd .dis-chk { min-height: 44px; padding: 0; font-size: 14px; color: var(--mute); }
+.bd .dis select { flex: 1 1 200px; width: auto; max-width: 100%; font-size: 14px; }
+.dis-tag { color: var(--warn); font-weight: 600; }
 .rs { text-align: center; font-weight: 600; }
 .bn { font-weight: 700; display: flex; flex-direction: column; line-height: 1.15; }
 .bn small { font-weight: 400; color: var(--mute); font-size: 13px; }

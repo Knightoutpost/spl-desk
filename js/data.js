@@ -39,7 +39,7 @@ export function buildState(rows) {
   // League rounds (0 to 99) go to the main state. Mock rounds (round < 0) go to state.mock, indexed from 0
   // (Mock round 1). Playoff stages (round >= 100) go to state.po, indexed from 0. Every lookup below routes
   // a row to its own part by its fixture.
-  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, savedBy: {}, rounds: [], results: {}, urls: {}, sources: {}, checked: {}, slots: {} });
+  const part = () => ({ fixtures: [], lineups: {}, submitted: new Set(), late: new Set(), sentAt: {}, savedBy: {}, rounds: [], results: {}, urls: {}, sources: {}, checked: {}, disrupted: {}, slots: {} });
   const L = part(), M = part(), PO = { ...part(), tiebreaks: {}, destiny: [] }, fx = {};
   const partOf = round => (round < 0 ? [M, MOCK_BASE] : round >= PLAYOFF_BASE ? [PO, PLAYOFF_BASE] : [L, 0]);
   [...rows.fixtures].sort((a, b) => a.round - b.round || a.slot - b.slot).forEach(f => {
@@ -82,6 +82,7 @@ export function buildState(rows) {
     if (y.game_url) (x.P.urls[k] ||= [])[y.board] = y.game_url;
     if (y.source === 'telegram') (x.P.sources[k] ||= [])[y.board] = 'telegram';
     if (y.checked_at) (x.P.checked[k] ||= [])[y.board] = true;
+    if (y.disrupted_by != null && tIdx[y.disrupted_by] != null) (x.P.disrupted[k] ||= [])[y.board] = tIdx[y.disrupted_by];
   });
   rows.slots.forEach(y => {
     const x = at(y.fixture_id);
@@ -97,7 +98,7 @@ export function buildState(rows) {
   // Playoff tiebreak games and Destiny Swaps.
   (rows.tiebreaks || []).forEach(y => {
     const x = at(y.fixture_id);
-    if (x) (PO.tiebreaks[x.r + '|' + x.i] ||= [])[y.game] = { hp: y.home_person || '', ap: y.away_person || '', res: y.outcome || '', url: y.game_url || '', checked: !!y.checked_at };
+    if (x) (PO.tiebreaks[x.r + '|' + x.i] ||= [])[y.game] = { hp: y.home_person || '', ap: y.away_person || '', res: y.outcome || '', url: y.game_url || '', checked: !!y.checked_at, disrupted: y.disrupted_by != null && tIdx[y.disrupted_by] != null ? tIdx[y.disrupted_by] : null };
   });
   (rows.destiny || []).forEach(y => { const x = at(y.fixture_id); if (x) PO.destiny.push({ t: tIdx[y.team_id], r: x.r, i: x.i, a: y.board_a, b: y.board_b }); });
   // Players who left the team, and their replacements (in = null until the host adds one).
@@ -242,13 +243,21 @@ export async function supabaseStore(url, key) {
     async submitLineup(fixture, team, boards) { ok(await sb.rpc('submit_lineup', { p_fixture: fixture, p_team: team, p_boards: boards })); },
     async substitute(fixture, team, board, inId) { ok(await sb.rpc('make_substitution', { p_fixture: fixture, p_team: team, p_board: board, p_in: inId })); },
     async setSlots(fixture, team, board, times) { ok(await sb.rpc('set_slots', { p_fixture: fixture, p_team: team, p_board: board, p_times: times })); },
-    async reportResult(fixture, board, outcome, url) { ok(await sb.rpc('report_result', { p_fixture: fixture, p_board: board, p_outcome: outcome, p_url: url || null })); },
+    async reportResult(fixture, board, outcome, url, disruptedBy) {
+      if (disruptedBy === undefined) ok(await sb.rpc('report_result', { p_fixture: fixture, p_board: board, p_outcome: outcome, p_url: url || null }));
+      else ok(await sb.rpc('report_result_with_disruption', { p_fixture: fixture, p_board: board, p_outcome: outcome, p_url: url || null, p_disrupted_by: disruptedBy || null }));
+    },
+    async setResultDisruption(fixture, board, disruptedBy) { ok(await sb.rpc('set_result_disruption', { p_fixture: fixture, p_board: board, p_disrupted_by: disruptedBy || null })); },
     async reportCheckedResult(fixture, board, url) { return checkedCall({ fixtureId: fixture, board, url }); },
     // The same function checks a tiebreak game (body field "tiebreak" = 0-based game, migration 023).
     async reportCheckedTiebreak(fixture, game, url) { return checkedCall({ fixtureId: fixture, tiebreak: game, url }); },
     async destinySwap(fixture, team, a, b) { ok(await sb.rpc('destiny_swap', { p_fixture: fixture, p_team: team, p_a: a, p_b: b })); },
     async setTiebreakPlayer(fixture, team, game, person) { ok(await sb.rpc('set_tiebreak_player', { p_fixture: fixture, p_team: team, p_game: game, p_person: person })); },
-    async reportTiebreak(fixture, game, outcome) { ok(await sb.rpc('report_tiebreak', { p_fixture: fixture, p_game: game, p_outcome: outcome })); },
+    async reportTiebreak(fixture, game, outcome, disruptedBy) {
+      if (disruptedBy === undefined) ok(await sb.rpc('report_tiebreak', { p_fixture: fixture, p_game: game, p_outcome: outcome }));
+      else ok(await sb.rpc('report_tiebreak_with_disruption', { p_fixture: fixture, p_game: game, p_outcome: outcome, p_disrupted_by: disruptedBy || null }));
+    },
+    async setTiebreakDisruption(fixture, game, disruptedBy) { ok(await sb.rpc('set_tiebreak_disruption', { p_fixture: fixture, p_game: game, p_disrupted_by: disruptedBy || null })); },
     // Host operations
     async createSeason(row) { return ok(await sb.from('seasons').insert(row).select().single()); },
     async updateSeason(id, patch) { ok(await sb.from('seasons').update(patch).eq('id', id)); },
@@ -781,7 +790,7 @@ export function demoStore() {
       db.slots.push({ fixture_id: fid, board, side, times });
       save();
     },
-    async reportResult(fid, board, outcome, url) {
+    async reportResult(fid, board, outcome, url, disruptedBy) {
       const f = fixture(fid);
       if (!hostOf(fid)) fail('Paste the Lichess game link. The app checks the game and saves the result.');
       if (board < 0 || board > (isPO(f) ? (seasonOf(f).team_size ?? 6) : (seasonOf(f).league_boards ?? 4)) - 1) fail('Pick a board.');
@@ -793,9 +802,28 @@ export function demoStore() {
       if (!(hostOf(fid) || isCaptain(f.home_team) || isCaptain(f.away_team) || db.lineups.some(l => l.fixture_id === fid && l.boards[board] === meId())))
         fail('Only the two players, their captains or a host can record this result.');
       if (url && !/^https:\/\/lichess\.org\//.test(url)) fail('The game link must start with https://lichess.org/');
+      if (disruptedBy) {
+        if (f.round < 0) fail('Mock rounds do not count disruption claims.');
+        if (disruptedBy !== f.home_team && disruptedBy !== f.away_team) fail('Pick one of the two teams in this match.');
+      }
       const old = db.results.find(x => x.fixture_id === fid && x.board === board);
       db.results = db.results.filter(x => x !== old);
-      if (outcome) db.results.push({ fixture_id: fid, board, outcome, game_url: url || old?.game_url || null, source: 'app' });
+      if (outcome) {
+        db.results.push({ fixture_id: fid, board, outcome, game_url: url || (!old?.game_id ? old?.game_url : null) || null, source: 'app',
+          disrupted_by: disruptedBy === undefined ? (old?.disrupted_by || null) : (disruptedBy || null) });
+      }
+      save();
+    },
+    async setResultDisruption(fid, board, disruptedBy) {
+      const f = fixture(fid);
+      if (!hostOf(fid)) fail('Only a host can mark a disrupted game.');
+      if (board < 0 || board > (isPO(f) ? (seasonOf(f).team_size ?? 6) : (seasonOf(f).league_boards ?? 4)) - 1) fail('Pick a board.');
+      if (disruptedBy) {
+        if (f.round < 0) fail('Mock rounds do not count disruption claims.');
+        if (disruptedBy !== f.home_team && disruptedBy !== f.away_team) fail('Pick one of the two teams in this match.');
+      }
+      const row = db.results.find(x => x.fixture_id === fid && x.board === board) || fail('Save a result first before marking it as disrupted.');
+      row.disrupted_by = disruptedBy || null;
       save();
     },
     // Same checks as report_result() and the Edge Function report-result (migration 022). The demo reads the game from Lichess in the browser.
@@ -824,7 +852,7 @@ export function demoStore() {
           if (old && !old.game_id) return { error: 'This board already has a result that was not checked on Lichess. Ask a host to change it.' };
           if (old && old.game_id !== a.gameId) return { error: 'This board already has a result from another Lichess game. Ask a host to change it.' };
           db.results = db.results.filter(x => !(x.fixture_id === fid && x.board === board));
-          db.results.push({ fixture_id: fid, board, outcome: a.outcome, game_url: a.url, game_id: a.gameId, checked_at: new Date().toISOString(), source: 'app' });
+          db.results.push({ fixture_id: fid, board, outcome: a.outcome, game_url: a.url, game_id: a.gameId, checked_at: new Date().toISOString(), source: 'app', disrupted_by: old?.disrupted_by || null });
           save();
           return {};
         },
@@ -1013,7 +1041,7 @@ export function demoStore() {
       save();
     },
     // Same checks as report_tiebreak() in the database. A side with one candidate needs no pick.
-    async reportTiebreak(fid, game, outcome) {
+    async reportTiebreak(fid, game, outcome, disruptedBy) {
       const f = fixture(fid), s = seasonOf(f);
       if (!hostOf(fid)) fail('Paste the Lichess game link. The app checks the game and saves the result.');
       guard(f);
@@ -1021,15 +1049,28 @@ export function demoStore() {
       if (!isPO(f) || !playoffTied(P, x.r, x.i)) fail('A tiebreak game is played only when a playoff match ends level.');
       const prev = (P.tiebreaks[x.r + '|' + x.i] || []).slice(0, game);
       if (prev.length < game || [...prev].some(y => y?.res !== 'D')) fail(`Tiebreak game ${game + 1} is played only after tiebreak game ${game} is drawn.`);
+      if (outcome && !['H', 'D', 'A'].includes(outcome)) fail('Unknown result.');
+      if (disruptedBy && disruptedBy !== f.home_team && disruptedBy !== f.away_team) fail('Pick one of the two teams in this match.');
       let g = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game);
       if (!g) { g = { fixture_id: fid, game, home_person: null, away_person: null, outcome: null }; db.tiebreaks.push(g); }
       [['home_person', f.home_team], ['away_person', f.away_team]].forEach(([k, tm]) => {
         if (!g[k]) { const c = tiebreakCandidates(LG, x.r, x.i, LG.tIdx[tm], game); if (c.length === 1) g[k] = c[0].id; }
       });
       if (!g.home_person || !g.away_person) { save(); fail('A captain must pick the tiebreak player first: two or more players share the fewest league games.'); }
-      if (outcome && !['H', 'D', 'A'].includes(outcome)) fail('Unknown result.');
       g.outcome = outcome || null;
       g.reported_by = meId(); g.game_id = null; g.checked_at = null; g.game_url = null; g.game_at = null;
+      g.disrupted_by = !outcome ? null : disruptedBy === undefined ? (g.disrupted_by || null) : (disruptedBy || null);
+      save();
+    },
+    async setTiebreakDisruption(fid, game, disruptedBy) {
+      const f = fixture(fid);
+      if (!hostOf(fid)) fail('Only a host can mark a disrupted game.');
+      if (!isPO(f)) fail('A tiebreak game is played only in a playoff match.');
+      if (game == null || game < 0) fail('Pick a tiebreak game.');
+      if (disruptedBy && disruptedBy !== f.home_team && disruptedBy !== f.away_team) fail('Pick one of the two teams in this match.');
+      const g = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game && y.outcome);
+      if (!g) fail('Save a tiebreak result first before marking it as disrupted.');
+      g.disrupted_by = disruptedBy || null;
       save();
     },
     // Same checks as record_checked_tiebreak() and the Edge Function report-result (migration 023). The demo reads the game from Lichess in the browser.
@@ -1069,9 +1110,9 @@ export function demoStore() {
           // Same rule as record_checked_tiebreak(): never replace a host's result or a result from another game.
           if (g?.outcome && !g.game_id) return { error: 'This tiebreak game already has a result that was not checked on Lichess. Ask a host to change it.' };
           if (g?.outcome && g.game_id !== a.gameId) return { error: 'This tiebreak game already has a result from another Lichess game. Ask a host to change it.' };
-          if (!g) { g = { fixture_id: fid, game, home_person: null, away_person: null, outcome: null }; db.tiebreaks.push(g); }
+          if (!g) { g = { fixture_id: fid, game, home_person: null, away_person: null, outcome: null, disrupted_by: null }; db.tiebreaks.push(g); }
           Object.assign(g, { home_person: pr.home_person, away_person: pr.away_person, outcome: a.outcome, reported_by: a.personId,
-            game_id: a.gameId, game_url: a.url, game_at: new Date(a.gameAt).toISOString(), checked_at: new Date().toISOString() });
+            game_id: a.gameId, game_url: a.url, game_at: new Date(a.gameAt).toISOString(), checked_at: new Date().toISOString(), disrupted_by: g.disrupted_by ?? null });
           save();
           return {};
         },

@@ -5,6 +5,7 @@ import { $, esc, RES_TXT, ui, active, deadline, roundDays, teamId, hostIn, capta
 import { act, until, render, confirmTwice } from './ui-shell.js';
 import { statusNote, matchCard, slotRow } from './fixtures-rounds.js';
 import { whiteBoards } from './lineups-jokers.js';
+import { disruptionControls } from './results-standings.js';
 
 // The playoff part of the season (LG.po). Stage r = round 100 + r. Seeds come from the league table.
 export function vPlayoffs() {
@@ -92,7 +93,12 @@ export function poTiebreak(r, i, f) {
     const gl = R.safeGameUrl(x.url);
     const res = can ? `<select data-act="tbres" data-r="${r}" data-i="${i}" data-g="${g}" aria-label="Tiebreak ${g + 1} result">${[['', 'Result'], ['H', '1–0'], ['D', '½–½'], ['A', '0–1']].map(([v, l]) => `<option value="${v}"${(x.res || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="rs">${x.res ? RES_TXT[x.res] : '–'}</span>`;
     const chooser = hp && ap ? (R.leagueGames(LG, hp) > R.leagueGames(LG, ap) ? S.pm[hp].name : R.leagueGames(LG, ap) > R.leagueGames(LG, hp) ? S.pm[ap].name : '') : '';
-    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${chooser ? `<em class="tg">${esc(chooser)} chooses colours</em>` : ''}${link}</div>${form}`);
+    const chk = x.checked ? ' <em class="tg" title="The server read this game on Lichess">checked on Lichess</em>' : '';
+    const dis = x.disrupted != null ? ` <em class="tg dis-tag" title="Marked as a disrupted game by a host">disrupted (${esc(S.teams[x.disrupted]?.name || '')})</em>` : '';
+    const link = `${chk}${dis}${gl ? `<a class="gl" href="${esc(gl)}" target="_blank" rel="noopener">Tiebreak ${g + 1} on Lichess</a>` : ''}`;
+    const disCtl = can ? disruptionControls('tiebreak', r, i, g, f, x.res || '', x.disrupted ?? null) : '';
+    const form = post ? `<form class="row" data-form="tiebreak" data-r="${r}" data-i="${i}" data-g="${g}"><input name="url" type="url" required placeholder="https://lichess.org/… (5+5 tiebreak link)" aria-label="Tiebreak ${g + 1} Lichess game link"><button>Check and save</button></form>` : '';
+    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${chooser ? `<em class="tg">${esc(chooser)} chooses colours</em>` : ''}${link}${disCtl}</div>${form}`);
     if (x.res !== 'D') break;
   }
   return `<div class="lineup"><h3>Tiebreak</h3><p class="sub">The match is level. The player with the fewest league games plays a 5+5 game. After a draw, the next fewest plays. When players share the fewest, the captain picks. The player with more league games chooses colours, so either player may play White. When the game is finished, paste the Lichess game link. The result is read from the Lichess game. A host can record a result without a link.</p>${out.join('')}</div>`;

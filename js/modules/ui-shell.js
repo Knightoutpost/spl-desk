@@ -269,7 +269,9 @@ export function defaultRules() {
     'Scheduling happens in the app and in the league Telegram group.',
     'Games must start before 23:00 IST on a playing day.',
     'If one player is absent, the opponent wins. If both are absent, the game is abandoned and both get 0.',
-    'Each team has at most 3 disruption claims in the tournament. The hosts decide each claim.'])}
+    `Each team has at most ${R.DISRUPTION_LIMIT} disruption claims in the tournament (app crash, phone hanging, internet drop, etc.). Claims are settled manually by the hosts in the league Telegram group.`,
+    `Disruption under ${R.DISRUPTION_MIN_MOVES} full moves played: new game (replay).`,
+    `Disruption after ${R.DISRUPTION_MIN_MOVES} or more full moves played: hosts check the engine evaluation at the time of disruption. If the claiming player is at more than a 3-point (−3.0) disadvantage, they forfeit the board game. If the evaluation is within ±3.0 or the claiming player is ahead by more than +3.0, the game is replayed.`])}
   ${sec('Results', [
     'Either player or either captain records the result in the app, or posts it in the Telegram group, for example: aarav10 1-0 neha22.',
     'Results close at 23:00 IST on the second playing day. After that only a host can record a result, for a genuine reason.',
@@ -356,28 +358,88 @@ export function toast() {
 }
 // Unsaved changes (build step 2, 13 Dec 2026). These controls saved on every change before; now they wait for
 // Save changes in a sticky bar. pend.ops: one store call per change key; pend.vals: control selector -> typed value.
-export const PEND_ACTS = new Set(['res', 'slot', 'bonus', 'colour', 'rday', 'tbpick', 'tbres']);
+export const PEND_ACTS = new Set(['res', 'dis', 'disteam', 'slot', 'bonus', 'colour', 'rday', 'tbpick', 'tbres', 'tbdis', 'tbdisteam']);
 export const pend = { ops: new Map(), vals: new Map() };
 // The saved value is the one the page was drawn with.
-export const savedOf = el => (el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0])?.value ?? '' : el.defaultValue);
+export const savedOf = el => (el.type === 'checkbox' ? el.defaultChecked : el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0])?.value ?? '' : el.defaultValue);
+export const valOf = el => (el.type === 'checkbox' ? el.checked : el.value);
 export const pendN = () => pend.ops.size;
+
+const disParts = el => {
+  const d = el.dataset, isTb = d.act.startsWith('tb'), k = isTb ? 'g' : 'b', idx = +d[k];
+  const q = a => document.querySelector(`[data-act="${a}"][data-r="${d.r}"][data-i="${d.i}"][data-${k}="${idx}"]`);
+  return { isTb, idx, f: S.fixtures[+d.r][+d.i], resEl: q(isTb ? 'tbres' : 'res'), chkEl: q(isTb ? 'tbdis' : 'dis'), teamEl: q(isTb ? 'tbdisteam' : 'disteam'),
+    box: document.querySelector(`[data-disbox="${isTb ? 'tiebreak' : 'board'}|${d.r}|${d.i}|${idx}"]`) };
+};
+
+export function syncDisGroup(el, fromReapply = false) {
+  if (!/^(tb)?(res|dis|disteam)$/.test(el.dataset.act || '')) return;
+  const { isTb, idx, f, resEl, chkEl, teamEl, box } = disParts(el);
+  if (!box || !resEl || !chkEl || !teamEl) return;
+  if (fromReapply) { box.hidden = !resEl.value; teamEl.hidden = !chkEl.checked; return; }
+  const a = el.dataset.act, key = `${isTb ? 'tbres' : 'res'}|${f.id}|${idx}`;
+  const drop = x => { pend.vals.delete(selOf(x)); x.classList.remove('dirty'); };
+  if (a === 'res' || a === 'tbres') {
+    if (!resEl.value) {
+      box.hidden = true;
+      chkEl.checked = savedOf(chkEl);
+      teamEl.value = savedOf(teamEl);
+      teamEl.hidden = !chkEl.checked;
+      drop(chkEl); drop(teamEl);
+    } else {
+      box.hidden = false;
+      teamEl.hidden = !chkEl.checked;
+    }
+  } else if (a === 'dis' || a === 'tbdis') {
+    if (chkEl.checked) {
+      teamEl.hidden = false;
+      if (!teamEl.value) {
+        teamEl.value = resEl.value === 'H' ? String(f.a) : String(f.h);
+        if (teamEl.value === savedOf(teamEl)) drop(teamEl);
+        else { pend.vals.set(selOf(teamEl), { v: teamEl.value, key }); teamEl.classList.add('dirty'); }
+      }
+    } else {
+      teamEl.hidden = true;
+      teamEl.value = savedOf(teamEl);
+      drop(teamEl);
+    }
+  }
+}
+
 // Returns [change key, label, store call] for a changed control. Ids are read now, so Save works from any tab.
 export function pendOp(el) {
   const d = el.dataset, f = () => S.fixtures[+d.r][+d.i];
   switch (d.act) {
-    case 'res': { const id = f().id, b = +d.b, v = el.value; return [`res|${id}|${b}`, 'result', () => store.reportResult(id, b, v, null)]; }
+    case 'res': case 'dis': case 'disteam': {
+      const { f: fx, resEl, chkEl, teamEl } = disParts(el), id = fx.id, b = +d.b, v = resEl ? resEl.value : el.value;
+      const outcomeChanged = !resEl || v !== savedOf(resEl);
+      const disTeamId = v && chkEl?.checked && teamEl?.value !== '' ? teamId(+teamEl.value) : null;
+      const wasDis = chkEl ? savedOf(chkEl) : false;
+      const disArg = (disTeamId || wasDis) ? disTeamId : undefined;
+      return [`res|${id}|${b}`, outcomeChanged ? 'result' : 'disruption claim',
+        outcomeChanged ? () => store.reportResult(id, b, v, null, disArg) : () => store.setResultDisruption(id, b, disTeamId)];
+    }
     case 'slot': { const id = f().id, tid = teamId(+d.t), b = +d.b, v = slotTimes(el); return [`slot|${id}|${tid}|${b}`, 'time slots', () => store.setSlots(id, tid, b, v)]; }
     case 'bonus': { const sid = S.season.id, tid = teamId(+d.t), j = +d.j + 1, v = el.value ? +el.value : null; return [`bonus|${tid}|${j}`, 'team-battle bonus', () => store.setBonus(sid, tid, j, v)]; }
     case 'colour': { const id = d.id, v = +el.value; return [`colour|${id}`, 'colour code', () => store.updateFixture(id, { colour: v })]; }
     case 'rday': { const sid = S.season.id, r = +d.r, k = 'day' + d.n, v = el.value || null; return [`rday|${sid}|${r}|${d.n}`, 'playing day', () => store.updateRound(sid, r, { [k]: v })]; }
     case 'tbpick': { const id = f().id, tid = teamId(+d.t), g = +d.g, v = el.value; return [`tbpick|${id}|${tid}|${g}`, 'tiebreak player', () => store.setTiebreakPlayer(id, tid, g, v)]; }
-    case 'tbres': { const id = f().id, g = +d.g, v = el.value; return [`tbres|${id}|${g}`, 'tiebreak result', () => store.reportTiebreak(id, g, v)]; }
+    case 'tbres': case 'tbdis': case 'tbdisteam': {
+      const { f: fx, resEl, chkEl, teamEl } = disParts(el), id = fx.id, g = +d.g, v = resEl ? resEl.value : el.value;
+      const outcomeChanged = !resEl || v !== savedOf(resEl);
+      const disTeamId = v && chkEl?.checked && teamEl?.value !== '' ? teamId(+teamEl.value) : null;
+      const wasDis = chkEl ? savedOf(chkEl) : false;
+      const disArg = (disTeamId || wasDis) ? disTeamId : undefined;
+      return [`tbres|${id}|${g}`, outcomeChanged ? 'tiebreak result' : 'tiebreak disruption claim',
+        outcomeChanged ? () => store.reportTiebreak(id, g, v, disArg) : () => store.setTiebreakDisruption(id, g, disTeamId)];
+    }
   }
 }
 
 export function markPending(el) {
-  const s = selOf(el), [key, label, run] = pendOp(el);
-  if (el.value === savedOf(el)) pend.vals.delete(s); else pend.vals.set(s, { v: el.value, key });
+  syncDisGroup(el);
+  const s = selOf(el), [key, label, run] = pendOp(el), v = valOf(el);
+  if (v === savedOf(el)) pend.vals.delete(s); else pend.vals.set(s, { v, key });
   // A change key stays pending while one of its controls differs from the saved value (a slot has 6 controls).
   if ([...pend.vals.values()].some(x => x.key === key)) pend.ops.set(key, { label, run }); else pend.ops.delete(key);
   el.classList.toggle('dirty', pend.vals.has(s));
@@ -388,7 +450,11 @@ export function clearPend() { pend.ops.clear(); pend.vals.clear(); pendBar(); }
 
 // After each render: put the typed values back into the controls on screen.
 export function reapplyPend() {
-  for (const [s, x] of pend.vals) { const el = document.querySelector(s); if (el) { el.value = x.v; el.classList.add('dirty'); } }
+  for (const [s, x] of pend.vals) {
+    const el = document.querySelector(s);
+    if (el) { if (el.type === 'checkbox') el.checked = x.v; else el.value = x.v; el.classList.add('dirty'); }
+  }
+  document.querySelectorAll('[data-act="res"], [data-act="tbres"]').forEach(el => syncDisGroup(el, true));
   pendBar();
 }
 

@@ -1,6 +1,6 @@
 // Module results-standings (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
-import { store, me, S, hosts } from './state.js';
+import { store, me, LG, S, hosts } from './state.js';
 import { $, esc, rl, fmtDate, fmtSlot, deadline, teamId, hostIn, say, editableIn, RES_TXT } from './core.js';
 import { act, pill, render, confirmTwice } from './ui-shell.js';
 import { statusNote, noFixtures } from './fixtures-rounds.js';
@@ -31,6 +31,23 @@ export function forfeitBlock(r, i, f) {
 // Result entry (BT-2, user decision 15 Dec 2026). A host picks the result in a dropdown (hosts keep a path without a link).
 // Anyone else posts the Lichess game link: the server reads the game on Lichess and saves the result only if it matches the board.
 export const checkedMark = (r, i, b) => ((S.checked?.[r + '|' + i] || [])[b] ? ' <em class="tg" title="The server read this game on Lichess">checked on Lichess</em>' : '');
+export function disruptedMark(r, i, b) {
+  const t = (S.disrupted?.[r + '|' + i] || [])[b];
+  return t != null ? ` <em class="tg dis-tag" title="Marked as a disrupted game by a host">disrupted (${esc(S.teams[t]?.name || '')})</em>` : '';
+}
+// Host disruption controls (RS-1/RS-2, 17 Dec 2026): shown below a board or tiebreak row for a non-playing host.
+export function disruptionControls(kind, r, i, idx, f, curRes, disTeam) {
+  const isTb = kind === 'tiebreak', chkAct = isTb ? 'tbdis' : 'dis', teamAct = isTb ? 'tbdisteam' : 'disteam';
+  const attr = `data-r="${r}" data-i="${i}" data-${isTb ? 'g' : 'b'}="${idx}"`;
+  const label = isTb ? `tiebreak ${idx + 1}` : `board ${idx + 1}`;
+  const base = LG || S;
+  const opt = t => {
+    const n = R.disruptionCount(base, t);
+    const over = n >= R.DISRUPTION_LIMIT && disTeam !== t ? ' — limit reached' : '';
+    return `<option value="${t}"${disTeam === t ? ' selected' : ''}>Claimed by ${esc(S.teams[t].name)} (${n}/${R.DISRUPTION_LIMIT}${over})</option>`;
+  };
+  return `<div class="dis" data-disbox="${kind}|${r}|${i}|${idx}"${curRes ? '' : ' hidden'}><label class="fld chk dis-chk"><input type="checkbox" data-act="${chkAct}" ${attr}${disTeam != null ? ' checked' : ''}> Disrupted game</label><select data-act="${teamAct}" ${attr} aria-label="Team claiming disruption on ${label}"${disTeam == null ? ' hidden' : ''}><option value="" disabled hidden${disTeam == null ? ' selected' : ''}>Claimed by…</option>${[f.h, f.a].map(opt).join('')}</select></div>`;
+}
 // Can this person post a game link for a match? Any signed-in player of the league, while results are open. Hosts of the match use the dropdown.
 export const canPostLink = (f, r) => !!me?.personId && !hostIn(f) && editableIn(r, f) && R.resultsOpen(S, r);
 export function linkNote() {
@@ -63,10 +80,19 @@ export function savedLine(t, r) {
 export function vTable() {
   if (!S.teams.length) return noFixtures();
   const rows = R.standings(S), N = S.teams.length, edit = !!me?.isAdmin;
+  const claims = R.disruptionClaims(LG || S);
+  const claimLabel = c => (c.kind === 'league' ? `R${c.r + 1} B${c.b + 1}` : c.kind === 'playoff' ? `PO${c.r + 1} B${c.b + 1}` : `PO${c.r + 1} TB${c.g + 1}`);
+  const disList = claims.length
+    ? `<h3>Disruption claims</h3><p class="sub">Each team has at most ${R.DISRUPTION_LIMIT} disruption claims in the tournament (league and playoffs). Settled manually by hosts in Telegram.</p><ul>${S.teams.map((T, t) => {
+        const mine = claims.filter(c => c.t === t);
+        if (!mine.length) return '';
+        return `<li>${esc(T.name)}: ${mine.length} of ${R.DISRUPTION_LIMIT} used${mine.length > R.DISRUPTION_LIMIT ? ' <small class="bad">over limit</small>' : ''} <small>(${mine.map(claimLabel).join(', ')})</small></li>`;
+      }).filter(Boolean).join('')}</ul>`
+    : '';
   return `<section class="band">${statusNote()}<h2>${esc(S.season.name)}</h2><p class="sub">Team points = board points + team-battle bonus − late-lineup penalties. Tiebreaks: head-to-head board points, then matches won.</p>
   <div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Board pts</th><th>Bonus</th><th>Late</th><th>Pts</th></tr></thead><tbody>${rows.map((x, k) => `<tr class="${S.season.poFormat !== 'none' && k < S.season.poTeams ? 'q' : ''}"><td>${k + 1}</td><td>${esc(x.name)}${x.tie ? ' <small class="bad">tiebreak match</small>' : ''}</td><td>${x.P}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${R.fmt(x.BP)}</td><td>${x.bonus}</td><td>${x.pen ? '−' + R.fmt(x.pen) : ''}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`).join('')}</tbody></table></div>
   ${S.late.size ? `<h3>Late lineups</h3><p class="sub">Each late lineup costs ${R.fmt(S.season.latePenalty)} team point${S.season.latePenalty === 1 ? '' : 's'}.${edit ? ' A host can waive a penalty for a genuine reason.' : ''}</p><ul>${[...S.late].map(k => { const [t, r] = k.split('|').map(Number), f = S.fixtures[r][R.fixIdx(S, t, r)];
-    return `<li>${esc(S.teams[t].name)}, ${rl(r)}${hostIn(f) ? ` <button class="ghost sm" data-act="waive" data-f="${f.id}" data-t="${t}">Waive penalty</button>` : ''}</li>`; }).join('')}</ul>` : ''}
+    return `<li>${esc(S.teams[t].name)}, ${rl(r)}${hostIn(f) ? ` <button class="ghost sm" data-act="waive" data-f="${f.id}" data-t="${t}">Waive penalty</button>` : ''}</li>`; }).join('')}</ul>` : ''}${disList}
   <p class="note">${S.season.poFormat === 'none' ? 'This season has no playoffs.' : `The top ${S.season.poTeams} (shaded) qualify for the playoffs.`}</p><div class="row"><button data-act="copy" class="ghost">Copy table for WhatsApp</button></div>
   <h3>Team battle bonus</h3><p class="sub">Bonus points by place: ${S.season.bonusPlaces.map((p, k) => `${k + 1}: ${p}`).join(' · ')}.</p>
   <div class="scroll"><table><thead><tr><th>Team</th><th>Battle 1</th><th>Battle 2</th></tr></thead><tbody>${S.teams.map((t, i) => `<tr><td>${esc(t.name)}</td>${[0, 1].map(j => {

@@ -7,7 +7,7 @@ import { viceBox } from './identity-hosts.js';
 import { waitlist } from './entries-seeding.js';
 import { cd, renameBox } from './auction.js';
 import { roundChips, teamSel, statusNote, roundNote, penaltyText, noFixtures, slotRow } from './fixtures-rounds.js';
-import { forfeitBlock, lsWin, savedLine, checkedMark, canPostLink, linkForm, linkNote } from './results-standings.js';
+import { forfeitBlock, lsWin, savedLine, checkedMark, disruptedMark, canPostLink, linkForm, linkNote } from './results-standings.js';
 
 // A result from one team's side: 1–0 = that team won the board.
 export const resFor = (v, home) => (!v ? '' : home || v === 'D' || v === 'X' || v === 'Z' ? RES_TXT[v] : RES_TXT[v === 'H' ? 'A' : 'H']);
@@ -59,7 +59,7 @@ export function myGame(t, r, i, f, L, oL) {
   return `<details class="mygame" data-k="my${r}|${i}"${ui.open['my' + r + '|' + i] ?? (edit && !cur) ? ' open' : ''}><summary>Your game: board ${b + 1}${oid ? ' v ' + esc(S.pm[oid].name) : ''}</summary>
     ${oid ? `<p class="note">Opponent's Lichess username: <a href="https://lichess.org/@/${esc(S.pm[oid].li)}" target="_blank" rel="noopener">${esc(S.pm[oid].li)}</a>. Play a ${esc(S.season.timeControl)} game.</p>` : ''}
     <p class="sub">Give up to 3 start windows of 40 minutes, on either playing day, all before 23:00. Then select Save changes.</p>${slotRow(r, i, b, t, home ? 'h' : 'a', me.personId, oid, edit && active())}
-    ${oid ? `<p>Result: ${cur ? esc(resFor(cur, home)) + checkedMark(r, i, b) : 'not played yet'}</p>${canPostLink(f, r) ? `<p class="note">${linkNote()}</p>${linkForm(r, i, f, b)}` : ''}` : ''}</details>`;
+    ${oid ? `<p>Result: ${cur ? esc(resFor(cur, home)) + checkedMark(r, i, b) + disruptedMark(r, i, b) : 'not played yet'}</p>${canPostLink(f, r) ? `<p class="note">${linkNote()}</p>${linkForm(r, i, f, b)}` : ''}` : ''}</details>`;
 }
 
 // Captain tools for the selected round: lineup, substitution and everyone's windows. Captain, vice-captain, host with rights.

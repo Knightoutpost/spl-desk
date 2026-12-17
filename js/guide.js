@@ -171,6 +171,7 @@ const HOSTS = `
 <ul>
 <li><b>Fixtures</b>: close each round with <b>Close Round N</b>. A league match with a missing lineup at 13:00 IST on playing day 1 becomes a forfeit on its own; select <b>Undo forfeit</b> only for a genuine reason. In the playoffs, select <b>Confirm forfeit</b>.</li>
 <li><b>Fixtures</b>: record late results. Fix a wrong result at any time.</li>
+<li><b>Fixtures</b> and <b>Playoffs</b>: when a host records or changes a result for a disrupted game, tick <b>Disrupted game</b> and pick the claiming team (10 full moves minimum; ±3.0 evaluation rule settled manually in Telegram). You can also mark a saved Lichess replay without removing the check mark. <b>Table</b> lists each team's count (up to 3).</li>
 <li><b>My team games</b>: pick the team, open <b>Captain tools</b>, correct any lineup. Select <b>Save correction (host)</b>. Handle substitutions.</li>
 <li><b>League table</b>: select <b>Waive penalty</b>. Set the team-battle bonus places.</li>
 <li><b>Playoffs</b>: select <b>Create match</b>. Set the days and the colours.</li>
