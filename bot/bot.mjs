@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { agree, homeWhite, defaultLeaguePoints, defaultPlayoffPoints, PLAYOFF_BASE } from '../js/rules.js';
 import { parseResults } from './parse.mjs';
 import { lichessGameId } from '../supabase/functions/_shared/lichess-check.js';
-import { buildBoard, reportCore, buildTiebreak, reportTiebreakCore } from '../supabase/functions/_shared/report-core.js';
+import { buildBoard, reportCore, buildTiebreak, reportTiebreakCore, createLichessFetcher } from '../supabase/functions/_shared/report-core.js';
 
 const IST_MS = 5.5 * 3600 * 1000;
 const SLOT_HOURS = [9, 12, 15, 18, 21]; // scheduled run hours, IST
@@ -121,12 +121,7 @@ export function eligibleMessages(d) {
 }
 
 // fetchGame(id) for Lichess: game JSON, or null when Lichess has no such game. Throws when Lichess does not answer.
-export const lichessFetcher = (fetchImpl = fetch) => async id => {
-  const res = await fetchImpl(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Lichess ${res.status}`);
-  return res.json();
-};
+export const lichessFetcher = (fetchImpl = fetch, opts) => createLichessFetcher({ fetchImpl, ...opts });
 
 const lc = s => String(s || '').toLowerCase();
 const playerOf = p => lc(p?.user?.id || p?.user?.name);

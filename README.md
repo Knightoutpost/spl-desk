@@ -8,7 +8,7 @@ Static web pages on GitHub Pages. Shared data and logins in Supabase (free plan)
 | Role | Can do |
 |---|---|
 | Visitor (not signed in) | See fixtures, lineups once every lineup of the round is in, results, rules, league table, board coverage, all past seasons |
-| Player | See own board, colour, opponent and Lichess username; enter 3 time slots; record own result |
+| Player | See own board, colour, opponent and Lichess username; enter 3 time slots; submit Lichess game links for finished games (verified against Lichess) |
 | Captain | Submit and change the own team's lineup until the deadline (checked against the Joker, 3 C/D option and board rules); substitute after the deadline; enter slots for own players |
 | Host | Everything above, plus: create and start seasons, import the roster, set captains, generate fixtures, set playing days and colour codes, close rounds, team-battle bonus, complete a season, correct any lineup or result, download a season backup |
 
@@ -21,7 +21,7 @@ Rules: `js/rules.js` (lineups, scoring, standings, slots). Permissions and locks
 - The season menu opens on the season in progress, or on the newest season when none is in progress.
 - Each season keeps its own teams, roster, fixtures, lineups, slots, results, bonus and rule settings. A player is one record across all seasons, matched by Lichess username.
 - Each round has two playing days. Round colours: green = completed, wood = in progress, outline = upcoming. The selected round has a dark bar.
-- Lineups are due by 23:30 IST on the day before the round's first playing day. Until then a lineup is visible only to its own team and the hosts. After 23:30 a team sees other lineups only after it has sent its own, and a match's lineups only when both are in. Changes need a substitution. A late lineup is accepted and costs the team 1 team point (season setting); a host can waive it.
+- Lineups are due by 23:30 IST on the day before the round's first playing day. Until then a lineup is visible only to its own team and the hosts. After 23:30 a team sees other lineups only after it has sent its own, and a match's lineups only when both are in. Changes need a substitution. A late lineup is accepted and costs the team 2 team points by default (season setting); a host can waive it.
 - Results close at 23:00 IST on playing day 2; the Telegram bot ignores result messages after that. Boards without a result when the host closes the round are discarded (0 for both).
 - Only a team's own captain or vice-captain (players on that team) or a host can change the team's lineup.
 - Vice-captain (migration 018): a player on the team volunteers on **My team**; the captain or a host confirms one volunteer, or the captain names any eligible teammate. The captain or a host can replace or clear the vice-captain; the vice-captain can only step down. A host or organizer cannot be vice-captain. Open until the season is completed.
@@ -75,14 +75,10 @@ On the two playing days of the round in progress, each run:
 
 1. Posts the scorecard: every match, board results so far and the match score. One scorecard per run. The 09:00 run on the day after day 2 posts it again only if it recorded new results.
 2. Posts "Starting within 3 hours": games with an agreed time in the next 3 hours. It tags each player with their Telegram username (their name if they have none). It does not tag players whose game already has a result, and it reminds each game once.
-3. Reads the group messages of those two days and records results that players post, for example:
-   - `aarav10 1-0 neha22` (first player won)
-   - `Aarav 0-1 Neha` (second player won)
-   - `aarav10 ½-½ neha22`, `aarav10 drew with neha22`, `Aarav beat Neha`
-   - A captain can post several results, one per line.
-4. Replies "Recorded: …" for each result it saves. If it sees a result it cannot match to a pairing of the round, it replies with the format.
+3. Reads the group messages of those two days (and later messages while a playoff tiebreak is open) for Lichess game links (e.g. `https://lichess.org/abcd1234`), fetches the game from Lichess, matches the players to an open board or tiebreak game, checks colours, time control and playing-day window, and records the result through the verified RPC.
+4. Replies `Recorded: …` for each saved result, or explains why a link did not match. Text scores without a link receive a reply asking for the Lichess game link; unknown Telegram senders are asked to link their Telegram username.
 
-Players are named by Lichess username, full name or @Telegram username. Results from Telegram show "from Telegram" in the app. The host corrects a wrong one in the app. The bot does not change closed rounds.
+Verified results show a Lichess check mark in the app. Hosts record forfeits, swapped colours, both-absent games and disrupted games directly in the app; the bot never overwrites a host result or changes closed rounds.
 
 ## Run it locally
 
@@ -191,9 +187,9 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 ## Start a season
 
 1. Sign in with a host email. The sign-in link arrives by email.
-2. **Seasons** tab → **Start a new season**: name, Joker / 3 C/D / substitution limits, number of teams (4–30, odd or even), players per team (even, 4–12: half from pots A/B, half from C/D), league boards (4, or players − 2 from 8 players), league legs (1 = single, 2 = double round robin with home and away swapped in leg 2) and the board minimum. The form shows the highest possible minimum: each team plays M = legs × (teams − 1) league matches, and the minimum cannot be above floor(M / players per team). The number of teams, players per team, league boards and legs change on **Setup** while the season is upcoming, and are fixed once it starts. League matches have the season's league boards (4 by default); playoff matches have one board per player. With an odd number of teams one team rests (a bye) in each round: n rounds per leg instead of n − 1, nothing is scored for the rest, and the Fixtures tab shows "Rests: team". A 4-player season has no Joker, no 3 C/D option and no substitutions (replacements still work). Lineup split with B league boards and h = B/2: normal h + h; Joker (h+1) + (h−1) then (h−1) + (h+1); 3 C/D option (h−1) + (h+1), earning one (h+1) + (h−1) lineup. Default league board points: board k = B − 0.5 (k − 1). Default playoff points: 4 players 4, 3.5, 3, 2.5; 6 players 4, 3.5, 3, 2.5, 2, 2; 8 or more players n − 0.5 (k − 1). Changing the players or the league boards on Setup resets the default points. The app fills in the short name from the name.
+2. **Seasons** tab → **Start a new season**: name, Joker / 3 C/D / substitution limits, number of teams (4–30, odd or even), players per team (even, 4–12: half from pots A/B, half from C/D), league boards (4, or players − 2 from 8 players), league legs (1 = single, 2 = double round robin with home and away swapped in leg 2) and the board minimum. The form shows the highest possible minimum: each team plays M = legs × (teams − 1) league matches, and the minimum cannot be above floor(M / players per team). The number of teams, players per team, league boards and legs change on **Setup** while the season is upcoming, and are fixed once it starts. League matches have the season's league boards (4 by default); playoff matches have one board per player. With an odd number of teams one team rests (a bye) in each round: n rounds per leg instead of n − 1, nothing is scored for the rest, and the Fixtures tab shows "Rests: team". A 4-player season has no Joker, no 3 C/D option and no substitutions (replacements still work). Lineup split with B league boards and h = B/2: normal h + h; Joker (h+1) + (h−1) then (h−1) + (h+1); 3 C/D option (h−1) + (h+1), earning one (h+1) + (h−1) lineup. Default league board points: board k = B − 0.5 (k − 1). Default playoff points: board k = players − 0.5 (k − 1), with +0.5 on the last board for 6 and 10 players so White and Black board points are equal (4 players: 4, 3.5, 3, 2.5, sum 13; 6 players: 6, 5.5, 5, 4.5, 4, 4, sum 29; 8 players: 8 down to 4.5, sum 50; 10 players: 10 down to 6, 6, sum 78; 12 players: 12 down to 6.5, sum 111). Playoff format, team count, Destiny Swaps and playoff board points lock once the first playoff match is created. Changing the players or the league boards on Setup resets the default points. The app fills in the short name from the name.
 3. **Setup** tab → paste the roster, one player per line:
-   `team, player, lichess username, pot (A–D), email, role, @telegram` — role `c` = captain, `vc` = vice-captain, `host` = host of this season (organizers only), or empty. **Download template** gives the headings. Rows copied from a spreadsheet with these 7 columns also work.
+   `team, player, lichess username, pot (A–D), email, role, @telegram, chess.com username` — Telegram and Chess.com are optional; role `c` = captain, `vc` = vice-captain, `host` = host of this season (organizers only), or empty. **Download template** gives the headings. Rows copied from a spreadsheet with these columns also work.
 4. **Check roster**, fix any line it names, then **Import**. Every player needs an email. The number of teams must equal the season's number of teams. Each team needs exactly the season's players per team (6 by default: 3 A/B and 3 C/D; for 4: 2 and 2; for 8: 4 and 4).
 5. **Generate fixtures** (legs × (teams − 1) rounds; leg 2 repeats leg 1 with home and away swapped). Set the two playing days of each round, and each match's colour code from the colour table.
 6. Optional: **Add mock round 1** and **Add mock round 2**, set their playing days, and announce them. Captains and players can now sign in and play them.
@@ -213,18 +209,18 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering; 019 adds team renames; 020 locks playoff board points; 021 adds the Chess.com roster column; 022 adds Lichess-verified board results; 023 adds Lichess-verified tiebreaks; 024 balances playoff colours by board points; 025 adds host-marked disruption claims; 026 locks playoff format settings |
+| `supabase/functions/` | Edge Function `report-result` and shared Lichess game verification + fetcher with timeout and `429` retry |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |
 | `.github/workflows/telegram-bot.yml` | Runs the bot at 09:00, 12:00, 15:00, 18:00 and 21:00 IST |
 | `.github/workflows/keepalive.yml` | Keeps the free Supabase project awake |
 
-## Not built yet
+## Playoffs and disruption claims
 
-- Playoffs: one board per player (4 to 12), bracket, Destiny Swap, tiebreak player choice. Default board points: board k = players − 0.5 (k − 1), with +0.5 on the last board for 6 and 10 players so White and Black board points are equal (6 players: 6, 5.5, 5, 4.5, 4, 4, sum 29; 8 players: 8 down to 4.5, sum 50; 10 players: 10 down to 6, 6, sum 78; 12 players: 12 down to 6.5, sum 111).
-- Disruption claims with screenshot upload and host decisions.
-- Lineup deadline (the day before the match) is shown, not enforced.
+- Playoffs are built (knockout, step ladder, IPL/Page formats; 4–12 players, balanced White/Black board points, Destiny Swap within 2 hours of reveal, Lichess-checked 5+5 tiebreaks).
+- Disruption claims are settled manually by hosts in the league Telegram group (max 3 claims per team per tournament; under 10 full moves = replay; 10+ moves = ±3.0 evaluation rule), and hosts mark disrupted games on board or tiebreak results in the app (`X/3` tally on the team table).
 
 ## Time control
 

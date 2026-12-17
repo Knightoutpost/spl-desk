@@ -273,7 +273,7 @@ export function defaultRules() {
     `Disruption under ${R.DISRUPTION_MIN_MOVES} full moves played: new game (replay).`,
     `Disruption after ${R.DISRUPTION_MIN_MOVES} or more full moves played: hosts check the engine evaluation at the time of disruption. If the claiming player is at more than a 3-point (−3.0) disadvantage, they forfeit the board game. If the evaluation is within ±3.0 or the claiming player is ahead by more than +3.0, the game is replayed.`])}
   ${sec('Results', [
-    'Either player or either captain records the result in the app, or posts it in the Telegram group, for example: aarav10 1-0 neha22.',
+    'Any signed-in league member can submit a finished game by pasting its Lichess game link in the app (My team or Fixtures) or in the league Telegram group. The app and bot verify the players, colours, time control and playing-day window on Lichess before saving. For forfeits, swapped colours, both absent, or disrupted games, a host records the result.',
     'Results close at 23:00 IST on the second playing day. After that only a host can record a result, for a genuine reason.',
     'When the hosts close the round, a board without a result is discarded: 0 points for both players, unless the hosts make an exception for a genuine reason.'])}
   ${sec('Scoring', [

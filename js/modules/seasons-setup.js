@@ -156,7 +156,7 @@ export function rosterCheck(s) {
 
 export async function copyRoster() {
   const from = $('#copyfrom').value, P = await store.loadSeason(from), mail = await store.contacts(from);
-  ui.csv = ROSTER_HEAD + '\n' + P.teams.flatMap(T => T.players.filter(p => p.left == null).map(p => [T.name, p.name, p.li, p.pot, mail[p.id] || '', T.captainId === p.id ? 'c' : T.viceId === p.id ? 'vc' : ''].join(', '))).join('\n');
+  ui.csv = ROSTER_HEAD + '\n' + P.teams.flatMap(T => T.players.filter(p => p.left == null).map(p => [T.name, p.name, p.li, p.pot, mail[p.id] || '', T.captainId === p.id ? 'c' : T.viceId === p.id ? 'vc' : '', '', p.cc || ''].join(', '))).join('\n');
   ui.rc = null; ui.rcDone = false;
   say('Roster copied into the box. Edit teams, pots and roles for the new season, then select Check roster.');
 }

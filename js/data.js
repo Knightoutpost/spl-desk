@@ -3,7 +3,7 @@
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
 import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, playoffSplitError, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 import * as R from './rules.js';
-import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak } from '../supabase/functions/_shared/report-core.js';
+import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak, createLichessFetcher } from '../supabase/functions/_shared/report-core.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
 export function buildState(rows) {
@@ -30,7 +30,7 @@ export function buildState(rows) {
   rows.players.forEach(sp => {
     const t = tIdx[sp.team_id];
     if (t == null) return;
-    const p = { id: sp.person.id, name: sp.person.name, li: sp.person.lichess, pot: sp.pot, rating: sp.rating ?? null,
+    const p = { id: sp.person.id, name: sp.person.name, li: sp.person.lichess, cc: sp.person.chesscom || '', pot: sp.pot, rating: sp.rating ?? null,
       left: sp.left_round ?? null, reason: sp.left_reason || null, joined: sp.joined_round ?? null };
     teams[t].players.push(p);
     pm[p.id] = { ...p, t };
@@ -220,7 +220,7 @@ export async function supabaseStore(url, key) {
       const season = ok(await sb.from('seasons').select('*').eq('id', id).single());
       const [teams, players, fixtures, bonus, rounds, replacements, renames] = await Promise.all([
         sb.from('teams').select('*').eq('season_id', id).then(ok),
-        sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,rating,rating_at,person:people(id,name,lichess)').eq('season_id', id).then(ok),
+        sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,rating,rating_at,person:people(id,name,lichess,chesscom)').eq('season_id', id).then(ok),
         sb.from('fixtures').select('*').eq('season_id', id).then(ok),
         sb.from('bonus').select('*').eq('season_id', id).then(ok),
         sb.from('rounds').select('*').eq('season_id', id).then(ok),
@@ -839,12 +839,7 @@ export function demoStore() {
       const out = await reportCore({ fixtureId: fid, board, url }, {
         personId: meId(),
         loadBoard: async () => buildBoard({ fixture: f, season: s, round: roundOf(f) || null, lineups: db.lineups.filter(l => l.fixture_id === fid), people: db.people }, board),
-        fetchGame: async id => {
-          const r = await fetch(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
-          if (r.status === 404) return null;
-          if (!r.ok) throw new Error('lichess ' + r.status);
-          return r.json();
-        },
+        fetchGame: createLichessFetcher({ fetchImpl: globalThis.fetch }),
         record: async a => {
           if (db.results.some(x => x.game_id === a.gameId && !(x.fixture_id === fid && x.board === board))) return { error: 'This Lichess game is already saved as another result.' };
           // Same rule as record_checked_result(): never replace a host's result or a result from another game.
@@ -884,6 +879,14 @@ export function demoStore() {
       // Migration 020: the playoff board points lock when the first playoff match of the season exists.
       if ('playoff_board_points' in patch && JSON.stringify(patch.playoff_board_points) !== JSON.stringify(s0.playoff_board_points)
         && db.fixtures.some(f => f.season_id === id && isPO(f))) fail('The playoffs have started, so the playoff board points are fixed.');
+      // Migration 026: the playoff format locks when the first playoff match of the season exists.
+      const poFmtChanged = (
+        ('playoff_format' in patch && (patch.playoff_format ?? null) !== (s0.playoff_format ?? null)) ||
+        ('playoff_teams' in patch && Number(patch.playoff_teams) !== Number(s0.playoff_teams)) ||
+        ('destiny_swaps' in patch && Number(patch.destiny_swaps) !== Number(s0.destiny_swaps))
+      );
+      if (poFmtChanged && db.fixtures.some(f => f.season_id === id && isPO(f)))
+        fail('The playoffs have started, so the playoff format is fixed.');
       // As the database trigger: a new team size without new playoff board points gets the default points, and a team size
       // that no longer fits the league boards sets them back to 4. New league boards without new board points get the default.
       if ('team_size' in patch && patch.team_size !== (s0.team_size ?? 6)) {
@@ -1095,12 +1098,7 @@ export function demoStore() {
           const prev = db.tiebreaks.find(y => y.fixture_id === fid && y.game === game - 1);
           return buildTiebreak({ fixture: f, season: s, round: roundOf(f) || null, pair: pair(), people: db.people, prevAt: prev?.game_at ? Date.parse(prev.game_at) : null }, game);
         },
-        fetchGame: async id => {
-          const r = await fetch(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
-          if (r.status === 404) return null;
-          if (!r.ok) throw new Error('lichess ' + r.status);
-          return r.json();
-        },
+        fetchGame: createLichessFetcher({ fetchImpl: globalThis.fetch }),
         record: async a => {
           const pr = pair();
           if (!pr.home_person || !pr.away_person) return { error: 'A captain must pick the tiebreak player first: two or more players share the fewest league games.' };

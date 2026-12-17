@@ -82,3 +82,38 @@ export async function reportTiebreakCore({ fixtureId, game, url }, deps) {
   if (r?.error) return { ok: false, reason: r.error };
   return { ok: true, outcome: c.outcome, gameId: id, gameAt: c.at };
 }
+
+// Shared Lichess game export fetcher with timeout (AbortController) and one retry on HTTP 429.
+// Returns game JSON, or null on 404. Throws on timeout, network error, or non-OK status after retry.
+export function createLichessFetcher({
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  retryDelayMs = 1500,
+  sleep = ms => new Promise(r => setTimeout(r, ms)),
+} = {}) {
+  return async function fetchGame(id) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl && timeoutMs > 0 ? setTimeout(() => ctrl.abort(new Error('Lichess timeout')), timeoutMs) : null;
+      let retryWait = null;
+      try {
+        const res = await fetchImpl(`https://lichess.org/game/export/${id}`, {
+          headers: { Accept: 'application/json' },
+          ...(ctrl ? { signal: ctrl.signal } : {}),
+        });
+        if (res.status === 404) return null;
+        if (res.status === 429 && attempt === 0) {
+          const ra = Number(res.headers?.get?.('retry-after'));
+          retryWait = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 5000) : retryDelayMs;
+        } else {
+          if (!res.ok) throw new Error('Lichess ' + res.status);
+          return await res.json();
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      await sleep(retryWait);
+    }
+    throw new Error('Lichess 429');
+  };
+}

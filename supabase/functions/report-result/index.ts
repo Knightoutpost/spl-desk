@@ -3,7 +3,7 @@
 // Deploy: supabase functions deploy report-result --project-ref bdhrjdgeaxwppefdfoen
 // Secrets: none to set. SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY exist inside Edge Functions.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak } from '../_shared/report-core.js';
+import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak, createLichessFetcher } from '../_shared/report-core.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -29,12 +29,7 @@ Deno.serve(async (req: Request) => {
   const pc = await db.from('person_contacts').select('person_id').eq('email', email).maybeSingle();
   const personId = pc.data?.person_id || null;
 
-  const fetchGame = async (id: string) => {
-    const res = await fetch(`https://lichess.org/game/export/${id}`, { headers: { Accept: 'application/json' } });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error('lichess ' + res.status);
-    return await res.json();
-  };
+  const fetchGame = createLichessFetcher();
 
   // Tiebreak game of a level playoff match (migration 023).
   if (typeof input.tiebreak === 'number') {
