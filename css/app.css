@@ -368,3 +368,13 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
 .reg-closed button[disabled] { opacity: .55; cursor: not-allowed; background: var(--sq); color: var(--mute); border-color: var(--line); }
 .pill.stier { background: var(--wood); color: var(--wood-ink); font-weight: 700; }
 .bulk-ov { margin-top: 12px; }
+.chk-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -6px; cursor: pointer; }
+.chk-cell input[type="checkbox"] { width: 22px; height: 22px; min-height: 22px; padding: 0; margin: 0; accent-color: var(--wood); cursor: pointer; }
+table.tg tr.waitrow td { color: var(--mute); }
+.capbar span.ok { background: var(--done-bg); color: var(--ok); }
+.capbar span.warn { background: var(--warn-bg); color: var(--warn); }
+.capbar span.bad { background: var(--bad-bg); color: var(--bad); }
+.pool-bar { margin: 12px 0 8px; }
+.pool-bar button.on { background: var(--sq); border-color: var(--wood); color: var(--ink); font-weight: 700; }
+.adv-roster { margin: 20px 0 8px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; background: var(--card); }
+.adv-roster[open] { padding-bottom: 12px; }

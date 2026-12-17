@@ -42,10 +42,10 @@ export async function reload() {
   ui.slug = s.slug;
   setLG(await store.loadSeason(s.id));
   setLoadedAt(Date.now());
-  await loadEntries();
-  if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else setAU({ ...AU, st: null, sig: '' });
   // Organizers (hosts.permanent) are hosts of every season; a season host only of his own season.
   if (me) me.isAdmin = !!me.allSeasons || (me.hostSeasons || []).includes(LG.season.id);
+  await loadEntries();
+  if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else setAU({ ...AU, st: null, sig: '' });
   await loadVice();
   if (ui.t >= LG.teams.length) ui.t = 0;
   // An upcoming season opens on its open mock round; otherwise on the league round in progress.
@@ -147,7 +147,7 @@ export const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.rou
 
 export const aboutCard = () => `<div class="card about"><h3>About SPL</h3><p class="sub">SPL started during the pandemic when a few friends began playing chess together over WhatsApp. As more players joined from different cities, we moved to team matches with weighted board points, and finally built this web app so everyone can track games, points, team standings and scheduling in one place.</p></div>`;
 
-export const anyEntriesOpen = () => seasons.some(x => x.status === 'setup' && x.entries_open && !x.entries_closed_at);
+export const anyEntriesOpen = () => seasons.some(x => R.entriesOpenNow(x));
 export const regClosedCard = (hasEntryCard = false) => (!hasEntryCard && !anyEntriesOpen()
   ? `<div class="card reg-closed"><h3>Registration closed</h3><p class="sub">No season is open for registration right now. Keep checking periodically for the next season.</p><div class="row"><button type="button" disabled aria-disabled="true">Registration closed</button></div></div>`
   : '');
@@ -162,7 +162,7 @@ export function postAuctionHomeCards() {
 }
 
 // Home of any other season: a link to each upcoming season with open entries.
-export const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && x.status === 'setup' && x.entries_open && !x.entries_closed_at)
+export const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && R.entriesOpenNow(x))
   .map(x => `<a class="card entry" href="#/${esc(x.slug)}/home"><h3>Entries are open for ${esc(x.name)}</h3><p class="sub">Read the rules and join.</p></a>`).join('');
 
 export function vHome() {

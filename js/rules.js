@@ -758,6 +758,40 @@ export function destinyWindow(P, r, i, now = Date.now()) {
 // Season entries (migration 014, part 17). Mirrors entry_positions() in SQL.
 // n active entrants in entry order, t approved teams, k team size, declined = possible team count when a host
 // last declined, closed = entries closed. Returns counts and the status of position pos (1-based).
+export const entriesClosed = (season, nowMs = Date.now()) => {
+  if (!season) return false;
+  if (season.entriesClosedAt ?? season.entries_closed_at) return true;
+  const dl = season.entriesCloseAt ?? season.entries_close_at;
+  if (!dl) return false;
+  const ms = new Date(dl).getTime();
+  return Number.isFinite(ms) && nowMs >= ms;
+};
+export const entriesOpenNow = (season, nowMs = Date.now()) => {
+  if (!season) return false;
+  const open = season.entriesOpen ?? season.entries_open;
+  return season.status === 'setup' && !!open && !entriesClosed(season, nowMs);
+};
+
+// Smart capacity & team-expansion options for pre-auction host review.
+export const teamExpansionPlan = (total, selectedCount, t, k, declined = null) => {
+  const teams = t || 0, size = k || 6;
+  const cap = teams * size;
+  const extra = Math.max(total - cap, 0);
+  const maxTeams = teams > 0 ? Math.floor(total / size) : 0;
+  const expandOptions = [];
+  for (let m = teams + 1; m <= maxTeams; m++) {
+    expandOptions.push({ teams: m, players: m * size, added: m - teams, waitlist: total - m * size, odd: m % 2 === 1 });
+  }
+  const rem = total >= cap ? (total - cap) % size : 0;
+  const toNextTeam = total >= cap ? size - rem : cap - total;
+  const nearNext = teams > 0 && total >= cap && rem > 0 && toNextTeam <= Math.max(2, Math.floor(size / 3));
+  const matchCheckedTeams = teams > 0 && selectedCount !== cap && selectedCount >= 4 * size
+    && selectedCount % size === 0 && selectedCount <= total ? selectedCount / size : null;
+  const diffChecked = selectedCount - cap;
+  const dismissed = declined != null && maxTeams <= declined;
+  return { cap, extra, maxTeams, expandOptions, toNextTeam, nearNext, matchCheckedTeams, diffChecked, dismissed };
+};
+
 export const entryStatus = (n, t, k, declined = null, closed = false) => {
   const inN = Math.min(n, t * k);
   const possible = t + Math.max(Math.floor((n - t * k) / k), 0);
@@ -825,6 +859,29 @@ export const seedTable = (rows, season) => {
     });
 };
 
+// Full host pool table (checked + unchecked registrants) with derived SPL ratings for everyone and seeding for selected players.
+export const hostPoolTable = (allRows, season) => {
+  const inRows = allRows.filter(r => r.selected);
+  const off = season.seed_offsets || seedOffsets(inRows);
+  const ranked = seedTable(inRows, { ...season, seed_offsets: off });
+  const byId = new Map(ranked.map(r => [r.person_id, r]));
+  return [...allRows].sort((a, b) => a.pos - b.pos).map(r => {
+    const sr = seedRating(r, off);
+    const rk = byId.get(r.person_id);
+    return {
+      ...r,
+      rating: sr.rating,
+      source: sr.source,
+      provisional: sr.provisional,
+      rank: rk?.rank ?? null,
+      pot: rk?.pot ?? null,
+      s_tier: !!rk?.s_tier,
+      base_price: rk?.base_price ?? null,
+      band_price: rk?.band_price ?? null,
+    };
+  });
+};
+
 // Safe reserve (part 16 §60, mock auction mode "final"). cnt[t] = [A, B, C, D] players of team t (0-based);
 // bases = [A[], B[], C[], D[]] unsold base prices, sorted low to high. Infinity = the slots cannot be filled.
 const canTake = (cnt, u, p, half, left) => {
@@ -875,7 +932,8 @@ export const startCheck = (table, season, isHost = () => false) => {
   const asked = table.filter(r => r.captain_pick === 'asked').map(r => r.name);
   const out = [];
   const row = (item, label, ok, detail) => out.push({ item, label, ok, detail });
-  row(1, 'Entries closed', !!season.entries_closed_at, season.entries_closed_at ? 'Closed.' : 'Close the entries first.');
+  const closed = entriesClosed(season);
+  row(1, 'Entries closed', closed, closed ? 'Closed.' : 'Close the entries first.');
   row(2, 'Ratings frozen', !!season.seed_frozen_at && nr === 0, nr > 0 ? `${nr} player(s) have no rating.` : season.seed_frozen_at ? 'Frozen.' : 'Freeze the ratings.');
   row(3, 'Players = teams × team size', t > 0 && n === t * k, `${n} players; ${t} teams × ${k} = ${t * k}.`);
   row(4, 'A + B = C + D = teams × half the team size', ps[0] + ps[1] === g && ps[2] + ps[3] === g && n === sum,

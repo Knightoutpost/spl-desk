@@ -4,7 +4,7 @@
 // S  = the part the current screen shows: LG, or LG.mock when a mock round is selected on a round screen.
 export let store, me = null, seasons = [], LG = null, S = null, loadedAt = 0, hosts = [];
 // EN = season entries of the loaded season (migration 014): list = entrants in order, mine = own entry, hash = hash of the rules text the player sees.
-export let EN = { list: [], mine: null, hash: '' };
+export let EN = { list: [], mine: null, hash: '', pool: [], unentered: [] };
 // SD = seeding of the loaded season (migration 016): table = "in" entrants with true rating, rank, pot, base price; teams, check, offsets (measured now), log.
 export let SD = { table: [], teams: [], check: [], offsets: null, log: [] };
 // Vice-captain volunteering (migration 018, IH-4). VV = volunteers by team id, for the teams this person may see.
@@ -20,7 +20,7 @@ export const setLG = x => (LG = x);
 export const setS = x => (S = x);
 export const setLoadedAt = x => (loadedAt = x);
 export const setHosts = x => (hosts = x);
-export const setEN = x => (EN = x);
+export const setEN = x => (EN = { list: [], mine: null, hash: '', pool: [], unentered: [], ...x });
 export const setSD = x => (SD = x);
 export const setVV = x => (VV = x);
 export const setAU = x => (AU = x);

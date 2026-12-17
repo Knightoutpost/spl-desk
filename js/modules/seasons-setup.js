@@ -5,7 +5,7 @@ import { store, me, seasons, LG, S, hosts, setHosts } from './state.js';
 import { $, esc, ui, active, pick, say, showCheck } from './core.js';
 import { act, reload, href, until, pill, render, confirmTwice } from './ui-shell.js';
 import { vHosts } from './identity-hosts.js';
-import { entrantList, entriesBox, seedPublic, seedBox } from './entries-seeding.js';
+import { entrantList, entriesBox, seedPublic, seedBox, istToIso } from './entries-seeding.js';
 import { fixtureRows } from './fixtures-rounds.js';
 import { whiteBoards, legsText, vReplace } from './lineups-jokers.js';
 import { poMatches, playoffFields, poPatch, poPointsFields, poPointsPatch, poPointsRefuse } from './playoffs.js';
@@ -62,6 +62,8 @@ export function vSeasons() {
     ${shapeNote(+(seasons[0]?.n_teams ?? 8), +(seasons[0]?.team_size ?? 6), +(seasons[0]?.legs ?? 1), +(seasons[0]?.board_min ?? 1))}
     <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1) (with +0.5 on the last board for 6 and 10 boards), and playoff board k = players − 0.5 (k − 1) (with +0.5 on the last board for 6 and 10 players), so White and Black always have equal board points.</p>
     ${playoffFields(ui.newPo || seasons[0] || {})}
+    <label class="fld">Registration closing date (IST, optional)<input name="entries_close_date" type="date"></label>
+    <label class="fld">Closing time (IST)<input name="entries_close_time" type="time" value="23:59"></label>
     <div class="row"><button>Create season</button></div></form><p class="note">The new season is upcoming until you start it. Starting it completes the season in progress: only one season is played at a time.</p>` : ''}
   ${me?.allSeasons || me?.hostSeasons?.length ? vHosts() : ''}</section>`;
 }
@@ -76,7 +78,7 @@ export function vSetup() {
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="notice info">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
-  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ['su-bot', 'Telegram bot'], ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
+  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ['su-bot', 'Telegram bot'], ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
@@ -97,7 +99,6 @@ export function vSetup() {
     ${done ? '' : '<div class="row"><button>Save rules</button></div>'}</form>
   ${setup ? entriesBox() : ''}
   ${setup ? seedBox() : ''}
-  <h3 id="su-roster">Roster</h3>${setup ? rosterBox(s, others) : `<p class="sub">The roster is fixed once the season starts.</p>`}
   ${N ? `<h3 id="su-captains">Captains and vice-captains</h3><p class="sub">The vice-captain has the same rights as the captain: lineups, substitutions and time slots of the team.</p><form class="capt" data-form="captains">${S.teams.map(T => { const opts = sel => T.players.filter(p => p.left == null).map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     return `<fieldset class="ct"><legend>${esc(T.name)}</legend><label class="fld">Captain<select name="c:${T.id}"${done ? ' disabled' : ''}><option value="">No captain</option>${opts(T.captainId)}</select></label><label class="fld">Vice-captain<select name="v:${T.id}"${done ? ' disabled' : ''}><option value="">No vice-captain</option>${opts(T.viceId)}</select></label></fieldset>`; }).join('')}
     ${done ? '' : '<div class="row"><button>Save captains</button></div>'}</form>` : ''}
@@ -109,6 +110,7 @@ export function vSetup() {
     <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock" data-m="${S.mock.fixtures.length - 1}">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
+  <details id="su-roster" class="adv-roster" data-k="advroster"${ui.open.advroster ? ' open' : ''}><summary><b>Advanced: manual roster import (optional, without auction)</b></summary>${setup ? rosterBox(s, others) : '<p class="sub">The roster is fixed once the season starts.</p>'}</details>
   ${!done ? `<h3 id="su-bot">Telegram bot</h3><p class="sub">Runs 4×/day (09:00, 13:00, 17:00, 21:00 IST) to post fixtures, 4-hour upcoming reminders, overdue scheduled game tags and scoreboard updates from Telegram. Stops automatically when the season completes.</p>
     <div class="stats"><span>Bot status: ${s.botEnabled ? 'Running' : 'Stopped'}</span></div>
     <div class="row"><button type="button"${s.botEnabled ? ' class="ghost danger"' : ''} data-act="bottoggle">${s.botEnabled ? 'Stop bot' : 'Start bot'}</button></div>`
@@ -229,9 +231,10 @@ export function submit(k, form, v, e) {
     ...(v.team_size != null ? { n_teams: v.n_teams ? +v.n_teams : null, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs } : {}),
     ...(v.playoff_format ? poPatch(v) : {}), ...poPointsPatch(v, S.season.teamSize) }), 'Rules saved.');
   if (k === 'newseason') return act(async () => {
+    const closeAt = v.entries_close_date ? istToIso(v.entries_close_date, v.entries_close_time || '23:59') : null;
     const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, board_min: +v.board_min,
       n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, time_control: v.time_control || '10+5', board_points: R.defaultLeaguePoints(+v.league_boards),
-      playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...poPatch(v) });
+      playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...(closeAt ? { entries_close_at: closeAt } : {}), ...poPatch(v) });
     // A season host is added after the season exists (organizers only, same store method as the Hosts screen).
     const hostEmail = (v.host_email || '').trim();
     let note = '';

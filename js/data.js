@@ -14,7 +14,7 @@ export function buildState(rows) {
     bp: s.board_points.map(Number), bonusPlaces: s.bonus_places.map(Number),
     poFormat: s.playoff_format || 'none', poTeams: Number(s.playoff_teams ?? 0), destinySwaps: Number(s.destiny_swaps ?? 2),
     teamSize: Number(s.team_size ?? 6), legs: Number(s.legs ?? 1), leagueBoards: Number(s.league_boards ?? 4), nTeams: s.n_teams == null ? null : Number(s.n_teams),
-    timeControl: s.time_control || '10+5', entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
+    timeControl: s.time_control || '10+5', entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, entriesCloseAt: s.entries_close_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
     // Seeding (migration 016): frozen time, frozen offsets, pot sizes (null = default), price bands, wallets in rupees.
     seedFrozenAt: s.seed_frozen_at || null, seedOffsets: s.seed_offsets || null, potSizes: s.pot_sizes || null, priceBands: s.price_bands || R.DEFAULT_BANDS,
     walletAb: s.wallet_ab == null ? null : Number(s.wallet_ab), walletCd: s.wallet_cd == null ? null : Number(s.wallet_cd),
@@ -329,6 +329,41 @@ export async function supabaseStore(url, key) {
     async setTeamCount(seasonId, n) { ok(await sb.rpc('set_team_count', { p_season: seasonId, p_n: n })); },
     async declineTeam(seasonId) { ok(await sb.rpc('decline_team', { p_season: seasonId })); },
     async entryExport(seasonId) { return ok(await sb.rpc('entry_export', { p_season: seasonId })) || []; },
+    async setEntriesDeadline(seasonId, closeAt, open = false) {
+      ok(await sb.rpc('set_entries_deadline', { p_season: seasonId, p_close_at: closeAt || null, p_open: !!open }));
+    },
+    async setEntrySelected(seasonId, personId, selected) {
+      ok(await sb.rpc('set_entry_selected', { p_season: seasonId, p_person: personId, p_selected: selected }));
+    },
+    async resetEntrySelection(seasonId) {
+      ok(await sb.rpc('reset_entry_selection', { p_season: seasonId }));
+    },
+    async hostAddEntry(seasonId, p) {
+      return ok(await sb.rpc('host_add_entry', {
+        p_season: seasonId,
+        p_name: p.name ?? null,
+        p_email: p.email ?? null,
+        p_lichess: p.lichess ?? null,
+        p_chesscom: p.chesscom ?? null,
+        p_telegram: p.telegram ?? null,
+        p_captain: !!p.captain,
+        p_host: !!p.host,
+        p_rules_hash: p.rulesHash ?? null,
+        p_person_id: p.personId ?? null,
+      }));
+    },
+    async hostEntryPool(seasonId) {
+      const [rowsR, sR] = await Promise.all([
+        sb.rpc('host_entry_pool', { p_season: seasonId }),
+        sb.from('seasons').select('price_bands').eq('id', seasonId).single(),
+      ]);
+      const rows = ok(rowsR) || [];
+      const bands = (sR.error ? null : sR.data?.price_bands) || R.DEFAULT_BANDS;
+      return rows.map(r => ({ ...r, band_price: r.rank != null ? R.bandPrice(r.rank, bands) : null }));
+    },
+    async hostUnenteredPeople(seasonId) {
+      return ok(await sb.rpc('host_unentered_people', { p_season: seasonId })) || [];
+    },
     // Seeding (migration 016 / 027). Reads work without sign-in; host actions are logged in seed_log.
     async seedTable(sid) {
       const [rowsR, ovR, sR] = await Promise.all([
@@ -505,7 +540,7 @@ function demoSeed() {
   const s4 = { id: uid(), name: 'Season 4', slug: 'season-4', status: 'setup', jokers: 1, cd_swaps: 1, subs: 2, late_penalty: 2,
     board_points: [4, 3.5, 3, 2.5], bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date(2025 + db.seasons.length, 0, 1).toISOString(),
     playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, playoff_board_points: [4, 3.5, 3, 2.5, 2, 2], n_teams: 8, team_size: 6, legs: 1, league_boards: 4, s_tier_count: 0, bot_enabled: false,
-    entries_open: true, entries_closed_at: null, declined_teams: null, time_control: '15+10',
+    entries_open: true, entries_closed_at: null, entries_close_at: null, declined_teams: null, time_control: '15+10',
     seed_frozen_at: null, seed_offsets: null, pot_sizes: null, price_bands: R.DEFAULT_BANDS.map(b => [...b]), wallet_ab: null, wallet_cd: null };
   db.seasons.push(s4);
   const t0 = Date.now() - 60 * 3600e3, g4 = rng(2026);
@@ -514,7 +549,7 @@ function demoSeed() {
     db.people.push({ id, name: 'Demo Player ' + n, lichess: 'demoplayer' + n, chesscom: 'demoplayer' + n, sample: true, actor: [1, 49, 55].includes(n) });
     db.contacts.push({ person_id: id, email: `demo${n}@example.com`, telegram: 'demo' + n });
     db.entries.push({ season_id: s4.id, person_id: id, entered_at: new Date(t0 + n * 3600e3).toISOString(), captain_volunteer: n % 7 === 0 || n === 48, host_volunteer: n === 20,
-      rules_hash: '00000000', rules_at: new Date(t0 + n * 3600e3).toISOString(), withdrawn_at: null,
+      rules_hash: '00000000', rules_at: new Date(t0 + n * 3600e3).toISOString(), withdrawn_at: null, selected: null,
       captain_pick: n === 1 ? 'asked' : null, captain_pick_at: n === 1 ? new Date(t0 + 57 * 3600e3).toISOString() : null });
     db.season_seeds.push(sampleSeed(s4.id, id, n, g4));
   }
@@ -633,8 +668,12 @@ export function demoStore() {
   const entryRows = sid => {
     const s = db.seasons.find(x => x.id === sid), list = activeEntries(sid);
     if (!s) return [];
-    const st = entryStatus(list.length, s.n_teams ?? 0, s.team_size ?? 6, s.declined_teams, !!s.entries_closed_at);
-    return list.map((e, k) => ({ e, p: db.people.find(x => x.id === e.person_id), pos: k + 1, status: st.status(k + 1) }));
+    const st = entryStatus(list.length, s.n_teams ?? 0, s.team_size ?? 6, s.declined_teams, R.entriesClosed(s));
+    return list.map((e, k) => {
+      const pos = k + 1;
+      const status = e.selected === true ? 'in' : e.selected === false ? 'waiting' : st.status(pos);
+      return { e, p: db.people.find(x => x.id === e.person_id), pos, status };
+    });
   };
   // Host of the season, as person_hosts() in the database.
   const personHosts = (sid, pid) => actAs.startsWith('host:') && pid === meId() || db.hosts.some(h => (h.season_id == null || h.season_id === sid) && h.email === db.contacts.find(c => c.person_id === pid)?.email);
@@ -654,6 +693,18 @@ export function demoStore() {
       submitted: db.lineups.filter(l => ids.has(l.fixture_id)).map(l => ({ fixture_id: l.fixture_id, team_id: l.team_id, late: !!l.late, submitted_at: l.submitted_at })),
       bonus: db.bonus.filter(x => x.season_id === sid), tiebreaks: db.tiebreaks.filter(x => ids.has(x.fixture_id)),
       destiny: db.destiny_swaps.filter(x => ids.has(x.fixture_id)) });
+  };
+
+  const conflictsOf = (email, lichess, chesscom) => {
+    const em = email.trim().toLowerCase(), li = lichess.trim().toLowerCase(), cc = chesscom.trim().toLowerCase(), m = [];
+    const owner = p => p && db.contacts.find(c => c.person_id === p.id)?.email;
+    const pl = db.people.find(p => p.lichess === li), pc = db.people.find(p => p.chesscom === cc);
+    if (owner(pl) && owner(pl) !== em) m.push(`The Lichess ID "${li}" is already registered with another email address.`);
+    if (owner(pc) && owner(pc) !== em) m.push(`The Chess.com ID "${cc}" is already registered with another email address.`);
+    if (!m.length && pl && pc && pl !== pc) m.push(`The Chess.com ID "${cc}" is already registered to a different player than the Lichess ID "${li}".`);
+    const mine = db.people.find(p => owner(p) === em);
+    if (mine && (mine.lichess !== li || (mine.chesscom && mine.chesscom !== cc))) m.push('This email address is already registered with a different Lichess or Chess.com ID.');
+    return m;
   };
 
   return {
@@ -677,17 +728,7 @@ export function demoStore() {
     onAuth() {},
     reset() { db = fill(demoSeed()); save(); },
     // Same checks as registration_conflicts() in the database.
-    async registrationConflicts(email, lichess, chesscom) {
-      const em = email.trim().toLowerCase(), li = lichess.trim().toLowerCase(), cc = chesscom.trim().toLowerCase(), m = [];
-      const owner = p => p && db.contacts.find(c => c.person_id === p.id)?.email;
-      const pl = db.people.find(p => p.lichess === li), pc = db.people.find(p => p.chesscom === cc);
-      if (owner(pl) && owner(pl) !== em) m.push(`The Lichess ID "${li}" is already registered with another email address.`);
-      if (owner(pc) && owner(pc) !== em) m.push(`The Chess.com ID "${cc}" is already registered with another email address.`);
-      if (!m.length && pl && pc && pl !== pc) m.push(`The Chess.com ID "${cc}" is already registered to a different player than the Lichess ID "${li}".`);
-      const mine = db.people.find(p => owner(p) === em);
-      if (mine && (mine.lichess !== li || (mine.chesscom && mine.chesscom !== cc))) m.push('This email address is already registered with a different Lichess or Chess.com ID.');
-      return m;
-    },
+    async registrationConflicts(email, lichess, chesscom) { return conflictsOf(email, lichess, chesscom); },
     // Demo: registers at once and acts as the new player (no email is sent).
     async register(r) {
       const c = await this.registrationConflicts(r.email, r.lichess, r.chesscom);
@@ -927,7 +968,7 @@ export function demoStore() {
       const ts = row.team_size ?? 6;
       const lb = row.league_boards ?? defaultLeagueBoards(ts);
       const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: defaultLeaguePoints(lb), bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date().toISOString(),
-        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: ts, legs: 1, league_boards: lb, entries_open: false, entries_closed_at: null, declined_teams: null, time_control: '10+5',
+        playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: ts, legs: 1, league_boards: lb, entries_open: false, entries_closed_at: null, entries_close_at: null, declined_teams: null, time_control: '10+5',
         seed_frozen_at: null, seed_offsets: null, pot_sizes: null, price_bands: R.DEFAULT_BANDS.map(b => [...b]), wallet_ab: null, wallet_cd: null, s_tier_count: 0, bot_enabled: false, ...row };
       // As the insert trigger in the database: no points of its own gets the default points of the size.
       if (!row.playoff_board_points) s.playoff_board_points = defaultPlayoffPoints(s.team_size);
@@ -1303,13 +1344,13 @@ export function demoStore() {
     async joinSeason(sid, captain, host, hash) {
       const me = meId(), s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
       if (!me) fail('Register as a player first.');
-      if (s.status !== 'setup' || !s.entries_open || s.entries_closed_at) fail(`Entries for ${s.name} are not open.`);
+      if (s.status !== 'setup' || !s.entries_open || R.entriesClosed(s)) fail(`Entries for ${s.name} are not open.`);
       if (captain && host) fail('Volunteer as captain or as host, not both. A host cannot be a captain.');
       if (captain && personHosts(sid, me)) fail('You are a host of this season. A host or organizer cannot be a captain.');
       if (!hash || !/^[0-9a-f]{8,64}$/.test(hash)) fail('Read and accept the rules first.');
       const e = db.entries.find(x => x.season_id === sid && x.person_id === me), now = new Date().toISOString();
-      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now, withdrawn_at: null });
-      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now });
+      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: null });
+      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, selected: null, captain_pick: null, captain_pick_at: null, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now });
       else Object.assign(e, { captain_volunteer: !!captain, host_volunteer: !!host, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
       save();
     },
@@ -1326,6 +1367,7 @@ export function demoStore() {
         if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Entries cannot open again.');
         if (s.n_teams == null) fail('Set the planned number of teams first.');
         s.entries_open = true; s.entries_closed_at = null;
+        if (s.entries_close_at && new Date(s.entries_close_at).getTime() <= Date.now()) s.entries_close_at = null;
       } else { s.entries_open = false; s.entries_closed_at ||= new Date().toISOString(); }
       save();
     },
@@ -1333,6 +1375,7 @@ export function demoStore() {
       const s = entryHost(sid), have = activeEntries(sid).length;
       if (!Number.isInteger(n) || n < 4) fail('A season needs at least 4 teams.');
       if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. The number of teams is fixed.');
+      if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
       if (n > (s.n_teams ?? 0) && n * s.team_size > have) fail(`${n} teams need ${n * s.team_size} players; ${have} have entered.`);
       s.n_teams = n; save();
     },
@@ -1441,7 +1484,7 @@ export function demoStore() {
           const s = seedHost(sid);
           if (on) {
             if (s.seed_frozen_at) fail('The ratings are already frozen.');
-            if (!s.entries_closed_at) fail('Close the entries first.');
+            if (!R.entriesClosed(s)) fail('Close the entries first.');
             const miss = tableOf(sid).filter(r => r.rating == null).sort((a, b) => a.pos - b.pos).map(r => r.name).join(', ');
             if (miss) fail(`No rating for: ${miss}. Fetch again or enter an override with a reason.`);
             const o = R.seedOffsets(rowsOf(sid));
@@ -1505,6 +1548,107 @@ export function demoStore() {
           e.captain_pick = accept ? 'yes' : 'no'; e.captain_pick_at = new Date().toISOString();
           note(sid, me, 'captain', nameOf(me) + (accept ? ' accepts the captaincy.' : ' declines the captaincy.'), null, nameOf(me));
           save();
+        },
+        async setEntriesDeadline(sid, closeAt, open = false) {
+          const s = seedHost(sid);
+          const iso = closeAt ? new Date(closeAt).toISOString() : null;
+          if (iso && new Date(iso).getTime() > Date.now() && (open || s.entries_closed_at)) {
+            if (s.n_teams == null) fail('Set the planned number of teams first.');
+            s.entries_open = true; s.entries_closed_at = null;
+          }
+          s.entries_close_at = iso;
+          note(sid, null, 'deadline', iso ? `Registration closing date set to ${new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} IST.` : 'Registration closing date cleared.');
+          save();
+        },
+        async setEntrySelected(sid, pid, selected) {
+          const s = seedHost(sid);
+          if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
+          const e = entry(sid, pid);
+          if (!e) fail('This player has not entered the season.');
+          e.selected = selected === true ? true : selected === false ? false : null;
+          const r = entryRows(sid).find(x => x.p.id === pid);
+          if (r?.status !== 'in' && e.captain_pick != null) { e.captain_pick = null; e.captain_pick_at = null; }
+          note(sid, pid, 'select', `${nameOf(pid)}: ${e.selected === true ? 'checked in pool.' : e.selected === false ? 'unchecked (waitlist).' : 'reset to default order.'}`);
+          save();
+        },
+        async resetEntrySelection(sid) {
+          const s = seedHost(sid);
+          if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
+          db.entries.filter(x => x.season_id === sid && !x.withdrawn_at).forEach(x => { x.selected = null; });
+          entryRows(sid).filter(r => r.status !== 'in' && r.e.captain_pick != null).forEach(r => { r.e.captain_pick = null; r.e.captain_pick_at = null; });
+          note(sid, null, 'select', 'Reset player selection to default registration order.');
+          save();
+        },
+        async hostAddEntry(sid, p = {}) {
+          const s = seedHost(sid);
+          if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
+          let pers;
+          if (p.personId) {
+            pers = db.people.find(x => x.id === p.personId) || fail('Player not found.');
+          } else {
+            const nm = String(p.name ?? '').trim();
+            const em = String(p.email ?? '').trim().toLowerCase();
+            const li = String(p.lichess ?? '').trim().toLowerCase();
+            const cc = String(p.chesscom ?? '').trim().toLowerCase();
+            const tg = String(p.telegram ?? '').trim().replace(/^@/, '') || null;
+            if (!nm) fail("Enter the player's name.");
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) fail('Enter a valid email address.');
+            if (!/^[a-z0-9_-]{2,30}$/.test(li)) fail('Enter a valid Lichess ID.');
+            if (!/^[a-z0-9_-]{3,25}$/.test(cc)) fail('Enter a valid Chess.com ID.');
+            if (tg && !/^[A-Za-z0-9_]{3,32}$/.test(tg)) fail('Enter a valid Telegram username, or leave it empty.');
+            const msgs = conflictsOf(em, li, cc);
+            if (msgs.length) fail(msgs.join(' '));
+            pers = db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em)
+              || db.people.find(x => x.lichess === li)
+              || db.people.find(x => x.chesscom === cc);
+            if (!pers) { pers = { id: uid(), name: nm, lichess: li, chesscom: cc }; db.people.push(pers); }
+            else Object.assign(pers, { name: nm, lichess: li, chesscom: cc });
+            let k = db.contacts.find(x => x.person_id === pers.id);
+            if (!k) { k = { person_id: pers.id }; db.contacts.push(k); }
+            k.email = em; if (tg) k.telegram = tg;
+          }
+          if (p.captain && p.host) fail('Volunteer as captain or as host, not both. A host cannot be a captain.');
+          if (p.captain && personHosts(sid, pers.id)) fail('A host or organizer cannot be a captain.');
+          const h = p.rulesHash && /^[0-9a-f]{8,64}$/.test(p.rulesHash) ? p.rulesHash : '00000000';
+          const now = new Date().toISOString();
+          const ex = db.entries.find(x => x.season_id === sid && x.person_id === pers.id);
+          if (!ex) db.entries.push({ season_id: sid, person_id: pers.id, entered_at: now, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now, withdrawn_at: null, selected: null });
+          else if (ex.withdrawn_at) Object.assign(ex, { entered_at: now, withdrawn_at: null, selected: null, captain_pick: null, captain_pick_at: null, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now });
+          else fail('This player has already entered this season.');
+          note(sid, pers.id, 'add_entry', `${pers.name} added by host.`);
+          save();
+          return pers.id;
+        },
+        async hostEntryPool(sid) {
+          if (!isAdmin()) fail('Only a host of this season can view the full entrant list.');
+          const s = seasonOf2(sid);
+          const all = entryRows(sid).map(({ e, p, pos, status }) => {
+            const x = db.season_seeds.find(y => y.season_id === sid && y.person_id === p.id) || {};
+            const c = db.contacts.find(k => k.person_id === p.id);
+            return {
+              pos, person_id: p.id, selected: status === 'in', selected_override: e.selected ?? null, status,
+              name: p.name, email: c?.email || '', telegram: c?.telegram || '', lichess: p.lichess, chesscom: p.chesscom || '',
+              entered_at: e.entered_at, captain_volunteer: !!e.captain_volunteer, host_volunteer: !!e.host_volunteer,
+              captain_pick: e.captain_pick ?? null,
+              li_rapid: x.li_rapid ?? null, li_rapid_prov: !!x.li_rapid_prov, li_blitz: x.li_blitz ?? null, li_blitz_prov: !!x.li_blitz_prov,
+              cc_rapid: x.cc_rapid ?? null, cc_rapid_rd: x.cc_rapid_rd ?? null, cc_blitz: x.cc_blitz ?? null, cc_blitz_rd: x.cc_blitz_rd ?? null,
+              fetched_at: x.fetched_at ?? null, override: x.override ?? null, override_reason: x.override_reason ?? null,
+              base_price_override: x.base_price_override ?? null, base_price_override_reason: x.base_price_override_reason ?? null,
+              is_me: p.id === meId(),
+            };
+          });
+          return R.hostPoolTable(all, {
+            seed_offsets: s.seed_offsets, pot_sizes: s.pot_sizes,
+            price_bands: s.price_bands || R.DEFAULT_BANDS, s_tier_count: s.s_tier_count ?? 0,
+          });
+        },
+        async hostUnenteredPeople(sid) {
+          if (!isAdmin()) fail('Only a host of this season can view registered players.');
+          const active = new Set(activeEntries(sid).map(x => x.person_id));
+          return db.people.filter(p => !active.has(p.id)).map(p => {
+            const c = db.contacts.find(k => k.person_id === p.id);
+            return { person_id: p.id, name: p.name, lichess: p.lichess, chesscom: p.chesscom || '', email: c?.email || '', telegram: c?.telegram || '' };
+          }).sort((a, b) => a.name.localeCompare(b.name) || a.lichess.localeCompare(b.lichess));
         },
       };
     })(),

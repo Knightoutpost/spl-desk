@@ -23,7 +23,7 @@ export async function sha256Hex(text) {
 export const rulesHash = () => sha256Hex(seasonRulesMd() + '\n' + auctionMd());
 
 export async function loadEntries() {
-  setEN({ list: [], mine: null, hash: '' });
+  setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
   setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
   const s = LG.season;
   if (s.status === 'completed') return;
@@ -37,15 +37,35 @@ export async function loadEntries() {
     const [table, teams, check, offsets, log] = await Promise.all([store.seedTable(s.id), store.seedTeams(s.id), store.seedCheck(s.id), store.seedOffsets(s.id), store.seedLog(s.id)]);
     setSD({ table, teams, check, offsets, log });
   } catch { /* migration 016 is not applied yet: no seeding to show */ }
+  if (me?.isAdmin && store.hostEntryPool) {
+    try {
+      const [pool, unentered] = await Promise.all([store.hostEntryPool(s.id), store.hostUnenteredPeople(s.id)]);
+      EN.pool = pool || [];
+      EN.unentered = unentered || [];
+    } catch { /* migration 028 is not applied yet */ }
+  }
 }
+
+export const istDateTimeParts = iso => {
+  if (!iso) return { date: '', time: '23:59' };
+  const s = new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString();
+  return { date: s.slice(0, 10), time: s.slice(11, 16) };
+};
+export const istToIso = (date, time = '23:59') => {
+  if (!date) return null;
+  const t = /^\d{2}:\d{2}$/.test(time || '') ? time : '23:59';
+  const d = new Date(`${date}T${t}:00+05:30`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
 
 export const WAIT_MSG = 'You are on the waitlist. You get a place if enough players join to fill one more team, or a host may pick you as a mid-season replacement.';
 export const PEND_MSG = 'You are in line for one more team. A host decides.';
 export const ENT_PILL = { in: ['ok', 'In'], pending: ['warn', 'Pending'], waiting: ['', 'Waiting'] };
 export const entryText = (st, pos) => (st === 'in' ? `You are in. Your place is ${pos}.` : st === 'pending' ? PEND_MSG : WAIT_MSG);
 export const teamsSet = () => LG.teams.some(T => T.players.length);
-export const entryCounts = () => { const s = LG.season; return R.entryStatus(EN.list.length, s.nTeams ?? 0, s.teamSize, s.declinedTeams, !!s.entriesClosedAt); };
-export const entriesOpen = () => !!LG.season.entriesOpen && !LG.season.entriesClosedAt;
+export const entriesClosedNow = () => R.entriesClosed(LG.season);
+export const entryCounts = () => { const s = LG.season; return R.entryStatus(EN.list.length, s.nTeams ?? 0, s.teamSize, s.declinedTeams, entriesClosedNow()); };
+export const entriesOpen = () => R.entriesOpenNow(LG.season);
 
 // The join or edit form. A new entry, and an entry made under other rules, needs the rules read and accepted.
 export function entryForm(mine) {
@@ -65,11 +85,14 @@ export function entryForm(mine) {
 export function entriesCard() {
   const s = LG.season;
   if (s.status !== 'setup') return '';
-  const open = entriesOpen(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
-  if (!open && !mine) return s.entriesClosedAt
-    ? `<div class="card entry reg-closed"><h3>${esc(s.name)} entries</h3><p class="sub">Entries are closed. Keep checking periodically for the next season.</p><div class="row"><button type="button" disabled aria-disabled="true">Registration closed</button></div></div>`
+  const open = entriesOpen(), closed = entriesClosedNow(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
+  const dl = s.entriesCloseAt ? istTime(s.entriesCloseAt) : '';
+  const left = open && s.entriesCloseAt ? until(new Date(s.entriesCloseAt).getTime()) : null;
+  if (!open && !mine) return closed
+    ? `<div class="card entry reg-closed"><h3>${esc(s.name)} entries</h3><p class="sub">${dl ? `Entries closed on ${esc(dl)} IST.` : 'Entries are closed.'} Ask a host/organizer if you need to be added, or keep checking periodically for the next season.</p><div class="row"><button type="button" disabled aria-disabled="true">Registration closed</button></div></div>`
     : '';
   const link = me ? `<p class="note"><a href="${href('seasons')}">See all entrants</a></p>` : '';
+  const dlNote = dl ? `<p class="note">${open ? `Registration closes ${esc(dl)} IST${left ? ` (in ${esc(left)})` : ''}.` : `Registration closed ${esc(dl)} IST.`}</p>` : '';
   let body;
   if (!me) body = `<p class="sub">Sign in to join ${esc(s.name)}. New players register first.</p><div class="row"><button data-act="register">New player? Register</button></div>`;
   else if (!me.personId) body = `<p class="sub">Register as a player to join ${esc(s.name)}.</p><div class="row"><button data-act="register">Register</button></div>`;
@@ -81,7 +104,7 @@ export function entriesCard() {
       ${teamsSet() ? '' : `<div class="row"><button class="ghost danger" data-act="withdraw">Withdraw from ${esc(s.name)}</button></div>`}`;
   } else if (ui.joining) body = entryForm(null);
   else body = `<p class="sub">Entries are open. Read the rules, accept them and join.</p><div class="row"><button data-act="joinopen">Join ${esc(s.name)}</button></div>`;
-  return `<div class="card entry"><h3>${esc(s.name)} entries</h3>${body}${link}</div>`;
+  return `<div class="card entry"><h3>${esc(s.name)} entries</h3>${dlNote}${body}${link}</div>`;
 }
 
 // Entrant list: hidden when signed out. Signed-in non-hosts see Name and registration date/time (IST) only; hosts see all columns.
@@ -99,22 +122,125 @@ export function entrantList() {
       return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td class="wrap">${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td><td>${esc(istTime(x.entered_at))}</td></tr>`; }).join('')}</tbody></table></div></details>`;
 }
 
-// Setup → Entries (hosts of the season).
+// Pre-auction registered-players pool table for hosts: checkbox, Reg #, Name, SPL rating, Seeding/Pot, Lichess, Chess.com, Telegram, Email.
+export function hostPoolTableHtml(pool) {
+  if (!pool.length) return '<p class="note">No players have registered for this season yet.</p>';
+  const lock = seedFrozen() || teamsSet() ? ' disabled' : '';
+  const sortBy = ui.poolSort || 'pos';
+  const sorted = [...pool].sort((a, b) => {
+    if (sortBy === 'rating') return (a.rating == null) - (b.rating == null) || (b.rating ?? 0) - (a.rating ?? 0) || a.pos - b.pos;
+    if (sortBy === 'selected') return (b.selected ? 1 : 0) - (a.selected ? 1 : 0) || a.pos - b.pos;
+    return a.pos - b.pos;
+  });
+  const rows = sorted.map(r => {
+    const src = r.source ? esc(R.SEED_SOURCES[r.source] || r.source) : 'None';
+    const vol = r.captain_pick === 'yes' ? 'Captain' : r.captain_pick === 'asked' ? 'Captain (asked)'
+      : r.captain_volunteer ? 'Captain vol.' : r.host_volunteer ? 'Host vol.' : '';
+    const sub = [vol, r.selected_override === true ? 'Manually checked' : r.selected_override === false ? 'Manually unchecked' : ''].filter(Boolean).join(' · ');
+    const seedCell = r.selected
+      ? `#${r.rank ?? '–'} ${potPill(r)}${r.base_price != null ? `<small>${lakh(r.base_price)}</small>` : ''}`
+      : '<span class="pill">Waitlist</span>';
+    const trCls = [r.is_me && 'mine', !r.selected && 'waitrow'].filter(Boolean).join(' ');
+    return `<tr${trCls ? ` class="${trCls}"` : ''}>
+      <td><label class="chk-cell"><input type="checkbox" data-act="enttoggle" data-id="${esc(r.person_id)}"${r.selected ? ' checked' : ''}${lock} aria-label="Include ${esc(r.name)}"></label></td>
+      <td>${r.pos}</td>
+      <td class="wrap">${esc(r.name)}${r.is_me ? ' (you)' : ''}${sub ? `<small>${esc(sub)}</small>` : ''}</td>
+      <td><b>${r.rating ?? '–'}</b>${r.provisional ? pv : ''}<small>${src}</small></td>
+      <td>${seedCell}</td>
+      <td>${esc(r.lichess)}</td>
+      <td>${esc(r.chesscom || '–')}</td>
+      <td>${r.telegram ? '@' + esc(r.telegram.replace(/^@/, '')) : '–'}</td>
+      <td class="wrap">${esc(r.email || '–')}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="row pool-bar"><span class="sub">Sort:</span>
+    ${[['pos', 'Reg #'], ['rating', 'SPL rating'], ['selected', 'Checked first']].map(([k, lab]) =>
+      `<button type="button" class="ghost sm${sortBy === k ? ' on' : ''}" data-act="poolsort" data-sort="${k}">${lab}</button>`).join('')}
+  </div>
+  <div class="scroll"><table class="tg"><thead><tr>
+    <th>In</th><th>Reg #</th><th>Name</th><th>SPL rating</th><th>Seeding</th><th>Lichess</th><th>Chess.com</th><th>Telegram</th><th>Email</th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+// Setup → Entries & player pool (hosts of the season).
 export function entriesBox() {
-  const s = LG.season, t = s.nTeams ?? 0, k = s.teamSize, n = EN.list.length, e = entryCounts(), open = entriesOpen(), closed = !!s.entriesClosedAt, set = teamsSet();
-  const dis = set ? ' disabled' : '';
-  const line = `${e.in} in · ${e.pending} pending · ${e.waiting} waiting · ${e.short ? `${e.short} short of ${t} teams` : `${e.toNext} more for one more team`}`;
+  const s = LG.season, t = s.nTeams ?? 0, k = s.teamSize, set = teamsSet(), fr = seedFrozen();
+  const open = entriesOpen(), closed = entriesClosedNow(), dis = set ? ' disabled' : '', shapeDis = set || fr ? ' disabled' : '';
+  const pool = EN.pool || [], unentered = EN.unentered || [], list = EN.list || [], n = pool.length || list.length;
+  const checkedCount = pool.length ? pool.filter(r => r.selected).length : list.filter(r => r.status === 'in').length;
+  const anyOverride = pool.some(r => r.selected_override != null);
+  const plan = R.teamExpansionPlan(n, checkedCount, t, k, s.declinedTeams);
+  const dlParts = istDateTimeParts(s.entriesCloseAt);
+  const dlText = s.entriesCloseAt ? `${dlParts.date} ${dlParts.time} IST` : 'Not set';
+  const e = entryCounts();
+  const statusLabel = open ? (s.entriesCloseAt ? `open until ${dlText}` : 'open')
+    : closed ? (s.entriesCloseAt && !s.entriesClosedAt ? `closed automatically (${dlText})` : 'closed') : 'not open yet';
+
+  const capCls = t > 0 && checkedCount === plan.cap ? 'ok' : (plan.expandOptions.length || plan.matchCheckedTeams) ? 'warn' : (t > 0 && checkedCount !== plan.cap ? 'bad' : '');
+  const capBar = t > 0
+    ? `<div class="stats capbar">
+        <span class="${capCls}">Checked: ${checkedCount} / ${plan.cap} (${t} teams × ${k})</span>
+        <span>Registered: ${n}</span>
+        <span>Waitlist: ${Math.max(n - checkedCount, 0)}</span>
+      </div>`
+    : `<div class="stats capbar"><span>Registered: ${n}</span><span>Planned teams: not set</span></div>`;
+
+  let banner = '';
+  if (!set && t > 0) {
+    if (plan.matchCheckedTeams) {
+      const m = plan.matchCheckedTeams;
+      banner = `<div class="notice info"><p><b>${checkedCount} players checked</b> — fits <b>${m} teams</b> (${m} × ${k})${m % 2 ? ' · odd team count: 1 bye/round' : ''}.</p>
+        <div class="row"><button type="button" data-act="entsetteams" data-n="${m}"${shapeDis}>Set to ${m} teams (${checkedCount} players)</button></div></div>`;
+    } else if (plan.expandOptions.length && !plan.dismissed) {
+      const shown = plan.expandOptions.slice(0, 3);
+      const last = plan.expandOptions[plan.expandOptions.length - 1];
+      if (!shown.some(o => o.teams === last.teams)) shown.push(last);
+      banner = `<div class="notice info"><p><b>${n} players registered</b> — enough for <b>up to ${plan.maxTeams} teams</b> (currently ${t} teams / ${plan.cap} players; +${plan.extra} extra).</p>
+        <div class="row">${shown.map(o => `<button type="button" data-act="entsetteams" data-n="${o.teams}"${shapeDis}>Expand to ${o.teams} teams (+${o.added}, ${o.players} players${o.odd ? ', odd: 1 bye/round' : ''})</button>`).join('')}${open ? `<button type="button" class="ghost" data-act="entdecline"${dis}>Keep ${t} teams</button>` : ''}</div></div>`;
+    } else if (plan.nearNext) {
+      banner = `<div class="notice info"><p><b>${n} players registered</b> — just <b>${plan.toNextTeam} more</b> needed to form <b>${t + 1} teams</b> (${(t + 1) * k} players).</p></div>`;
+    }
+  }
+
   const lower = Array.from({ length: Math.max(t - 4, 0) }, (_, i) => 4 + i), pre = Math.min(Math.max(Math.floor(n / k), 4), t - 1);
-  return `<h3 id="su-entries">Entries</h3>
-  <p class="sub">Players join this season here while entries are open. The first ${t} × ${k} = ${t * k} entrants are in. Closing entries fixes the team count and the players.</p>
-  <div class="stats"><span>Entries: ${open ? 'open' : closed ? 'closed' : 'not open yet'}</span><span>Planned teams: ${t || 'not set'}</span><span>${k} players per team</span></div>
-  <p class="big">${esc(line)}</p>
+  const picked = ui.hostAddPid ? unentered.find(x => x.person_id === ui.hostAddPid) : null;
+  const addFormHtml = ui.hostAdd && !set ? `<form class="card cfg" data-form="hostaddentry">
+    <h4>Add player as host</h4>
+    <p class="sub">${closed ? 'Entries are closed for self-registration, so hosts add late players here.' : 'Add a player directly to this season.'}</p>
+    ${unentered.length ? `<label class="fld">Pick already registered account (optional)<select name="existing_person" data-act="hostaddpick"><option value="">— Enter new player below —</option>${unentered.map(p => `<option value="${esc(p.person_id)}"${ui.hostAddPid === p.person_id ? ' selected' : ''}>${esc(p.name)} (${esc(p.lichess)}${p.email ? ' · ' + esc(p.email) : ''})</option>`).join('')}</select></label>` : ''}
+    ${picked ? `<p class="notice info">Selected: <b>${esc(picked.name)}</b> · Lichess <code>${esc(picked.lichess)}</code> · Chess.com <code>${esc(picked.chesscom || '–')}</code> · Email ${esc(picked.email || '–')}</p>` : `
+    <label class="fld">Name<input name="name" required autocomplete="off"></label>
+    <label class="fld">Email<input name="email" type="email" required autocomplete="off" autocapitalize="none"></label>
+    <label class="fld">Lichess ID<input name="lichess" required pattern="[A-Za-z0-9_\\-]{2,30}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="fld">Chess.com ID<input name="chesscom" required pattern="[A-Za-z0-9_\\-]{3,25}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="fld">Telegram username (optional)<input name="telegram" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@username"></label>`}
+    <label class="fld chk"><input type="checkbox" name="captain" data-act="tick"> Volunteer as captain</label>
+    <label class="fld chk"><input type="checkbox" name="host" data-act="tick"> Volunteer as host</label>
+    <div class="row"><button${shapeDis}>Add player</button><button type="button" class="ghost" data-act="hostaddtoggle">Cancel</button></div></form>` : '';
+
+  return `<h3 id="su-entries">Entries &amp; player pool</h3>
+  <p class="sub">Players self-register until the closing date (or manual close). Checked players (default: first ${t} × ${k} = ${t * k}) enter seeding and the auction; unchecked players stay on the waitlist.</p>
+  <div class="stats"><span>Entries: ${esc(statusLabel)}</span><span>Planned teams: ${t || 'not set'}</span><span>${k} players per team</span><span>Closing date: ${esc(dlText)}</span></div>
+  ${capBar}
+  ${fr && !set ? '<p class="notice warn">Ratings are frozen. Unfreeze ratings in Seeding before toggling player checkboxes, changing team count, or adding players.</p>' : ''}
   ${set ? '<p class="notice info">The teams are set. The number of teams and the entries are fixed.</p>' : ''}
-  ${open && e.offer > 0 ? `<div class="card entry"><p><b>${e.pending} more players can make ${e.offer === 1 ? `team ${t + 1}` : `${e.offer} more teams`}.</b></p><div class="row"><button data-act="entapprove"${dis}>Approve one more team</button><button class="ghost" data-act="entdecline"${dis}>Decline</button></div></div>` : ''}
-  ${e.short && lower.length && !set ? `<form class="row" data-form="reduceteams"><label class="fld">Reduce teams to<select name="n">${lower.map(x => `<option value="${x}"${x === pre ? ' selected' : ''}>${x} teams</option>`).join('')}</select></label><button>Reduce teams</button></form>` : ''}
-  <div class="row">${open ? `<button class="ghost" data-act="entclose"${dis}>Close entries</button>` : `<button data-act="entopen"${dis}${t ? '' : ' disabled'}>${closed ? 'Open entries again' : 'Open entries'}</button>`}<button class="ghost" data-act="entexport">Download entries (TSV)</button></div>
-  <p class="note">The TSV lists every entrant with contacts, for your records. The auction puts the players into teams. Only for a season without the in-app auction: fill team and pot, then paste the rows into the roster import (the first 7 columns follow its order).</p>
-  ${entrantList()}`;
+  ${banner}
+  ${e.short && lower.length && !set ? `<form class="row" data-form="reduceteams"><label class="fld">Reduce teams to<select name="n"${shapeDis}>${lower.map(x => `<option value="${x}"${x === pre ? ' selected' : ''}>${x} teams</option>`).join('')}</select></label><button${shapeDis}>Reduce teams</button></form>` : ''}
+  <form class="row" data-form="entdeadline">
+    <label class="fld">Closing date (IST)<input type="date" name="close_date" value="${esc(dlParts.date)}"${dis}></label>
+    <label class="fld">Closing time (IST)<input type="time" name="close_time" value="${esc(dlParts.time)}"${dis}></label>
+    <button class="ghost"${dis}>${s.entriesCloseAt ? 'Extend / save closing date' : 'Set closing date'}</button>
+    ${s.entriesCloseAt ? `<button type="button" class="ghost" data-act="entdeadclear"${dis}>Clear date</button>` : ''}
+  </form>
+  <div class="row">
+    ${open ? `<button class="ghost" data-act="entclose"${dis}>Close entries</button>` : `<button data-act="entopen"${dis}${t ? '' : ' disabled'}>${closed ? 'Open entries again' : 'Open entries'}</button>`}
+    ${!set ? `<button type="button" class="ghost" data-act="hostaddtoggle"${shapeDis}>${ui.hostAdd ? 'Hide add player' : '+ Add player (host)'}</button>` : ''}
+    ${n && !fr && !set ? `<button type="button" class="ghost" data-act="seedfetch">Fetch ratings (all entrants)</button>` : ''}
+    ${anyOverride && !fr && !set ? `<button type="button" class="ghost" data-act="entreset">Reset checkboxes to first ${plan.cap}</button>` : ''}
+    <button class="ghost" data-act="entexport">Download entries (TSV)</button>
+  </div>
+  ${addFormHtml}
+  ${pool.length ? hostPoolTableHtml(pool) : entrantList()}`;
 }
 
 // Waitlisted entrants of the loaded season, in entry order, who are not on a team yet. n = place on the waitlist.
@@ -230,7 +356,7 @@ export function captainCard() {
 
 // Setup → Seeding (hosts).
 export function seedBox() {
-  const s = LG.season, n = SD.table.length, closed = !!s.entriesClosedAt, set = seedLocked(), fr = seedFrozen(), dis = set ? ' disabled' : '';
+  const s = LG.season, n = SD.table.length, closed = entriesClosedNow(), set = seedLocked(), fr = seedFrozen(), dis = set ? ' disabled' : '';
   const def = R.defaultPots(n), ps = s.potSizes || [];
   if (ui.bandsFor !== s.id) { ui.bands = null; ui.bandsFor = s.id; }
   const bands = ui.bands || s.priceBands.map(([to, p]) => [to, p / 1e5]);
@@ -280,7 +406,8 @@ export async function click(a, el, e) {
     return act(() => store.leaveSeason(LG.season.id), 'You withdrew. You can join again while entries are open: you go to the back of the line.');
   }
   if (a === 'seedfetch') {
-    const ps = SD.table.map(r => ({ person_id: r.person_id, lichess: r.lichess, chesscom: r.chesscom }));
+    const src = EN.pool?.length ? EN.pool : SD.table;
+    const ps = src.map(r => ({ person_id: r.person_id, lichess: r.lichess, chesscom: r.chesscom }));
     el.textContent = 'Fetching… (Chess.com is read one player at a time)'; el.disabled = true;
     return act(async () => {
       const got = store.demo ? await store.demoRatings(ps) : await fetchSeedRatings(ps);
@@ -315,8 +442,24 @@ export async function click(a, el, e) {
     return act(() => store.setEntries(LG.season.id, false), 'Entries are closed. Pending entrants now wait.');
   }
   if (a === 'entapprove') return act(() => store.setTeamCount(LG.season.id, (LG.season.nTeams ?? 0) + 1), `Team ${(LG.season.nTeams ?? 0) + 1} is approved.`);
+  if (a === 'entsetteams') return act(() => store.setTeamCount(LG.season.id, +el.dataset.n), `Season set to ${el.dataset.n} teams.`);
   if (a === 'entdecline') return act(() => store.declineTeam(LG.season.id), 'The extra team is declined. Those entrants wait.');
+  if (a === 'entreset') return act(() => store.resetEntrySelection(LG.season.id), 'Checkboxes reset to registration order.');
+  if (a === 'entdeadclear') return act(() => store.setEntriesDeadline(LG.season.id, null, false), 'Closing date cleared.');
+  if (a === 'hostaddtoggle') { ui.hostAdd = !ui.hostAdd; if (!ui.hostAdd) ui.hostAddPid = ''; render(); return; }
+  if (a === 'poolsort') { ui.poolSort = el.dataset.sort || 'pos'; render(); return; }
   if (a === 'entexport') return act(downloadEntries);
+}
+
+export function change(a, el) {
+  if (a === 'enttoggle') {
+    return act(() => store.setEntrySelected(LG.season.id, el.dataset.id, !!el.checked),
+      el.checked ? 'Player checked in pool.' : 'Player moved to waitlist.');
+  }
+  if (a === 'hostaddpick') {
+    ui.hostAddPid = el.value || '';
+    render();
+  }
 }
 
 // Form submits of this module (one "if" per data-form).
@@ -350,6 +493,22 @@ export function submit(k, form, v, e) {
     }
     if (!rows.length) { say('Enter at least one rating to override.', true); return render(); }
     return act(async () => { const n = await store.seedOverrideBulk(LG.season.id, rows); ui.seedBulk = false; say(`${n} player override${n === 1 ? '' : 's'} saved.`); });
+  }
+  if (k === 'entdeadline') {
+    const iso = istToIso(v.close_date, v.close_time || '23:59');
+    if (!iso) { say('Pick a closing date.', true); return render(); }
+    const openNow = new Date(iso).getTime() > Date.now();
+    return act(() => store.setEntriesDeadline(LG.season.id, iso, openNow),
+      openNow ? 'Closing date saved and entries opened.' : 'Closing date saved.');
+  }
+  if (k === 'hostaddentry') {
+    const pid = (v.existing_person || ui.hostAddPid || '').trim();
+    return act(async () => {
+      await store.hostAddEntry(LG.season.id, pid
+        ? { personId: pid, captain: !!v.captain, host: !!v.host, rulesHash: EN.hash }
+        : { name: v.name, email: v.email, lichess: v.lichess, chesscom: v.chesscom, telegram: v.telegram, captain: !!v.captain, host: !!v.host, rulesHash: EN.hash });
+      ui.hostAdd = false; ui.hostAddPid = '';
+    }, 'Player added to season entries.');
   }
   if (k === 'seedunfreeze') return act(() => store.seedFreeze(LG.season.id, false, v.reason), 'Ratings unfrozen.');
   if (k === 'seedset') {

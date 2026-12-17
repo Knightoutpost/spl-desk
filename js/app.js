@@ -29,6 +29,7 @@ document.addEventListener('change', async e => {
   if (a === 'aubidteam') { ui.abid = el.value; render(); return; }
   if (a === 'tick') { const o = el.form?.elements[el.name === 'captain' ? 'host' : 'captain']; if (el.checked && o) o.checked = false; return; }   // captain and host exclude each other
   if (a === 'rppick') { const x = waitlist().find(w => String(w.n) === el.value), f = el.form; if (x) { f.elements.name.value = x.name; f.elements.lichess.value = x.lichess; } return; }
+  if (a === 'enttoggle' || a === 'hostaddpick') { entriesSeeding.change(a, el); return; }
   if (PEND_ACTS.has(a)) { markPending(el); return; }
   if (a === 'team') { ui.t = +el.value; ui.subb = ui.subp = ''; if (ui.view === 'team' && !S.isMock && captainTeams().includes(ui.t) && nextOpen(ui.t) != null) ui.r = nextOpen(ui.t); }
   else if (a === 'pick') ui.draft[(S.isMock ? 'm' : '') + ui.t + '|' + ui.r][+el.dataset.b] = el.value;

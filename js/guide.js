@@ -134,7 +134,7 @@ const HOSTS = `
 <li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (even, 4 to players per team; default players − 2, min 4) and the league legs (1 = single round robin, 2 = double round robin). Select <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. Board points follow board k = boards − 0.5 × (k − 1) (with +0.5 on the last board for 6 and 10 boards so White and Black have equal board points). A forfeit gives the opponent the sum of all board points.</li>
 <li>With an odd number of teams the app adds a phantom team when it generates the fixtures. The team that meets the phantom team rests in that round. Each team rests once per leg. A rest scores nothing.</li>
 <li>Open <b>Setup</b>. Complete <b>Season rules</b>.</li>
-<li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram, Chess.com (Telegram and Chess.com are optional). Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Select <b>Check roster</b>. Fix any line the check names. Select <b>Import</b>.</li>
+<li>Optional manual roster import (under <b>Advanced: manual roster import</b> on Setup, only if skipping entries and the auction): paste team, player, Lichess, pot, email, role, Telegram, Chess.com (Telegram and Chess.com are optional). Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Select <b>Check roster</b>. Fix any line the check names. Select <b>Import</b>.</li>
 <li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Select <b>Save captains</b>.</li>
 <li>Open <b>Lichess ratings</b>. Select <b>Fetch Lichess ratings</b> just before the start. The app stores each player's Lichess rapid rating for <b>Hot form</b> (Table → Players; shown from round 3 onwards). After the start a fetch fills only players without a rating.</li>
 <li>Open <b>Fixtures</b>. Select <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
@@ -142,14 +142,15 @@ const HOSTS = `
 <li>Set up the <b>Telegram bot</b> (<b>Start bot</b> / <b>Stop bot</b> on Setup; posts at 09:00, 13:00, 17:00 and 21:00 IST on playing days, and stops automatically when the season completes).</li>
 <li>Select <b>Start season</b>.</li>
 </ol>
-<h3>Entries</h3>
+<h3>Entries &amp; player pool</h3>
 <ol>
-<li>Open <b>Setup → Entries</b>. Select <b>Open entries</b>. The planned teams must be set.</li>
-<li>Read the counts line: in, pending, waiting, and how many more players make one more team.</li>
-<li>When enough players fill one more team, the screen shows <b>Approve one more team</b> and <b>Decline</b>. Approve raises the planned teams by 1. Decline keeps the extra players on the waitlist.</li>
+<li>Open <b>Setup → Entries &amp; player pool</b>. Optionally set a <b>Closing date (IST)</b> (and time, default 23:59 IST) and select <b>Open entries</b>. Self-registration closes automatically once the closing date passes.</li>
+<li>Hosts can extend or change the closing date at any time, or use <b>+ Add player (host)</b> to register late players directly after entries close.</li>
+<li>The registered players table shows every entrant with a selection checkbox (first planned teams × players checked by default, later entrants unchecked), Reg #, Name, SPL rating (Lichess/Chess.com), Seeding/Pot, Lichess, Chess.com, Telegram and Email.</li>
+<li>Select <b>Fetch ratings (all entrants)</b> to see SPL ratings across both checked and waitlisted players, toggle individual checkboxes if needed, or use the team-expansion banner when enough players register to form extra teams (even or odd).</li>
 <li>With fewer entrants than planned, use <b>Reduce teams</b>. The minimum is 4 teams.</li>
-<li>Select <b>Close entries</b> when the players are final. Closing fixes the team count and the players. Pending entrants then wait.</li>
-<li>Select <b>Download entries (TSV)</b> for a list of every entrant with contacts. The auction puts the players into teams. Only for a season without the in-app auction: fill the team and pot columns and paste the rows into <b>Roster</b>.</li>
+<li>Select <b>Close entries</b> (or let the closing date pass) before freezing ratings in Seeding. Checked players enter seeding and the auction; unchecked players stay on the waitlist.</li>
+<li>Select <b>Download entries (TSV)</b> for a list of every entrant with contacts.</li>
 <li>A season host can be added when the season is created, or later under <b>More → Seasons</b>.</li>
 <li>A host or organizer cannot volunteer as captain.</li>
 </ol>
