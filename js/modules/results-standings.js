@@ -14,18 +14,18 @@ export function forfeitBlock(r, i, f) {
   const all = R.fmt(S.season.bp.reduce((x, y) => x + y, 0)), ff = R.forfeit(S, r, i);
   const win = side => (side === 'both' ? 'Both teams score 0.' : `${esc(S.teams[side === 'h' ? f.a : f.h].name)} wins every board (${all} board points); ${esc(ffName(f, side))} scores 0.`);
   if (!S.isPlayoff) {
-    if (f.ff === 'none') return `<p class="note">A host cancelled the automatic forfeit of this match.${hostIn(f) && R.autoForfeit(S, r, i) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="">Restore the forfeit</button>` : ''}</p>`;
-    if (ff) return `<p class="msg err">Forfeit: ${esc(ffName(f, ff))} had no lineup at ${esc(ffAtText(r))}. ${win(ff)}${hostIn(f) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="none">Undo forfeit</button>` : ''}</p>`;
+    if (f.ff === 'none') return `<p class="notice info">A host cancelled the automatic forfeit of this match.${hostIn(f) && R.autoForfeit(S, r, i) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="">Restore the forfeit</button>` : ''}</p>`;
+    if (ff) return `<p class="notice bad">Forfeit: ${esc(ffName(f, ff))} had no lineup at ${esc(ffAtText(r))}. ${win(ff)}${hostIn(f) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="none">Undo forfeit</button>` : ''}</p>`;
     if (!R.revealed(S, r)) return '';
     const miss = [f.h, f.a].filter(t => !S.submitted.has(t + '|' + r));
-    return miss.length ? `<p class="note">${esc(miss.map(t => S.teams[t].name).join(' and '))} ${miss.length > 1 ? 'have' : 'has'} no lineup yet. A lineup sent now is late. With no lineup at ${esc(ffAtText(r))}, the match is a forfeit.</p>` : '';
+    return miss.length ? `<p class="notice warn">${esc(miss.map(t => S.teams[t].name).join(' and '))} ${miss.length > 1 ? 'have' : 'has'} no lineup yet. A lineup sent now is late. With no lineup at ${esc(ffAtText(r))}, the match is a forfeit.</p>` : '';
   }
-  if (f.ff) return `<p class="msg err">Forfeit confirmed by a host: ${esc(ffName(f, f.ff))} ${f.ff === 'both' ? 'both lose' : 'loses'}${f.ff === 'both' ? '' : `; ${esc(S.teams[f.ff === 'h' ? f.a : f.h].name)} wins every board`}.${hostIn(f) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="">Undo forfeit</button>` : ''}</p>`;
+  if (f.ff) return `<p class="notice bad">Forfeit confirmed by a host: ${esc(ffName(f, f.ff))} ${f.ff === 'both' ? 'both lose' : 'loses'}${f.ff === 'both' ? '' : `; ${esc(S.teams[f.ff === 'h' ? f.a : f.h].name)} wins every board`}.${hostIn(f) ? ` <button class="ghost sm" data-act="forfeit" data-id="${f.id}" data-side="">Undo forfeit</button>` : ''}</p>`;
   const due = R.forfeitDue(S, r, i);
   if (!due) return '';
   return hostIn(f)
-    ? `<p class="note">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. <button class="ghost sm danger" data-act="forfeit" data-id="${f.id}" data-side="${due}">Confirm forfeit: ${esc(ffName(f, due))}</button></p>`
-    : `<p class="note">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. A host decides whether the match is forfeited.</p>`;
+    ? `<p class="notice warn">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. <button class="ghost sm danger" data-act="forfeit" data-id="${f.id}" data-side="${due}">Confirm forfeit: ${esc(ffName(f, due))}</button></p>`
+    : `<p class="notice warn">${esc(ffName(f, due))} ${due === 'both' ? 'have' : 'has'} no lineup after the deadline. A host decides whether the match is forfeited.</p>`;
 }
 
 // Result entry (BT-2, user decision 15 Dec 2026). A host picks the result in a dropdown (hosts keep a path without a link).
@@ -99,8 +99,8 @@ export function hotBox(hot, rated, mine, open = true) {
 export async function click(a, el, e) {
   if (a === 'forfeit') {
     const side = el.dataset.side;
-    if (side && side !== 'none' && !confirmTwice(el, 'Tap again to confirm the forfeit')) return;
-    if (side === 'none' && !confirmTwice(el, 'Tap again: the match is scored from its results')) return;
+    if (side && side !== 'none' && !confirmTwice(el, 'Do you want to confirm the forfeit?')) return;
+    if (side === 'none' && !confirmTwice(el, 'The match is scored from its results.')) return;
     return act(() => store.updateFixture(el.dataset.id, { forfeit: side || null }), side === 'none' ? 'Forfeit undone. The match is scored from its results.' : side ? 'Forfeit confirmed.' : 'Forfeit restored.');
   }
   if (a === 'waive') return act(() => store.setLate(el.dataset.f, teamId(+el.dataset.t), false), 'Late penalty waived.');

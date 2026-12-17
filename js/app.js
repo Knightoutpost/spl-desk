@@ -54,7 +54,7 @@ document.addEventListener('change', async e => {
 
 document.addEventListener('input', e => {
   if (e.target.name === 'reason' && e.target.form?.dataset.form === 'aucundo') ui.undoReason = e.target.value;
-  if (e.target.id === 'csv') { ui.csv = e.target.value; if (ui.rc) { ui.rc = null; ui.rcDone = false; const b = $('#rcheck'); if (b) b.innerHTML = '<p class="note">The roster changed. Tap Check roster.</p>'; } }
+  if (e.target.id === 'csv') { ui.csv = e.target.value; if (ui.rc) { ui.rc = null; ui.rcDone = false; const b = $('#rcheck'); if (b) b.innerHTML = '<p class="notice warn">The roster changed. Select Check roster.</p>'; } }
   if (e.target.id === 'rulesed') ui.rulesDraft = e.target.innerHTML;
   // Season shape and board minimum: show the highest possible minimum while the host types.
   const sf = e.target.closest?.('form[data-form="newseason"], form[data-form="cfg"]');
@@ -119,7 +119,7 @@ document.addEventListener('submit', e => {
   try {
     setStore(SUPABASE_URL && SUPABASE_ANON_KEY ? await supabaseStore(SUPABASE_URL, SUPABASE_ANON_KEY) : demoStore());
   } catch (e) {
-    $('#app').innerHTML = `<p class="msg err">Could not connect: ${esc(e.message)}</p>`;
+    $('#app').innerHTML = `<p class="notice bad" role="alert">Could not connect: ${esc(e.message)}</p>`;
     return;
   }
   if (store.demo) $('#foot').innerHTML = `Demo mode: sample data in this browser only. Add the Supabase keys in js/config.js to use the shared league database. <button class="ghost sm" data-act="demoreset">Reset demo data</button>`;

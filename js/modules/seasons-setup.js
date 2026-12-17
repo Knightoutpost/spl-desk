@@ -32,7 +32,7 @@ export function shapeFields(v, dis = '', blank = false, planned = false) {
 export function shapeNote(N, size, legs, min) {
   if (!N) return '<p class="note" data-bmnote>Set the number of teams to see the highest possible minimum per board.</p>';
   const M = R.leagueMatches(N, legs), top = R.boardMinLimit(N, size, legs), over = min > top;
-  return `<p class="${over ? 'msg err' : 'note'}" data-bmnote>${N % 2 ? `${R.leagueRounds(N, legs)} league rounds; each team rests ${legs} time${legs === 1 ? '' : 's'}. ` : ''}Each team plays ${M} league matches. Highest possible minimum per board: ${top}.${over ? ` A minimum of ${min} is not possible: lower it to ${top} or less.` : ''}</p>`;
+  return `<p class="${over ? 'notice bad' : 'note'}" data-bmnote>${N % 2 ? `${R.leagueRounds(N, legs)} league rounds; each team rests ${legs} time${legs === 1 ? '' : 's'}. ` : ''}Each team plays ${M} league matches. Highest possible minimum per board: ${top}.${over ? ` A minimum of ${min} is not possible: lower it to ${top} or less.` : ''}</p>`;
 }
 export const shapeOf = form => { const g = k => form.elements[k]?.value; return { N: +g('n_teams') || +form.dataset.rosterN || 0, size: +g('team_size') || 6, legs: +g('legs') || 1, min: +(g('board_min') || 0) }; };
 // Returns true (and shows the note in red) when the entered minimum is above the highest possible one.
@@ -75,22 +75,22 @@ export function vSetup() {
   <div class="stats"><span>Status: ${stName}</span><span>${N} teams${s.nTeams ? ` of ${s.nTeams}` : ''}</span><span>${s.teamSize} players per team</span><span>${s.leagueBoards} boards per league match</span><span>${s.legs === 2 ? 'Double' : 'Single'} round robin</span><span>${S.fixtures.length} rounds</span></div>
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
-  ${done ? '<p class="note">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
+  ${done ? '<p class="notice info">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
   <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
     ${s.teamSize === 4 ? `<p class="note">4-player season: no Joker, no 3 C/D option and no substitutions. Every lineup is 2 A/B + 2 C/D.</p>` : ''}
-    <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>Jokers per team<input name="jokers" type="number" min="0" max="5" value="${s.cfg.jokers}"${done ? ' disabled' : ''}></label>
-    <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
-    <label class="fld"${s.teamSize === 4 ? ' style="display:none"' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
+    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>Jokers per team<input name="jokers" type="number" min="0" max="5" value="${s.cfg.jokers}"${done ? ' disabled' : ''}></label>
+    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
+    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
     ${tcField(s.timeControl, s.status !== 'setup' ? ' disabled' : '')}
     <label class="fld">Team points lost per late lineup<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${s.latePenalty}"${done ? ' disabled' : ''}></label>
     ${shapeFields({ n_teams: s.nTeams ?? '', team_size: s.teamSize, league_boards: s.leagueBoards, legs: s.legs }, s.status !== 'setup' ? ' disabled' : '', true)}
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${s.boardMin}"${done || s.status !== 'setup' ? ' disabled' : ''}></label>
     ${shapeNote(s.nTeams || N, s.teamSize, s.legs, s.boardMin)}
-    ${setup && s.nTeams && N && N !== s.nTeams ? `<p class="msg err">This season has ${s.nTeams} teams, but the roster has ${N}. Import a roster with ${s.nTeams} teams, or change the number of teams.</p>` : ''}
-    ${setup && N && S.teams.some(T => T.players.length !== s.teamSize) ? `<p class="msg err">Each team needs exactly ${s.teamSize} players. Import the roster again.</p>` : ''}
+    ${setup && s.nTeams && N && N !== s.nTeams ? `<p class="notice bad">This season has ${s.nTeams} teams, but the roster has ${N}. Import a roster with ${s.nTeams} teams, or change the number of teams.</p>` : ''}
+    ${setup && N && S.teams.some(T => T.players.length !== s.teamSize) ? `<p class="notice bad">Each team needs exactly ${s.teamSize} players. Import the roster again.</p>` : ''}
     ${playoffFields({ playoff_format: s.poFormat, playoff_teams: s.poTeams, destiny_swaps: s.destinySwaps }, done || LG.po.fixtures.length ? ' disabled' : '')}
     ${poPointsFields(s, done || LG.po.fixtures.length ? ' disabled' : '')}
     ${LG.po.fixtures.length && !done ? '<p class="note">The playoffs have started, so their format and board points are fixed.</p>' : ''}
@@ -119,7 +119,7 @@ export function ratingsBox(s, done) {
   return `<h3 id="su-ratings">Lichess ratings (Hot form)</h3><p class="sub">The app reads each player's Lichess rapid rating and stores it. Player leaderboard → Hot form then lists the players who score more board points than their rating predicts. ${s.status === 'setup' ? 'Fetch the ratings just before you start the season. You can fetch again until the start.' : 'The season has started: a fetch fills only players without a rating, such as replacements.'}</p>
   <div class="stats"><span>${has} of ${ps.length} players have a rating</span></div>
   ${miss.length && has ? `<p class="note">No rating: ${miss.map(p => esc(p.name) + ' (' + esc(p.li) + ')').join(', ')}.</p>` : ''}
-  ${done ? '' : `<div class="row"><button class="ghost" data-act="ratings"${s.status !== 'setup' && !miss.length ? ' disabled' : ''}>Fetch Lichess ratings</button></div>`}${ui.ratingMsg ? `<p class="note">${esc(ui.ratingMsg)}</p>` : ''}`;
+  ${done ? '' : `<div class="row"><button class="ghost" data-act="ratings"${s.status !== 'setup' && !miss.length ? ' disabled' : ''}>Fetch Lichess ratings</button></div>`}${ui.ratingMsg ? `<p class="notice info">${esc(ui.ratingMsg)}</p>` : ''}`;
 }
 
 // Roster import in 3 steps: paste, check, import (user request, 13 Dec 2026). Nothing is imported until the check passes.
@@ -143,13 +143,13 @@ export function rosterCheck(s) {
   if (c.error) {
     const fixN = sm && s.nTeams && sm.teams !== s.nTeams && sm.teams >= 4 && sm.players === sm.teams * s.teamSize;
     const list = c.problems.slice(0, 15).map(x => `<li>${esc(x.replace(/ \((Unknown pot|Bad Lichess username) on line: .*\)$/, ''))}</li>`).join('') + (c.problems.length > 15 ? `<li>and ${c.problems.length - 15} more.</li>` : '');
-    return `<div class="alert bad" role="alert"><b>${c.server ? 'The import was refused.' : 'The roster does not fit. Nothing was imported.'}</b>${arith}<ul>${list}</ul>
-      <div class="row">${fixN ? `<button class="ghost" data-act="rsetn" data-n="${sm.teams}">Set this season to ${sm.teams} teams</button>` : ''}<span class="note">Fix the lines above in the box, then tap Check roster again.</span></div></div>`;
+    return `<div class="notice bad" role="alert"><b>${c.server ? 'The import was refused.' : 'The roster does not fit. Nothing was imported.'}</b>${arith}<ul>${list}</ul>
+      <div class="row">${fixN ? `<button class="ghost" data-act="rsetn" data-n="${sm.teams}">Set this season to ${sm.teams} teams</button>` : ''}<span class="note">Fix the lines above in the box, then select Check roster again.</span></div></div>`;
   }
-  if (ui.rcDone) return `<div class="alert good" role="status"><b>Roster imported: ${sm.teams} teams, ${sm.players} players.</b> Next: check the captains below, then generate the fixtures.</div>`;
+  if (ui.rcDone) return `<div class="notice ok" role="status"><b>Roster imported: ${sm.teams} teams, ${sm.players} players.</b> Next: check the captains below, then generate the fixtures.</div>`;
   const pill = r => [r.captain && 'C', r.vice && 'VC', r.host && 'Host', orgs.has(r.email) && 'Organizer'].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join(' ') || '–';
   const n = k => c.rows.filter(r => r[k]).length, noCapt = [...new Set(c.rows.map(r => r.team))].filter(t => !c.rows.some(r => r.team === t && r.captain));
-  return `<div class="alert good" role="status"><b>The roster fits.</b>${arith}<p class="note">${n('captain')} captains · ${n('vice')} vice-captains · ${n('host')} hosts${c.rows.some(r => orgs.has(r.email)) ? ` · ${c.rows.filter(r => orgs.has(r.email)).length} organizers play` : ''}.${noCapt.length ? ` No captain yet: ${esc(noCapt.join(', '))} (you can pick one after the import).` : ''}</p>
+  return `<div class="notice ok" role="status"><b>The roster fits.</b>${arith}<p class="note">${n('captain')} captains · ${n('vice')} vice-captains · ${n('host')} hosts${c.rows.some(r => orgs.has(r.email)) ? ` · ${c.rows.filter(r => orgs.has(r.email)).length} organizers play` : ''}.${noCapt.length ? ` No captain yet: ${esc(noCapt.join(', '))} (you can pick one after the import).` : ''}</p>
     <div class="row"><button data-act="import">Import ${sm.players} players</button></div></div>
     <div class="scroll"><table class="rprev"><thead><tr><th>Line</th><th>Team</th><th>Player</th><th>Lichess</th><th>Pot</th><th>Role</th></tr></thead><tbody>${c.rows.map(r => `<tr><td>${r.line}</td><td>${esc(r.team)}</td><td>${esc(r.name)}<small>${esc(r.email)}</small></td><td>${esc(r.lichess)}</td><td>${r.pot}</td><td>${pill(r)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -158,7 +158,7 @@ export async function copyRoster() {
   const from = $('#copyfrom').value, P = await store.loadSeason(from), mail = await store.contacts(from);
   ui.csv = ROSTER_HEAD + '\n' + P.teams.flatMap(T => T.players.filter(p => p.left == null).map(p => [T.name, p.name, p.li, p.pot, mail[p.id] || '', T.captainId === p.id ? 'c' : T.viceId === p.id ? 'vc' : ''].join(', '))).join('\n');
   ui.rc = null; ui.rcDone = false;
-  say('Roster copied into the box. Edit teams, pots and roles for the new season, then tap Check roster.');
+  say('Roster copied into the box. Edit teams, pots and roles for the new season, then select Check roster.');
 }
 
 export function exportSeason() {
@@ -184,7 +184,7 @@ export async function click(a, el, e) {
     })();
     return;
   }
-  if (a === 'rsetn') return act(async () => { await store.updateSeason(S.season.id, { n_teams: +el.dataset.n }); ui.rc = null; }, `This season now has ${el.dataset.n} teams. Tap Check roster again.`);
+  if (a === 'rsetn') return act(async () => { await store.updateSeason(S.season.id, { n_teams: +el.dataset.n }); ui.rc = null; }, `This season now has ${el.dataset.n} teams. Select Check roster again.`);
   if (a === 'rtemplate') {
     const ex = ['Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc', 'Rook Lift, Neha, neha22, C, neha@example.com, vc, , ', 'Rook Lift, Ravi, ravi7, B, ravi@example.com, host, , '];
     const a2 = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([ROSTER_HEAD + '\n' + ex.join('\n') + '\n'], { type: 'text/csv' })), download: 'spl-roster-template.csv' });
@@ -199,17 +199,17 @@ export async function click(a, el, e) {
   }, 'Lichess ratings fetched.');
   if (a === 'start') {
     const cur = seasons.find(x => x.status === 'active');
-    if (cur && !confirmTwice(el, `Tap again: completes ${cur.name} and starts this season`)) return;
+    if (cur && !confirmTwice(el, `Completes ${cur.name} and starts this season.`)) return;
     return act(async () => { await store.startSeason(LG.season.id); ui.mock = false; ui.r = -1; },
       'The season is in progress. Its mock rounds are closed.' + (cur ? ` ${cur.name} is completed.` : ''));
   }
   if (a === 'complete') {
-    if (!confirmTwice(el, 'Tap again to complete the season')) return;
+    if (!confirmTwice(el, 'Do you want to complete the season?')) return;
     return act(() => store.updateSeason(S.season.id, { status: 'completed' }), 'The season is completed.');
   }
   if (a === 'export') { exportSeason(); return; }
   if (a === 'delseason') {
-    if (!confirmTwice(el, 'Tap again to delete this season')) return;
+    if (!confirmTwice(el, 'Do you want to delete this season?')) return;
     return act(async () => { await store.deleteSeason(S.season.id); ui.slug = ''; location.hash = '#/'; }, 'Season deleted.');
   }
 }

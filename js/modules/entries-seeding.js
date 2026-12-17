@@ -54,7 +54,7 @@ export function entryForm(mine) {
     <details class="entrules" open><summary><b>Auction rules</b></summary><div class="rulesbody">${auctionHtml()}</div></details>
     <label class="fld chk"><input type="checkbox" name="accept" required> I have read and accept the rules</label>` : '';
   return `<form data-form="join" class="cfg entform">
-    ${stale ? '<p class="msg err">The rules changed. Read them and accept again.</p>' : ''}${rulesBox}
+    ${stale ? '<p class="notice warn">The rules changed. Read them and accept again.</p>' : ''}${rulesBox}
     ${me.isAdmin ? '<p class="note">You are a host of this season. A host or organizer cannot volunteer as captain.</p>' : `<label class="fld chk"><input type="checkbox" name="captain" data-act="tick"${mine?.captain_volunteer ? ' checked' : ''}> Volunteer as captain</label>`}
     <label class="fld chk"><input type="checkbox" name="host" data-act="tick"${mine?.host_volunteer ? ' checked' : ''}> Volunteer as host</label>
     <p class="note">Pick captain or host, not both.</p>
@@ -87,9 +87,9 @@ export function entrantList() {
   if (!EN.list.length) return '';
   const s = LG.season;
   return `<details data-k="entrants"${ui.open.entrants ? ' open' : ''}><summary><b>Entrants · ${esc(s.name)} (${EN.list.length})</b></summary>
-    <div class="scroll"><table class="tg ent"><thead><tr><th>#</th><th>Name</th><th>Lichess</th><th>Volunteer</th><th>Status</th></tr></thead><tbody>${EN.list.map(x => {
+    <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess</th><th>Volunteer</th><th>Status</th></tr></thead><tbody>${EN.list.map(x => {
       const [cls, lab] = ENT_PILL[x.status] || ['', x.status];
-      return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td>${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td></tr>`; }).join('')}</tbody></table></div></details>`;
+      return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td class="wrap">${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td></tr>`; }).join('')}</tbody></table></div></details>`;
 }
 
 // Setup → Entries (hosts of the season).
@@ -102,7 +102,7 @@ export function entriesBox() {
   <p class="sub">Players join this season here while entries are open. The first ${t} × ${k} = ${t * k} entrants are in. Closing entries fixes the team count and the players.</p>
   <div class="stats"><span>Entries: ${open ? 'open' : closed ? 'closed' : 'not open yet'}</span><span>Planned teams: ${t || 'not set'}</span><span>${k} players per team</span></div>
   <p class="big">${esc(line)}</p>
-  ${set ? '<p class="note">The teams are set. The number of teams and the entries are fixed.</p>' : ''}
+  ${set ? '<p class="notice info">The teams are set. The number of teams and the entries are fixed.</p>' : ''}
   ${open && e.offer > 0 ? `<div class="card entry"><p><b>${e.pending} more players can make ${e.offer === 1 ? `team ${t + 1}` : `${e.offer} more teams`}.</b></p><div class="row"><button data-act="entapprove"${dis}>Approve one more team</button><button class="ghost" data-act="entdecline"${dis}>Decline</button></div></div>` : ''}
   ${e.short && lower.length && !set ? `<form class="row" data-form="reduceteams"><label class="fld">Reduce teams to<select name="n">${lower.map(x => `<option value="${x}"${x === pre ? ' selected' : ''}>${x} teams</option>`).join('')}</select></label><button>Reduce teams</button></form>` : ''}
   <div class="row">${open ? `<button class="ghost" data-act="entclose"${dis}>Close entries</button>` : `<button data-act="entopen"${dis}${t ? '' : ' disabled'}>${closed ? 'Open entries again' : 'Open entries'}</button>`}<button class="ghost" data-act="entexport">Download entries (TSV)</button></div>
@@ -162,18 +162,18 @@ export function seedTableHtml(host) {
       <label class="fld">True rating for ${esc(r.name)} (100 to 3500)<input name="rating" type="number" min="100" max="3500" step="1" inputmode="numeric" value="${r.override ?? ''}"></label>
       <label class="fld">Reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off" value="${esc(r.override_reason || '')}"></label>
       <div class="row"><button data-do="set">Set override</button>${r.override != null ? '<button class="ghost" data-do="clear" formnovalidate>Clear override</button>' : ''}<button type="button" class="ghost" data-act="seedovx">Cancel</button></div></form></td></tr>` : '';
-    return `<tr${r.is_me ? ' class="mine"' : ''}><td>${r.rank}</td><td>${esc(r.name)}${r.is_me ? ' (you)' : ''}</td><td>${rawCell(r, 'li_rapid', 'li_blitz', r.li_rapid_prov, r.li_blitz_prov)}</td>
+    return `<tr${r.is_me ? ' class="mine"' : ''}><td>${r.rank}</td><td class="wrap">${esc(r.name)}${r.is_me ? ' (you)' : ''}</td><td>${rawCell(r, 'li_rapid', 'li_blitz', r.li_rapid_prov, r.li_blitz_prov)}</td>
       <td>${rawCell(r, 'cc_rapid', 'cc_blitz', r.cc_rapid_rd >= 110, r.cc_blitz_rd >= 110)}</td><td><b>${r.rating ?? '–'}</b>${r.provisional ? pv : ''}</td>
       <td>${src}${r.override_reason ? `<small>${esc(r.override_reason)}</small>` : ''}</td><td>${potPill(r)}</td><td>${lakh(r.base_price)}</td><td>${capCell(r)}</td>${act}</tr>${form}`;
   }).join('');
-  return `<div class="scroll"><table class="tg seedt"><thead><tr><th>#</th><th>Name</th><th>Lichess rapid / blitz</th><th>Chess.com rapid / blitz</th><th>True rating</th><th>Source</th><th>Pot</th><th>Base</th><th>Captain</th>${host ? '<th></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+  return `<div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess rapid / blitz</th><th>Chess.com rapid / blitz</th><th>True rating</th><th>Source</th><th>Pot</th><th>Base</th><th>Captain</th>${host ? '<th></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
   <p class="note">P = provisional (Lichess flag; Chess.com rating deviation 110 or more). Base price in lakh: 8L = 8,00,000.</p>`;
 }
 
 export function seedTeamsHtml() {
   if (!SD.teams.length) return '<p class="note">No captain has accepted yet. A team exists for each accepted captain.</p>';
   const cell = (w, r) => { const bad = w != null && (r == null || w < r); return `<td${bad ? ' class="neg"' : ''}>${lakh(w)}</td><td>${r == null ? 'none' : lakh(r)}</td>`; };
-  return `<div class="scroll"><table class="tg seedt"><thead><tr><th>Team</th><th>Captain</th><th>Pot</th><th>Base</th><th>Wallet A/B</th><th>Reserve A/B</th><th>Wallet C/D</th><th>Reserve C/D</th></tr></thead><tbody>${SD.teams.map(t =>
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Team</th><th>Captain</th><th>Pot</th><th>Base</th><th>Wallet A/B</th><th>Reserve A/B</th><th>Wallet C/D</th><th>Reserve C/D</th></tr></thead><tbody>${SD.teams.map(t =>
     `<tr><td>${t.team}</td><td>${esc(t.name)}</td><td>${esc(t.pot)}</td><td>${lakh(t.base_price)}</td>${cell(t.wallet_ab, t.reserve_ab)}${cell(t.wallet_cd, t.reserve_cd)}</tr>`).join('')}</tbody></table></div>
   <p class="note">Wallets are after the captain's base price. Reserve = the money the team must keep for its open slots at the start (the max bid rule). Red = the wallet is below the reserve.</p>`;
 }
@@ -185,8 +185,8 @@ export function seedCheckHtml() {
 
 export function seedLogHtml() {
   if (!SD.log.length) return '<p class="note">No actions yet.</p>';
-  return `<div class="scroll"><table class="tg seedt seedlog"><thead><tr><th>Time (IST)</th><th>By</th><th>Action</th><th>Detail</th><th>Reason</th></tr></thead><tbody>${SD.log.map(l =>
-    `<tr><td>${esc(istTime(l.at))}</td><td>${esc(l.by_name)}</td><td>${esc(l.action)}</td><td>${esc(l.detail)}</td><td>${esc(l.reason || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Time (IST)</th><th>By</th><th>Action</th><th>Detail</th><th>Reason</th></tr></thead><tbody>${SD.log.map(l =>
+    `<tr><td>${esc(istTime(l.at))}</td><td>${esc(l.by_name)}</td><td>${esc(l.action)}</td><td class="wrap">${esc(l.detail)}</td><td class="wrap">${esc(l.reason || '')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 // More → Seasons: read only for everyone, also signed out.
@@ -221,10 +221,10 @@ export function seedBox() {
   const w = v => (v == null ? '' : +(v / 1e5).toFixed(2));
   return `<h3 id="su-seeding">Seeding</h3>
   <p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Every action is in the public seeding log.</p>
-  ${set ? '<p class="note">The teams are set. Seeding is fixed.</p>' : ''}
+  ${set ? '<p class="notice info">The teams are set. Seeding is fixed.</p>' : ''}
   <div class="stats"><span>${n} players in</span><span>Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span>Entries: ${closed ? 'closed' : 'not closed'}</span></div>
   <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}</div>
-  ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="note">${esc(ui.seedMsg)}</p>` : ''}
+  ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="notice info">${esc(ui.seedMsg)}</p>` : ''}
   ${fr ? `<form class="row" data-form="seedunfreeze"><label class="fld">Reason to unfreeze (public)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><button class="ghost"${dis}>Unfreeze</button></form>` : ''}
   ${offsetsLine()}${seedTableHtml(true)}
   <h4>Pots, base prices and wallets</h4>
@@ -249,7 +249,7 @@ export function seedBox() {
 export async function click(a, el, e) {
   if (a === 'joinopen' || a === 'joincancel') { ui.joining = a === 'joinopen'; render(); return; }
   if (a === 'withdraw') {
-    if (!confirmTwice(el, `Tap again: withdraw from ${LG.season.name}`)) return;
+    if (!confirmTwice(el, `Withdraw from ${LG.season.name}?`)) return;
     return act(() => store.leaveSeason(LG.season.id), 'You withdrew. You can join again while entries are open: you go to the back of the line.');
   }
   if (a === 'seedfetch') {
@@ -262,7 +262,7 @@ export async function click(a, el, e) {
     }, 'Ratings fetched.');
   }
   if (a === 'seedfreeze') {
-    if (!confirmTwice(el, 'Tap again: freezes the ratings and the offsets')) return;
+    if (!confirmTwice(el, 'Freezes the ratings and the offsets.')) return;
     return act(() => store.seedFreeze(LG.season.id, true), 'Ratings frozen.');
   }
   if (a === 'seedov' || a === 'seedovx') { ui.seedOv = a === 'seedov' ? el.dataset.id : null; render(); return; }
@@ -283,7 +283,7 @@ export async function click(a, el, e) {
   }
   if (a === 'entopen') return act(() => store.setEntries(LG.season.id, true), 'Entries are open.');
   if (a === 'entclose') {
-    if (!confirmTwice(el, 'Tap again: closing fixes the team count and the players')) return;
+    if (!confirmTwice(el, 'Closing fixes the team count and the players.')) return;
     return act(() => store.setEntries(LG.season.id, false), 'Entries are closed. Pending entrants now wait.');
   }
   if (a === 'entapprove') return act(() => store.setTeamCount(LG.season.id, (LG.season.nTeams ?? 0) + 1), `Team ${(LG.season.nTeams ?? 0) + 1} is approved.`);

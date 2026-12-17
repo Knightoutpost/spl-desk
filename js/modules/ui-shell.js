@@ -319,7 +319,7 @@ export function vRules() {
     <div class="row"><button type="button" data-act="rulessave">Save rules</button><button type="button" class="ghost" data-act="rulescancel">Cancel</button>${custom ? '<button type="button" class="ghost" data-act="rulesreset">Use the standard rules again</button>' : ''}<button type="button" class="ghost danger" data-act="rulesclear">Clear all</button></div>
     ${custom ? '' : '<p class="note">Until you save, the rules follow this season&#39;s settings (Jokers, substitutions, late penalty). After you save, change the numbers in the text yourself when you change a setting.</p>'}</section>`;
   }
-  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}${host && custom && tcMismatch(md, s.timeControl).length ? `<p class="msg err">The rules text names ${tcMismatch(md, s.timeControl).join(' and ')}, but this season plays ${esc(s.timeControl)}. Edit the rules.</p>` : ''}<div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
+  return `<section class="band rulesdoc"><h2>Tournament rules · ${esc(s.name)}</h2><p class="sub">${custom ? 'Rules set by the hosts for this season.' : 'Shatranj Premier League, Armageddon team format. The numbers are the settings of this season.'} Only hosts can change these rules. The organizers' rulebook is the master copy: if this page and the rulebook differ, the rulebook applies.</p>${host ? '<div class="row"><button class="ghost" data-act="rulesedit">Edit rules</button></div>' : ''}${host && custom && tcMismatch(md, s.timeControl).length ? `<p class="notice warn">The rules text names ${tcMismatch(md, s.timeControl).join(' and ')}, but this season plays ${esc(s.timeControl)}. Edit the rules.</p>` : ''}<div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
 }
 
 export function vGuide() {
@@ -481,7 +481,7 @@ export function askConfirm(text) {
 }
 export function confirmTwice(el, text) {
   if (el.dataset.armed) { delete el.dataset.armed; return true; }
-  const q = selOf(el), label = el.textContent, t = text.replace(/^Tap again:?\s*/, ''), ask = /^to /.test(t) ? `Do you want ${t}?` : t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  const q = selOf(el), label = el.textContent, ask = /[.?!]$/.test(text) ? text : text + '.';
   askConfirm(ask).then(yes => {
     if (!yes) return;
     // A render may replace the button while the dialog is open. Click only the same button: same data- keys and
@@ -554,15 +554,15 @@ export async function click(a, el, e) {
   if (a === 'demotoggle') { setDemoBarOpen(!isDemoBarOpen()); render(); return; }
   if (a === 'signintoggle') { ui.signinOpen = !ui.signinOpen; render(); if (ui.signinOpen) $('#signin-bar input[name="email"]')?.focus(); return; }
   if (a === 'psave') return savePending();
-  if (a === 'pdiscard') { if (!confirmTwice(el, 'Tap again to discard')) return; clearPend(); say('Changes discarded.'); render(); return; }
+  if (a === 'pdiscard') { if (!confirmTwice(el, 'Do you want to discard?')) return; clearPend(); say('Changes discarded.'); render(); return; }
   if (a === 'toastx') { $('#toast').hidden = true; return; }
   if (a === 'rulesedit' || a === 'rulescancel') { ui.editRules = a === 'rulesedit'; ui.rulesDraft = null; render(); return; }
   if (a === 'rulesreset') {
-    if (!confirmTwice(el, 'Tap again: replaces your text with the standard rules')) return;
+    if (!confirmTwice(el, 'Replaces your text with the standard rules.')) return;
     return act(async () => { await store.updateSeason(S.season.id, { rules: null }); ui.editRules = false; ui.rulesDraft = null; }, 'The standard rules are back.');
   }
   if (a === 'rulesclear') {
-    if (!confirmTwice(el, 'Tap again to empty the editor')) return;
+    if (!confirmTwice(el, 'Do you want to empty the editor?')) return;
     const ed = $('#rulesed'); ed.innerHTML = '<p><br></p>'; ui.rulesDraft = ed.innerHTML; ed.focus(); el.textContent = 'Clear all'; delete el.dataset.armed; return;
   }
   if (a === 'fmt') {

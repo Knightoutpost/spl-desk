@@ -13,11 +13,11 @@ export const roundChips = () => `<div class="chips scroll">${LG.mock.fixtures.ma
   <p class="legend"><span class="rs-done">Completed</span><span class="rs-active">In progress</span><span class="rs-upcoming">Upcoming</span><span class="sel">Selected</span></p>`;
 export const teamSel = list => `<label class="fld">Team<select data-act="team">${(list || S.teams.map((_, i) => i)).map(i => `<option value="${i}"${i === ui.t ? ' selected' : ''}>${esc(S.teams[i].name)}</option>`).join('')}</select></label>`;
 export const statusNote = () => S.season.status === 'completed'
-  ? `<p class="msg">${esc(S.season.name)} is completed. This is the kept record: only a host can change it.</p>`
-  : S.season.status === 'setup' ? `<p class="msg">${esc(S.season.name)} is upcoming.${hasMock() ? ' Mock rounds are open for practice: see M1, M2 above the rounds.' : ''} The host adds the roster and fixtures on More → Setup, then starts the season.</p>` : '';
+  ? `<p class="notice info">${esc(S.season.name)} is completed. This is the kept record: only a host can change it.</p>`
+  : S.season.status === 'setup' ? `<p class="notice info">${esc(S.season.name)} is upcoming.${hasMock() ? ' Mock rounds are open for practice: see M1, M2 above the rounds.' : ''} The host adds the roster and fixtures on More → Setup, then starts the season.</p>` : '';
 export const roundNote = r => (R.roundStatus(S, r) === 'done' && active()
-  ? `<p class="note">${rl(r)} is completed. Only a host can change its lineups and results.</p>` : '')
-  + (S.isMock ? `<p class="note mocknote">${rl(r)} is a practice round. Taking part is optional for teams and players. A team may field 1 to ${R.leagueBoards(S)} players from any pots. With an odd number of teams one team rests in a mock round. Mock results show on Fixtures → Mock rounds and never count in the league table.</p>` : '');
+  ? `<p class="notice info">${rl(r)} is completed. Only a host can change its lineups and results.</p>` : '')
+  + (S.isMock ? `<p class="notice info mock">${rl(r)} is a practice round. Taking part is optional for teams and players. A team may field 1 to ${R.leagueBoards(S)} players from any pots. With an odd number of teams one team rests in a mock round. Mock results show on Fixtures → Mock rounds and never count in the league table.</p>` : '');
 // "Rests: Team X" for a round in which a team has no match (an odd number of teams).
 export const restsNote = (P, r) => { const x = R.resting(P, r); return x.length ? `<p class="note">Rests: ${x.map(t => esc(P.teams[t].name)).join(', ')}. A rest scores nothing: no match points, no board points.</p>` : ''; };
 export const penaltyText = () => (S.isMock ? 'A late mock lineup has no penalty.' : `A late lineup costs ${R.fmt(S.season.latePenalty)} team point${S.season.latePenalty === 1 ? '' : 's'}.`);
@@ -34,7 +34,7 @@ export function vFixtures() {
     ? `<div class="row"><button class="ghost" data-act="closeround" data-r="${r}">Close ${rl(r)}</button></div><p class="note">${allIn ? 'All results are in.' : 'Some results are missing. When you close the round, each board without a result is discarded: 0 points for both players. Enter any exception first.'} Closing locks the round for captains and players.</p>`
     : me?.isAdmin && active() && st === 'done' ? `<div class="row"><button class="ghost" data-act="openround" data-r="${r}">Reopen ${rl(r)}</button></div>` : '';
   const mt = myTeam(), hidden = mt != null && R.revealed(S, r) && st !== 'done' && !S.submitted.has(mt + '|' + r)
-    ? `<p class="msg err">${esc(S.teams[mt].name)} has not sent its ${rl(r)} lineup. ${me?.isAdmin ? 'The opponent\'s lineup in your own match stays hidden until it does; as a host you see the other matches.' : 'Other lineups of this round stay hidden until it does.'} ${penaltyText()}</p>` : '';
+    ? `<p class="notice bad">${esc(S.teams[mt].name)} has not sent its ${rl(r)} lineup. ${me?.isAdmin ? 'The opponent\'s lineup in your own match stays hidden until it does; as a host you see the other matches.' : 'Other lineups of this round stay hidden until it does.'} ${penaltyText()}</p>` : '';
   return `<section class="band">${statusNote()}${hidden}<h2>${rl(r)}${d ? ` · ${esc(d)}` : ''}</h2><p class="sub">Games start before 23:00 on match day. Board points for a win: ${S.season.bp.join(', ')}; half for a draw. ${dot(1, false)} White ${dot(0, false)} Black.</p>${roundChips()}${roundNote(r)}${close}${restsNote(S, r)}<div class="grid">${S.fixtures[r].map((f, i) => matchCard(r, i, f)).join('')}</div></section>`;
 }
 
@@ -43,7 +43,7 @@ export function matchCard(r, i, f) {
   let body;
   const lateTxt = t => (S.late.has(t + '|' + r) ? ' (late)' : '');
   const st = t => (S.submitted.has(t + '|' + r) ? 'submitted' + lateTxt(t) : 'pending');
-  if (!(Lh && La)) body = `<p class="wait">Lineups: ${esc(H.name)} ${st(f.h)}, ${esc(A.name)} ${st(f.a)}. ${!R.revealed(S, r) ? `Lineups of ${rl(r)} are shown at ${esc(deadline(r))}.` : S.submitted.has(f.h + '|' + r) && S.submitted.has(f.a + '|' + r) ? 'Hidden until your team sends its own lineup.' : 'Shown when both lineups of this match are in.'}</p>`;
+  if (!(Lh && La)) body = `<p class="notice info">Lineups: ${esc(H.name)} ${st(f.h)}, ${esc(A.name)} ${st(f.a)}. ${!R.revealed(S, r) ? `Lineups of ${rl(r)} are shown at ${esc(deadline(r))}.` : S.submitted.has(f.h + '|' + r) && S.submitted.has(f.a + '|' + r) ? 'Hidden until your team sends its own lineup.' : 'Shown when both lineups of this match are in.'}</p>`;
   else {
     const res = S.results[r + '|' + i] || [], urls = S.urls[r + '|' + i] || [];
     body = S.season.bp.map((pt, b) => {
@@ -132,11 +132,11 @@ export async function click(a, el, e) {
     // The round comes from the button, not from the list now: delete the round the person clicked, or nothing.
     const m = +el.dataset.m;
     if (m !== LG.mock.fixtures.length - 1) { say(`Mock round ${m + 1} is no longer the last one. Nothing was deleted.`, true); render(); return; }
-    if (!confirmTwice(el, `Tap again: deletes Mock round ${m + 1} with its lineups and results`)) return;
+    if (!confirmTwice(el, `Deletes Mock round ${m + 1} with its lineups and results.`)) return;
     return act(async () => { await store.deleteRound(LG.season.id, m + R.MOCK_BASE); ui.mock = false; ui.r = -1; }, `Mock round ${m + 1} deleted.`);
   }
   if (a === 'genfix' || a === 'regenfix') {
-    if (a === 'regenfix' && !confirmTwice(el, 'Tap again: deletes all fixtures and lineups of this season')) return;
+    if (a === 'regenfix' && !confirmTwice(el, 'Deletes all fixtures and lineups of this season.')) return;
     // Shuffle team order so the draw is not alphabetical.
     const order = S.teams.map((_, i) => i).sort(() => Math.random() - 0.5);
     // Leg 2 repeats leg 1 with home and away swapped, so the same colour code gives the other colours.
@@ -148,7 +148,7 @@ export async function click(a, el, e) {
   }
   if (a === 'closeround' || a === 'openround') {
     const r = +el.dataset.r;
-    if (a === 'closeround' && !confirmTwice(el, `Tap again to close ${rl(r)}`)) return;
+    if (a === 'closeround' && !confirmTwice(el, `Do you want to close ${rl(r)}?`)) return;
     const keep = !!S.isMock;
     return act(async () => { await store.updateRound(S.season.id, R.dbRound(S, r), { closed: a === 'closeround' }); ui.r = keep ? r : -1; ui.mock = keep; },
       a === 'closeround' ? `${rl(r)} is completed.` : `${rl(r)} is open again.`);
