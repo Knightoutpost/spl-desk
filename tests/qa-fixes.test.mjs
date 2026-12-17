@@ -111,7 +111,7 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
     const stateMod = await import('../js/modules/state.js');
     const { setStore, setMe, setHosts, setLG, setS, setEN, setSD, setVV } = stateMod;
     const { ui } = await import('../js/modules/core.js');
-    const { reload, render } = await import('../js/modules/ui-shell.js');
+    const { reload, render, parseHash } = await import('../js/modules/ui-shell.js');
     const { viceBox } = await import('../js/modules/identity-hosts.js');
     const { vSetup } = await import('../js/modules/seasons-setup.js');
 
@@ -129,15 +129,33 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
 
     let emptyErr = null;
     try {
+      ui.slug = 'seasons';
       await reload();
+      ok('ui: reload with 0 seasons clears stale ui.slug', ui.slug === '');
       for (const v of ['seasons', 'home', 'more', 'guide']) {
         ui.view = v;
         render();
         if (v === 'seasons') {
-          ok('ui: empty-DB #//seasons renders form[data-form="newseason"]',
-            !!document.querySelector('#app form[data-form="newseason"]'));
+          ok('ui: empty-DB #//seasons renders form[data-form="newseason"] without empty Home banner',
+            !!document.querySelector('#app form[data-form="newseason"]') && !document.querySelector('#app .band.home'));
+        }
+        if (v === 'more') {
+          ok('ui: empty-DB More renders Seasons card link without .band.home',
+            !!document.querySelector('#app a[href="#//seasons"]') && !document.querySelector('#app .band.home'));
+        }
+        if (v === 'home') {
+          ok('ui: empty-DB Home renders clickable More -> Seasons link',
+            !!document.querySelector('#app .band.home a[href="#//seasons"]'));
         }
       }
+      const origHash = location.hash;
+      const ph = h => { location.hash = h; const r = parseHash(); return `${r.slug}|${r.view}`; };
+      ok('ui: parseHash handles #/seasons, #/more, #/season-1, and #/seasons/seasons',
+        ph('#/seasons') === '|seasons'
+        && ph('#/more') === '|more'
+        && ph('#/season-1') === 'season-1|home'
+        && ph('#/seasons/seasons') === 'seasons|seasons');
+      location.hash = origHash;
     } catch (e) {
       emptyErr = e;
     }

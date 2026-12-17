@@ -38,6 +38,7 @@ export async function reload() {
   setSeasons(await store.listSeasons());
   let s = seasons.find(x => x.slug === ui.slug) || seasons.find(x => x.status === 'active') || seasons[0];
   if (!s) {
+    ui.slug = '';
     setLG(null);
     setS(null);
     setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
@@ -544,8 +545,12 @@ export function render(fkIn) {
     document.title = `${me ? 'Complete your registration' : 'Register as a player'} · SPL Desk`;
     restoreFocus(fk); toast(); return;
   }
+  const emptyHome = () => `<section class="band home">${aboutCard()}${regClosedCard()}<h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? `Create the first season on <a href="${href('seasons')}">More → Seasons</a>.` : 'A host has not created a season yet.'}</p></section>`;
   const body = !S
-    ? `<section class="band home">${aboutCard()}${regClosedCard()}<h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
+    ? (ui.view === 'seasons' ? vSeasons()
+      : ui.view === 'guide' ? vGuide()
+      : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>`
+      : emptyHome())
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = screenHead() + (S ? groupSwitch() : '') + body;
   document.title = `${screenTitle()} · SPL Desk`;
@@ -597,9 +602,15 @@ export function confirmTwice(el, text) {
 // ------------------------------------------------------------------ routing and start
 
 export function parseHash() {
-  const [, slug = '', rest = 'home'] = location.hash.split('/'), [raw, q = ''] = rest.split('?');
-  // My games and Captain became My team games (13 Dec 2026): old links still work.
-  const view = raw === 'player' || raw === 'captain' ? 'team' : raw;
+  const parts = location.hash.split('/');
+  const norm = v => (v === 'player' || v === 'captain' ? 'team' : v);
+  if (parts.length === 2) {
+    const [raw1, q1 = ''] = (parts[1] || '').split('?');
+    const v1 = norm(raw1);
+    if (VIEWS[v1]) return { slug: '', view: v1, sel: R.parseSel(q1) };
+  }
+  const [, slug = '', rest = 'home'] = parts, [raw, q = ''] = rest.split('?');
+  const view = norm(raw);
   return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home', sel: R.parseSel(q) };
 }
 
