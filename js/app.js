@@ -38,7 +38,7 @@ document.addEventListener('change', async e => {
   else if (a === 'tsize') {
     // A new team size has its own league boards: refresh that select only, so other typed values stay.
     const sel = el.form.querySelector('[name="league_boards"]');
-    sel.innerHTML = boardOptions(+el.value, 4);
+    sel.innerHTML = boardOptions(+el.value, R.defaultLeagueBoards(+el.value));
     return;
   }
   else if (a === 'pofmt') {
@@ -123,7 +123,8 @@ document.addEventListener('submit', e => {
     return;
   }
   if (store.demo) $('#foot').innerHTML = `Demo mode: sample data in this browser only. Add the Supabase keys in js/config.js to use the shared league database. <button class="ghost sm" data-act="demoreset">Reset demo data</button>`;
-  store.onAuth(boot);
+  if (/(?:^|[#&])type=recovery(?:&|$)/.test(location.hash)) ui.resetPw = true;
+  store.onAuth(ev => { if (ev === 'PASSWORD_RECOVERY') ui.resetPw = true; boot(); });
   addEventListener('hashchange', route);
   // Refresh after 30 s away, but never while a host is editing the rules (it would move the cursor) or has unsaved changes.
   // Unsaved changes also block the refresh, so the saved values under them stay the ones on screen.

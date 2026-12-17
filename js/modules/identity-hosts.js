@@ -35,20 +35,31 @@ export function vHosts() {
   ${me.allSeasons && seasons.length ? `<form class="row" data-form="addhost"><input type="email" name="email" required placeholder="new.host@example.com" aria-label="New host email"><select name="season" aria-label="Season of the new host">${seasons.filter(x => x.status !== 'completed').map(x => `<option value="${x.id}"${x.id === cur ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select><button>Add season host</button></form>` : ''}`;
 }
 
-// Registration: name, email, Lichess ID, Chess.com ID, Telegram username (optional).
+// Registration: name, email, password, Lichess ID, Chess.com ID, Telegram username (optional).
 // Each Lichess ID and Chess.com ID can belong to one email address only.
 export function vRegister() {
   const done = !!me, d = me?.pending || {};
   return `<section class="band"><h1 id="screen-title" tabindex="-1">${done ? 'Complete your registration' : 'Register as a player'}</h1>
-  <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Fill in your details. We check that your Lichess and Chess.com IDs are free, then email you a sign-in link. Open the link on this device to finish.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
+  <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Create your player account with an email address and password. We check that your Lichess and Chess.com IDs are free and send a verification email if confirmation is enabled.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
   <p class="note">Registering creates your player account only. You read and accept the season rules and the auction rules when you join a season. ${S ? `<a href="${href('rules')}">Read the rules now</a>.` : ''}</p>
   <form class="cfg" data-form="register">
     <label class="fld">Your name<input name="name" required maxlength="60" value="${esc(d.name || '')}"></label>
-    ${done ? `<label class="fld">Email<input value="${esc(me.email)}" disabled></label>` : '<label class="fld">Email<input name="email" type="email" required></label>'}
+    ${done ? `<label class="fld">Email<input value="${esc(me.email)}" disabled></label>` : '<label class="fld">Email<input name="email" type="email" required autocomplete="email"></label>'}
+    ${done ? '' : '<label class="fld">Password (at least 8 characters)<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><label class="fld">Confirm password<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>'}
     <label class="fld">Lichess ID<input name="lichess" required pattern="[A-Za-z0-9_\\-]{2,30}" value="${esc(d.lichess || '')}"></label>
     <label class="fld">Chess.com ID<input name="chesscom" required pattern="[A-Za-z0-9_\\-]{3,25}" value="${esc(d.chesscom || '')}"></label>
     <label class="fld">Telegram username (for reminders in the group, optional)<input name="telegram" pattern="@?[A-Za-z0-9_]{3,32}" placeholder="@username" value="${esc(d.telegram || '')}"></label>
-    <div class="row"><button>${done ? 'Save my registration' : 'Check my IDs and email me the link'}</button>${done ? '' : '<button type="button" class="ghost" data-act="register-cancel">Cancel</button>'}</div>
+    <div class="row"><button>${done ? 'Save my registration' : 'Create account'}</button>${done ? '' : '<button type="button" class="ghost" data-act="register-cancel">Cancel</button>'}</div>
+  </form></section>`;
+}
+
+export function vResetPassword() {
+  return `<section class="band"><h1 id="screen-title" tabindex="-1">Set a new password</h1>
+  <p class="sub">Enter your new password below (at least 8 characters).</p>
+  <form class="cfg" data-form="resetpw">
+    <label class="fld">New password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label class="fld">Confirm password<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+    <div class="row"><button>Save new password</button><button type="button" class="ghost" data-act="resetpw-cancel">Cancel</button></div>
   </form></section>`;
 }
 
@@ -73,6 +84,7 @@ export async function click(a, el, e) {
   }
   if (a === 'signout') { if (!await leavePend()) return; return act(() => store.signOut(), 'Signed out.'); }
   if (a === 'register' || a === 'register-cancel') { ui.reg = a === 'register'; render(); return; }
+  if (a === 'resetpw-cancel') { ui.resetPw = false; render(); return; }
   if (a === 'rmhost') {
     if (!confirmTwice(el, `Do you want to remove ${el.dataset.email} as host?`)) return;
     return act(async () => { await store.removeHost(el.dataset.email, el.dataset.season); setHosts(await store.listHosts()); }, 'Host removed.');
@@ -84,8 +96,17 @@ export function submit(k, form, v, e) {
   if (k === 'register') {
     const r = { name: v.name.trim(), email: (v.email || me?.email || '').trim().toLowerCase(), lichess: v.lichess.trim(), chesscom: v.chesscom.trim(), telegram: (v.telegram || '').trim() };
     if (me) return act(async () => { await store.registerMe(r); setMe(await store.me()); ui.reg = false; }, 'Registration saved.');
-    return act(async () => { await store.register(r); ui.reg = false; if (store.demo) setMe(await store.me()); },
-      store.demo ? 'Demo: registered, and you now act as the new player.' : 'Your IDs are free. Check your email for the sign-in link and open it on this device.');
+    if ((v.password || '').length < 8) { say('Choose a password of at least 8 characters.', true); return; }
+    if (v.password !== v.confirm) { say('Passwords do not match.', true); return; }
+    r.password = v.password;
+    return act(async () => {
+      const res = await store.register(r);
+      ui.reg = false;
+      if (res?.signedIn || store.demo) setMe(await store.me());
+      say(store.demo ? 'Demo: registered, and you now act as the new player.'
+        : res?.signedIn ? 'Account created and signed in.'
+          : 'Account created. Check your email to confirm your address, then sign in.');
+    });
   }
   if (k === 'captains') {
     const ch = S.teams.filter(T => (v['c:' + T.id] || null) !== (T.captainId || null) || (v['v:' + T.id] || null) !== (T.viceId || null));
@@ -95,5 +116,11 @@ export function submit(k, form, v, e) {
     return act(async () => { for (const T of ch) await store.setCaptains(T.id, v['c:' + T.id] || null, v['v:' + T.id] || null); }, `Captains saved for ${ch.length} team${ch.length === 1 ? '' : 's'}.`);
   }
   if (k === 'addhost') return act(async () => { await store.addHost(v.email, v.season); setHosts(await store.listHosts()); }, 'Season host added. They get host rights in that season when they sign in with that email.');
-  if (k === 'signin') return act(() => store.signIn(v.email.trim()), 'Check your email for the sign-in link. Open it on this device.');
+  if (k === 'signin') return act(async () => { await store.signIn(v.email.trim(), v.password); ui.signin = false; ui.forgotPw = false; setMe(await store.me()); }, 'Signed in.');
+  if (k === 'forgotpw') return act(async () => { await store.resetPassword(v.email.trim()); ui.forgotPw = false; }, 'If an account matches that email, a password reset link has been sent.');
+  if (k === 'resetpw') {
+    if ((v.password || '').length < 8) { say('Choose a password of at least 8 characters.', true); return; }
+    if (v.password !== v.confirm) { say('Passwords do not match.', true); return; }
+    return act(async () => { await store.updatePassword(v.password); ui.resetPw = false; setMe(await store.me()); }, 'New password saved.');
+  }
 }

@@ -29,7 +29,7 @@ export async function loadEntries() {
   if (s.status === 'completed') return;
   try {
     EN.hash = await rulesHash();
-    EN.list = await store.entryList(s.id);
+    if (me) EN.list = await store.entryList(s.id);
     if (me?.personId && s.status === 'setup') EN.mine = await store.myEntry(s.id);
   } catch { /* migration 014 is not applied yet: no entries to show */ }
   if (s.status !== 'setup') return;
@@ -66,8 +66,10 @@ export function entriesCard() {
   const s = LG.season;
   if (s.status !== 'setup') return '';
   const open = entriesOpen(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
-  if (!open && !mine) return s.entriesClosedAt ? `<div class="card entry"><h3>${esc(s.name)} entries</h3><p class="sub">Entries are closed.</p></div>` : '';
-  const link = `<p class="note"><a href="${href('seasons')}">See all entrants</a></p>`;
+  if (!open && !mine) return s.entriesClosedAt
+    ? `<div class="card entry reg-closed"><h3>${esc(s.name)} entries</h3><p class="sub">Entries are closed. Keep checking periodically for the next season.</p><div class="row"><button type="button" disabled aria-disabled="true">Registration closed</button></div></div>`
+    : '';
+  const link = me ? `<p class="note"><a href="${href('seasons')}">See all entrants</a></p>` : '';
   let body;
   if (!me) body = `<p class="sub">Sign in to join ${esc(s.name)}. New players register first.</p><div class="row"><button data-act="register">New player? Register</button></div>`;
   else if (!me.personId) body = `<p class="sub">Register as a player to join ${esc(s.name)}.</p><div class="row"><button data-act="register">Register</button></div>`;
@@ -82,14 +84,19 @@ export function entriesCard() {
   return `<div class="card entry"><h3>${esc(s.name)} entries</h3>${body}${link}</div>`;
 }
 
-// Entrant list for everyone: place, name, Lichess, volunteer mark, status. The own row is marked.
+// Entrant list: hidden when signed out. Signed-in non-hosts see Name and registration date/time (IST) only; hosts see all columns.
 export function entrantList() {
-  if (!EN.list.length) return '';
+  if (!me || !EN.list.length) return '';
   const s = LG.season;
+  if (!me.isAdmin) {
+    return `<details data-k="entrants"${ui.open.entrants ? ' open' : ''}><summary><b>Entrants · ${esc(s.name)} (${EN.list.length})</b></summary>
+      <div class="scroll"><table class="tg"><thead><tr><th>Name</th><th>Registered (IST)</th></tr></thead><tbody>${EN.list.map(x =>
+        `<tr${x.is_me ? ' class="mine"' : ''}><td class="wrap">${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(istTime(x.entered_at))}</td></tr>`).join('')}</tbody></table></div></details>`;
+  }
   return `<details data-k="entrants"${ui.open.entrants ? ' open' : ''}><summary><b>Entrants · ${esc(s.name)} (${EN.list.length})</b></summary>
-    <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess</th><th>Volunteer</th><th>Status</th></tr></thead><tbody>${EN.list.map(x => {
+    <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess</th><th>Volunteer</th><th>Status</th><th>Registered (IST)</th></tr></thead><tbody>${EN.list.map(x => {
       const [cls, lab] = ENT_PILL[x.status] || ['', x.status];
-      return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td class="wrap">${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td></tr>`; }).join('')}</tbody></table></div></details>`;
+      return `<tr${x.is_me ? ' class="mine"' : ''}><td>${x.pos}</td><td class="wrap">${esc(x.name)}${x.is_me ? ' (you)' : ''}</td><td>${esc(x.lichess)}</td><td>${x.captain_volunteer ? 'Captain' : x.host_volunteer ? 'Host' : ''}</td><td><span class="pill ${cls}">${lab}</span></td><td>${esc(istTime(x.entered_at))}</td></tr>`; }).join('')}</tbody></table></div></details>`;
 }
 
 // Setup → Entries (hosts of the season).
@@ -146,7 +153,12 @@ export function offsetsLine() {
 export const pv = '<b class="pv" title="Provisional">P</b>';
 // Raw rapid / blitz of one site. Lichess: P from the flag; Chess.com: P when the rating deviation is 110 or more.
 export const rawCell = (r, a, b, aP, bP) => [[r[a], aP], [r[b], bP]].map(([v, p]) => (v == null ? '–' : `${v}${p ? pv : ''}`)).join(' / ');
-export const potPill = r => (r.pot ? `<span class="pill">${r.pot}</span>` : '–');
+export const potPill = (r, sTier = null) => {
+  const pot = typeof r === 'string' ? r : r?.pot;
+  const isS = pot === 'A' && (sTier ?? !!r?.s_tier);
+  if (!pot) return '–';
+  return `<span class="pill">${esc(pot)}</span>${isS ? ' <span class="pill stier" title="S tier">S</span>' : ''}`;
+};
 export const capCell = r => (r.captain_pick === 'yes' ? '<span class="pill ok">Captain</span>' : r.captain_pick === 'asked' ? '<span class="pill warn">Asked</span>'
   : r.captain_pick === 'no' ? '<span class="pill bad">Declined</span>' : r.captain_volunteer ? '<small>Volunteer</small>' : '');
 
@@ -158,16 +170,23 @@ export function seedTableHtml(host) {
     const src = r.source ? esc(R.SEED_SOURCES[r.source] || r.source) : '<span class="pill bad">None</span>';
     const act = !host ? '' : `<td class="acts"><button class="ghost sm" data-act="seedov" data-id="${esc(r.person_id)}"${lock}>Override</button> ${['asked', 'yes'].includes(r.captain_pick)
       ? `<button class="ghost sm" data-act="seedcap" data-id="${esc(r.person_id)}" data-pick="0"${lock}>Remove captain</button>` : `<button class="ghost sm" data-act="seedcap" data-id="${esc(r.person_id)}" data-pick="1"${lock}>Pick captain</button>`}</td>`;
+    const bpLakh = r.base_price_override != null ? +(r.base_price_override / 1e5).toFixed(2) : '';
     const form = host && ui.seedOv === r.person_id ? `<tr class="ovrow"><td colspan="${cols}"><form class="cfg" data-form="seedov" data-id="${esc(r.person_id)}">
       <label class="fld">True rating for ${esc(r.name)} (100 to 3500)<input name="rating" type="number" min="100" max="3500" step="1" inputmode="numeric" value="${r.override ?? ''}"></label>
       <label class="fld">Reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off" value="${esc(r.override_reason || '')}"></label>
-      <div class="row"><button data-do="set">Set override</button>${r.override != null ? '<button class="ghost" data-do="clear" formnovalidate>Clear override</button>' : ''}<button type="button" class="ghost" data-act="seedovx">Cancel</button></div></form></td></tr>` : '';
+      <div class="row"><button data-do="set">Set rating override</button>${r.override != null ? '<button class="ghost" data-do="clear" formnovalidate>Clear rating</button>' : ''}<button type="button" class="ghost" data-act="seedovx">Cancel</button></div></form>
+      <form class="cfg" data-form="seedbp" data-id="${esc(r.person_id)}">
+      <label class="fld">Base price override in lakh (empty resets to rank band)<input name="bp" type="number" min="0.05" step="0.05" inputmode="decimal" value="${bpLakh}" placeholder="${r.band_price != null ? +(r.band_price / 1e5).toFixed(2) : ''}"></label>
+      <label class="fld">Reason (optional)<input name="reason" maxlength="200" autocomplete="off" value="${esc(r.base_price_override_reason || '')}"></label>
+      <label class="fld chk"><input type="checkbox" name="log" checked> Log in public seeding log</label>
+      <div class="row"><button data-do="set">Set base price</button>${r.base_price_override != null ? '<button class="ghost" data-do="clear" formnovalidate>Reset to band</button>' : ''}</div></form></td></tr>` : '';
+    const bpNote = r.base_price_override != null ? `<small title="${esc(r.base_price_override_reason || 'Host override')}">override</small>` : '';
     return `<tr${r.is_me ? ' class="mine"' : ''}><td>${r.rank}</td><td class="wrap">${esc(r.name)}${r.is_me ? ' (you)' : ''}</td><td>${rawCell(r, 'li_rapid', 'li_blitz', r.li_rapid_prov, r.li_blitz_prov)}</td>
       <td>${rawCell(r, 'cc_rapid', 'cc_blitz', r.cc_rapid_rd >= 110, r.cc_blitz_rd >= 110)}</td><td><b>${r.rating ?? '–'}</b>${r.provisional ? pv : ''}</td>
-      <td>${src}${r.override_reason ? `<small>${esc(r.override_reason)}</small>` : ''}</td><td>${potPill(r)}</td><td>${lakh(r.base_price)}</td><td>${capCell(r)}</td>${act}</tr>${form}`;
+      <td>${src}${r.override_reason ? `<small>${esc(r.override_reason)}</small>` : ''}</td><td>${potPill(r)}</td><td>${lakh(r.base_price)}${bpNote}</td><td>${capCell(r)}</td>${act}</tr>${form}`;
   }).join('');
   return `<div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess rapid / blitz</th><th>Chess.com rapid / blitz</th><th>True rating</th><th>Source</th><th>Pot</th><th>Base</th><th>Captain</th>${host ? '<th></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="note">P = provisional (Lichess flag; Chess.com rating deviation 110 or more). Base price in lakh: 8L = 8,00,000.</p>`;
+  <p class="note">P = provisional (Lichess flag; Chess.com rating deviation 110 or more). Base price in lakh: 8L = 8,00,000. S = top Pot A tier.</p>`;
 }
 
 export function seedTeamsHtml() {
@@ -219,17 +238,25 @@ export function seedBox() {
     ? `<label class="fld">Up to rank<input name="bto${i}" type="number" min="1" step="1" inputmode="numeric" value="${to ?? ''}" required${dis}></label>`
     : '<span class="fld">All other ranks</span>'}<label class="fld">Base price (lakh)<input name="bpr${i}" type="number" min="0.05" step="0.05" value="${p}" required${dis}></label></div>`).join('');
   const w = v => (v == null ? '' : +(v / 1e5).toFixed(2));
+  const bulkHtml = !set && ui.seedBulk && n ? `<form class="card bulk-ov" data-form="seedbulkov"><h4>Bulk rating override</h4>
+    <p class="sub">Enter new ratings for the players you want to override. Provide a row reason or a shared default reason (at least 5 characters).</p>
+    <label class="fld">Shared default reason (public, at least 5 characters if row reason left blank)<input name="shared_reason" maxlength="200" autocomplete="off"></label>
+    <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Current</th><th>New rating (100–3500)</th><th>Reason (optional if shared given)</th></tr></thead><tbody>${SD.table.map(r =>
+      `<tr><td>${r.rank}</td><td class="wrap">${esc(r.name)}</td><td>${r.rating ?? '–'}</td><td><input name="rat:${esc(r.person_id)}" type="number" min="100" max="3500" step="1" inputmode="numeric" placeholder="${r.override ?? ''}" aria-label="Rating for ${esc(r.name)}"></td><td><input name="rsn:${esc(r.person_id)}" maxlength="200" autocomplete="off" placeholder="Optional reason" aria-label="Reason for ${esc(r.name)}"></td></tr>`).join('')}</tbody></table></div>
+    <div class="row"><button>Apply bulk overrides</button><button type="button" class="ghost" data-act="seedbulkovx">Cancel</button></div></form>` : '';
   return `<h3 id="su-seeding">Seeding</h3>
-  <p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Every action is in the public seeding log.</p>
+  <p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Host rating actions are logged in the public seeding log.</p>
   ${set ? '<p class="notice info">The teams are set. Seeding is fixed.</p>' : ''}
   <div class="stats"><span>${n} players in</span><span>Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span>Entries: ${closed ? 'closed' : 'not closed'}</span></div>
-  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}</div>
+  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button>` : ''}</div>
+  ${bulkHtml}
   ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="notice info">${esc(ui.seedMsg)}</p>` : ''}
   ${fr ? `<form class="row" data-form="seedunfreeze"><label class="fld">Reason to unfreeze (public)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><button class="ghost"${dis}>Unfreeze</button></form>` : ''}
   ${offsetsLine()}${seedTableHtml(true)}
   <h4>Pots, base prices and wallets</h4>
   <form class="cfg" data-form="seedset">
     ${'ABCD'.split('').map((c, i) => `<label class="fld">Pot ${c} size (empty = ${def[i]})<input name="pot${c}" type="number" min="0" step="1" inputmode="numeric" value="${ps[i] ?? ''}" placeholder="${def[i]}"${dis}></label>`).join('')}
+    <label class="fld">S-tier players in Pot A (count, 0 = none)<input name="stier" type="number" min="0" step="1" inputmode="numeric" value="${s.sTierCount ?? 0}"${dis}></label>
     <div class="bands"><p class="sub">Base price by rank. The last row covers every rank that is left. Prices in lakh (8 = 8,00,000).</p>${bandRows}
       <div class="row"><button type="button" class="ghost sm" data-act="seedbandadd"${dis}>Add band</button><button type="button" class="ghost sm" data-act="seedbanddel"${dis}${bands.length < 2 ? ' disabled' : ''}>Remove band</button></div></div>
     <label class="fld">Purse per team (lakh; only to suggest a split)<input name="purse" type="number" min="0" step="0.25" inputmode="decimal"${dis}></label>
@@ -266,6 +293,7 @@ export async function click(a, el, e) {
     return act(() => store.seedFreeze(LG.season.id, true), 'Ratings frozen.');
   }
   if (a === 'seedov' || a === 'seedovx') { ui.seedOv = a === 'seedov' ? el.dataset.id : null; render(); return; }
+  if (a === 'seedbulkov' || a === 'seedbulkovx') { ui.seedBulk = a === 'seedbulkov' ? !ui.seedBulk : false; render(); return; }
   if (a === 'seedcap') return act(() => store.seedPickCaptain(LG.season.id, el.dataset.id, el.dataset.pick === '1'), el.dataset.pick === '1' ? 'Captain picked.' : 'Captain removed.');
   if (a === 'capyes' || a === 'capno') return act(() => store.seedAnswerCaptain(LG.season.id, a === 'capyes'), a === 'capyes' ? 'You are a captain.' : 'You declined the captaincy.');
   if (a === 'seedbandadd' || a === 'seedbanddel') {
@@ -304,6 +332,25 @@ export function submit(k, form, v, e) {
     if (!clear && !(rating >= 100 && rating <= 3500)) { say('A rating must be between 100 and 3500.', true); return render(); }
     return act(async () => { await store.seedOverride(LG.season.id, form.dataset.id, rating, v.reason); ui.seedOv = null; }, clear ? 'Override cleared. The formula rating counts again.' : 'Override saved.');
   }
+  if (k === 'seedbp') {
+    const clear = e.submitter?.dataset.do === 'clear', price = clear || v.bp === '' ? null : Math.round(+v.bp * 1e5);
+    if (!clear && price != null && !(price > 0 && Number.isInteger(price))) { say('Base price override must be above 0 in rupees.', true); return render(); }
+    return act(async () => { await store.seedBasePriceOverride(LG.season.id, form.dataset.id, price, v.reason || null, !!v.log); ui.seedOv = null; },
+      price == null ? 'Base price reset to rank band.' : 'Base price override saved.');
+  }
+  if (k === 'seedbulkov') {
+    const shared = (v.shared_reason || '').trim(), rows = [];
+    for (const r of SD.table) {
+      const rv = (v['rat:' + r.person_id] || '').trim();
+      if (!rv) continue;
+      const rating = +rv, reason = (v['rsn:' + r.person_id] || '').trim() || shared;
+      if (!(Number.isInteger(rating) && rating >= 100 && rating <= 3500)) { say(`${r.name}: a rating must be between 100 and 3500.`, true); return render(); }
+      if (reason.length < 5) { say(`${r.name}: give a reason of at least 5 characters.`, true); return render(); }
+      rows.push({ person_id: r.person_id, rating, reason });
+    }
+    if (!rows.length) { say('Enter at least one rating to override.', true); return render(); }
+    return act(async () => { const n = await store.seedOverrideBulk(LG.season.id, rows); ui.seedBulk = false; say(`${n} player override${n === 1 ? '' : 's'} saved.`); });
+  }
   if (k === 'seedunfreeze') return act(() => store.seedFreeze(LG.season.id, false, v.reason), 'Ratings unfrozen.');
   if (k === 'seedset') {
     const def = R.defaultPots(SD.table.length), raw = 'ABCD'.split('').map(c => v['pot' + c]);
@@ -311,6 +358,7 @@ export function submit(k, form, v, e) {
     const bands = readBands(form);
     if (bands.some(([to, p]) => (to !== null && !Number.isFinite(to)) || !Number.isFinite(p))) { say('Fill in every rank and price of the bands.', true); return render(); }
     const wal = x => (x === '' || x == null ? null : Math.round(+x * 1e5));
-    return act(async () => { await store.seedSettings(LG.season.id, pots, bands.map(([to, p]) => [to, Math.round(p * 1e5)]), wal(v.wab), wal(v.wcd)); ui.bands = null; }, 'Pots, prices and wallets saved.');
+    const sTier = v.stier === '' || v.stier == null ? null : Math.max(0, Math.round(+v.stier));
+    return act(async () => { await store.seedSettings(LG.season.id, pots, bands.map(([to, p]) => [to, Math.round(p * 1e5)]), wal(v.wab), wal(v.wcd), sTier); ui.bands = null; }, 'Pots, prices and wallets saved.');
   }
 }

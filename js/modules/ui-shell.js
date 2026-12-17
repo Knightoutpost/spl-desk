@@ -4,7 +4,7 @@ import { sanitizeHtml, isHtmlRules } from '../sanitize.js';
 import { guideHtml } from '../guide.js';
 import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setAU } from './state.js';
 import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural } from './core.js';
-import { loadVice, vRegister, finishRegistration } from './identity-hosts.js';
+import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
 import { loadEntries, entriesCard, captainCard } from './entries-seeding.js';
 import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auPill } from './auction.js';
@@ -89,7 +89,9 @@ export function header() {
         store.people().map(p => `<option value="${p.id}"${store.actAs === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${store.actAs === 'guest' ? '<button type="button" class="ghost sm hd-btn" data-act="register">Register</button>' : ''}</div>`
     : '';
   const signinBar = !store.demo && !me && ui.signinOpen
-    ? `<div id="signin-bar" class="band hd-sub"><form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Your email" aria-label="Email"><button class="sm">Email me a sign-in link</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form></div>`
+    ? `<div id="signin-bar" class="band hd-sub">${ui.forgotPw
+      ? `<form class="who hd-signin" data-form="forgotpw"><input type="email" name="email" required placeholder="Your email" aria-label="Email" autocomplete="email"><button class="sm">Send password reset link</button><button type="button" class="ghost sm" data-act="forgottoggle">Back to sign in</button></form>`
+      : `<form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="sm">Sign in</button><button type="button" class="ghost sm" data-act="forgottoggle">Forgot password?</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`}</div>`
     : '';
   const liveBar = live
     ? `<div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div>`
@@ -143,15 +145,32 @@ export const todo = (ic, title, sub, p, to) => `<a class="todo" href="${to}"><sp
 // The league round a person should look at: the first round that is not completed.
 export const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.roundStatus(LG, r) !== 'done'); return k < 0 ? LG.fixtures.length - 1 : k; };
 
+export const aboutCard = () => `<div class="card about"><h3>About SPL</h3><p class="sub">SPL started during the pandemic when a few friends began playing chess together over WhatsApp. As more players joined from different cities, we moved to team matches with weighted board points, and finally built this web app so everyone can track games, points, team standings and scheduling in one place.</p></div>`;
+
+export const anyEntriesOpen = () => seasons.some(x => x.status === 'setup' && x.entries_open && !x.entries_closed_at);
+export const regClosedCard = (hasEntryCard = false) => (!hasEntryCard && !anyEntriesOpen()
+  ? `<div class="card reg-closed"><h3>Registration closed</h3><p class="sub">No season is open for registration right now. Keep checking periodically for the next season.</p><div class="row"><button type="button" disabled aria-disabled="true">Registration closed</button></div></div>`
+  : '');
+
+export function postAuctionHomeCards() {
+  if (!S || !S.teams.length || LG.fixtures.length || !me) return '';
+  let out = '';
+  const caps = S.teams.filter(T => me.captainOf.includes(T.id));
+  if (caps.length) out += `<a class="card entry" href="${href('team')}"><h3>Rename your team &amp; appoint a vice-captain</h3><p class="sub">The auction is done. Open My team to name your team for this season and pick a vice-captain.</p></a>`;
+  if (me.isAdmin) out += `<a class="card entry" href="${href('setup')}"><h3>Optional: run mock rounds</h3><p class="sub">The auction is complete. Decide whether to schedule optional mock practice rounds — preferred when there are many new entrants (no hard cap).</p></a>`;
+  return out;
+}
+
 // Home of any other season: a link to each upcoming season with open entries.
 export const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && x.status === 'setup' && x.entries_open && !x.entries_closed_at)
   .map(x => `<a class="card entry" href="#/${esc(x.slug)}/home"><h3>Entries are open for ${esc(x.name)}</h3><p class="sub">Read the rules and join.</p></a>`).join('');
 
 export function vHome() {
-  if (!LG.fixtures.length) return `<section class="band">${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${auctionCard()}${entriesCard()}${captainCard()}${S.teams.length ? miniTable(null) : ''}</section>`;
+  const ec = entriesCard();
+  if (!LG.fixtures.length) return `<section class="band home">${aboutCard()}${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${regClosedCard(!!ec)}${auctionCard()}${ec}${captainCard()}${postAuctionHomeCards()}${S.teams.length ? miniTable(null) : ''}</section>`;
   const t = myTeam() ?? (me ? S.teams.findIndex(T => me.captainOf.includes(T.id)) : -1), mine = t != null && t >= 0 ? t : null;
   const r = homeRound();
-  return `<section class="band home">${statusNote()}${otherEntriesCard()}${auctionCard()}${entriesCard()}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with the email the hosts have for you. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
+  return `<section class="band home">${aboutCard()}${statusNote()}${otherEntriesCard()}${regClosedCard(!!ec)}${auctionCard()}${ec}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with your account email and password. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
   ${roundList(r)}${miniTable(mine)}</section>`;
 }
 
@@ -230,7 +249,7 @@ export function vMore() {
 // The standard tournament rules, with this season's settings filled in. Lines: "## heading", "- rule".
 export function defaultRules() {
   const s = S.season, c = s.cfg, N = S.teams.length || s.nTeams || 8, bp = s.bp, pl = n => (n === 1 ? '' : 's'), M = R.leagueMatches(N, s.legs), size = s.teamSize,
-    RN = R.leagueRounds(N, s.legs), B = s.leagueBoards, h = B / 2, four = size === 4;
+    RN = R.leagueRounds(N, s.legs), B = s.leagueBoards, h = B / 2, four = size === 4, noJk = B >= size;
   const sec = (h, items) => `## ${h}\n${items.map(x => '- ' + x).join('\n')}\n\n`;
   return `  ${sec('Format', [
     `All games are rated ${s.timeControl} on Lichess (${tcText(s.timeControl)}). Each player keeps the same Lichess account for the whole tournament.`,
@@ -240,6 +259,7 @@ export function defaultRules() {
     `Each round has two playing days. Each league match has ${B} boards. The playoffs use one board for each player (${size} boards).`])}
   ${sec('Lineups', [
     four ? 'A team fields all 4 players: 2 A/B and 2 C/D. In a 4-player season there is no Joker, no 3 C/D option and no substitution. A replacement for a player who leaves still works.'
+      : noJk ? `A team fields all ${size} players (${h} A/B and ${h} C/D) on ${B} boards. Since every player plays, there is no Joker, no 3 C/D option and no substitution.`
       : `Normally a team fields ${h} A/B and ${h} C/D players on ${B} boards. The other ${size - B} players rest.`,
     'The captain sends the lineup by 23:30 IST on the day before the first playing day.',
     'Before the deadline, only your own team and the hosts can see your lineup.',
@@ -250,7 +270,7 @@ export function defaultRules() {
     'After the deadline, a lineup changes only by substitution.',
     'Only the team captain or a host can send or change a team’s lineup.',
     `A team with no lineup at 13:00 IST on playing day 1 forfeits the match. The opponent scores every board point (${R.fmt(bp.reduce((a, b) => a + b, 0))}), minus its own late penalty if its lineup was late. The forfeiting team scores 0. If neither team has a lineup, both score 0. A host can undo a forfeit for a genuine reason.`])}
-  ${sec('Joker and 3 C/D option', four ? ['This season has 4 players per team, so the Joker and the 3 C/D option are off.', coverageRule(s.boardMin ?? 1, B)] : [
+  ${sec('Joker and 3 C/D option', noJk ? [four ? 'This season has 4 players per team, so the Joker and the 3 C/D option are off.' : `This season uses ${B} boards for ${size}-player teams, so every player plays and the Joker and 3 C/D option are off.`, coverageRule(s.boardMin ?? 1, B)] : [
     `Joker: field ${h + 1} A/B + ${h - 1} C/D. The very next match must then be ${h - 1} A/B + ${h + 1} C/D. ${c.jokers} Joker${pl(c.jokers)} per team.`,
     N % 2 ? `The Joker must be used by match ${M - 1} of the team's ${M} league matches (the second-last match), so that the ${h - 1} A/B + ${h + 1} C/D match fits.`
       : `The Joker must be used by round ${M - 1} (the second-last round), so that the ${h - 1} A/B + ${h + 1} C/D match fits.`,
@@ -258,9 +278,9 @@ export function defaultRules() {
     'In short: a strong lineup first forces a weak lineup in the next match. A weak lineup first earns a strong lineup later.',
     coverageRule(s.boardMin ?? 1, B)])}
   ${sec('Colours', [
-    `Colour code 1: the first-listed team plays White on Boards ${whiteBoards(B)} and Black on the other boards.`,
+    `Colour code 1: the first-listed team plays White on Boards ${whiteBoards(bp)} and Black on the other boards (equal White and Black board points).`,
     'Colour code 2: the reverse.'])}
-  ${sec('Substitutions', four ? ['This season has 4 players per team, so there are no substitutions. A replacement for a player who leaves still works.'] : [
+  ${sec('Substitutions', noJk ? [four ? 'This season has 4 players per team, so there are no substitutions. A replacement for a player who leaves still works.' : 'Since every player plays in the league rounds, there are no substitutions. A replacement for a player who leaves still works.'] : [
     `${c.subs} substitution${pl(c.subs)} per team in the league phase, after the lineup deadline.`,
     `A substitute comes from the same pool group: A for B or C for D. A/B for C/D is allowed only when the lineup becomes ${h + 1} A/B + ${h - 1} C/D, with the Joker or with an earned ${h + 1} A/B option.`])}
   ${sec('Time slots and match day', [
@@ -284,7 +304,7 @@ export function defaultRules() {
     'Late-lineup penalties are taken off team points.',
     'Standings order: team points, then head-to-head board points, then matches won. If still tied, the teams play a tiebreak match.'])}
   ${sec('Mock rounds', [
-    'Before the league starts, the hosts organize practice rounds, normally 2. Taking part is optional for teams and players.',
+    'Before the league starts, the hosts may organize optional practice rounds (no hard cap, often used when many new entrants join). Taking part is optional for teams and players.',
     `A team may field 1 to ${B} players from any pots. A board with no player on either side has no game. With an odd number of teams, one team rests in each mock round.`,
     'The lineup deadline, reveal, time slots, results cutoff and round close work as in the league, so everyone can practise them.',
     'Mock results have their own table on Fixtures → Mock rounds. They never count in the league table, board coverage, the Joker and 3 C/D sequence, late penalties or substitutions.'])}
@@ -504,6 +524,11 @@ export function render(fkIn) {
   const fk = fkIn || focusKey();
   pick();
   header();
+  if (ui.resetPw) {
+    $('#app').innerHTML = vResetPassword();
+    document.title = 'Set a new password · SPL League Desk';
+    restoreFocus(fk); toast(); return;
+  }
   const needReg = !!me && !me.personId && !me.isAdmin;
   if (ui.reg || needReg) {
     $('#app').innerHTML = vRegister();
@@ -511,7 +536,7 @@ export function render(fkIn) {
     restoreFocus(fk); toast(); return;
   }
   const body = !S
-    ? `<section class="band"><h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
+    ? `<section class="band home">${aboutCard()}${regClosedCard()}<h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = screenHead() + (S ? groupSwitch() : '') + body;
   document.title = `${screenTitle()} · SPL League Desk`;
@@ -524,7 +549,7 @@ export function render(fkIn) {
 
 // Keeps the selected round, team and auction tab in the URL, so a reload or Back returns to the same screen.
 export function syncHash() {
-  if (!ui.slug || !S) return;
+  if (!ui.slug || !S || ui.resetPw) return;
   const sel = ui.view === 'auction' ? { tab: ui.atab } : ROUND_VIEWS.includes(ui.view) ? { r: ui.r, mock: ui.mock, t: ui.view === 'fixtures' ? null : ui.t } : {};
   const h = `#/${encodeURIComponent(ui.slug)}/${ui.view}${R.buildSel(sel)}`;
   if (h !== location.hash) history.replaceState(null, '', h);
@@ -618,7 +643,8 @@ export async function boot() {
 // Click actions of this module (one "if" per data-act).
 export async function click(a, el, e) {
   if (a === 'demotoggle') { setDemoBarOpen(!isDemoBarOpen()); render(); return; }
-  if (a === 'signintoggle') { ui.signinOpen = !ui.signinOpen; render(); if (ui.signinOpen) $('#signin-bar input[name="email"]')?.focus(); return; }
+  if (a === 'signintoggle') { ui.signinOpen = !ui.signinOpen; if (!ui.signinOpen) ui.forgotPw = false; render(); if (ui.signinOpen) $('#signin-bar input[name="email"]')?.focus(); return; }
+  if (a === 'forgottoggle') { ui.forgotPw = !ui.forgotPw; ui.signinOpen = true; render(); $('#signin-bar input[name="email"]')?.focus(); return; }
   if (a === 'psave') return savePending();
   if (a === 'pdiscard') { if (!confirmTwice(el, 'Do you want to discard?')) return; clearPend(); say('Changes discarded.'); render(); return; }
   if (a === 'toastx') { $('#toast').hidden = true; return; }

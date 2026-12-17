@@ -6,8 +6,8 @@ import { lichessGameId } from '../supabase/functions/_shared/lichess-check.js';
 import { buildBoard, reportCore, buildTiebreak, reportTiebreakCore, createLichessFetcher } from '../supabase/functions/_shared/report-core.js';
 
 const IST_MS = 5.5 * 3600 * 1000;
-const SLOT_HOURS = [9, 12, 15, 18, 21]; // scheduled run hours, IST
-const REMIND_MIN = 180;
+const SLOT_HOURS = [9, 13, 17, 21]; // scheduled run hours, IST
+const REMIND_MIN = 240;
 const pts = n => String(+n.toFixed(2)); // board points: up to 2 decimals, like the app (1.25, 6.75)
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -49,14 +49,16 @@ export function buildPairings({ fixtures, teams, lineups, people, contacts, seas
     const hb = L.get(f.id + '|' + f.home_team), ab = L.get(f.id + '|' + f.away_team);
     if (!hb || !ab) continue;
     const isPo = f.round != null ? f.round >= PLAYOFF_BASE : (round?.round ?? 0) >= PLAYOFF_BASE;
-    const poPts = isPo ? (season?.playoff_board_points || defaultPlayoffPoints(Number(season?.team_size ?? 6))) : null;
+    const boardPts = isPo
+      ? (season?.playoff_board_points || defaultPlayoffPoints(Number(season?.team_size ?? 6)))
+      : (season ? (season.board_points || defaultLeaguePoints(Number(season.league_boards ?? 4))) : null);
     for (let b = 0; b < Math.min(hb.length, ab.length); b++) {
       const home = who(hb[b]), away = who(ab[b]);
       if (!home || !away) continue;
       out.push({
         fixtureId: f.id, board: b, home, away,
         homeTeam: T.get(f.home_team)?.name || '?', awayTeam: T.get(f.away_team)?.name || '?',
-        homeWhite: homeWhite({ col: f.colour }, b, poPts),
+        homeWhite: homeWhite({ col: f.colour }, b, boardPts),
       });
     }
   }
@@ -203,6 +205,7 @@ export function decide(d) {
   const actions = [];
   const { season, round } = d;
   if (!season || !round || round.closed) return { actions };
+  if (season.bot_enabled === false) return { actions };
   if (!(season.status === 'active' || (season.status === 'setup' && round.round < 0))) return { actions };
   const sent = new Set(d.sent || []);
   const rn = roundName(round.round);
@@ -268,13 +271,20 @@ export function decide(d) {
     return a.ok ? a : null;
   };
 
-  // Scorecard slot = latest scheduled hour (09, 12, 15, 18, 21 IST) that has started.
+  // Scorecard / fixture list slot = latest scheduled hour (09, 13, 17, 21 IST) that has started.
+  // 13:00 (1 PM) on playing days posts only upcoming 4-hour games (no full scorecard).
   const slotHour = [...SLOT_HOURS].reverse().find(h => now.min >= h * 60);
-  const sumKey = slotHour === undefined ? null : `summary:${season.id}:${round.round}:${now.date}:${String(slotHour).padStart(2, '0')}`;
+  const wantSummary = slotHour !== undefined && (!dayNum || slotHour !== 13);
+  const sumKey = !wantSummary ? null : `summary:${season.id}:${round.round}:${now.date}:${String(slotHour).padStart(2, '0')}`;
   if (sumKey && !sent.has(sumKey)) {
-    const out = [dayNum
-      ? `${rn} scorecard, day ${dayNum} of 2 (${prettyDate(now.date)}, ${String(slotHour).padStart(2, '0')}:00 IST)`
-      : `${rn} scorecard, results recorded after day 2 (${prettyDate(now.date)})`];
+    const label = dayNum === 1 && slotHour === 9
+      ? `${rn} fixtures & pairings, day 1 of 2 (${prettyDate(now.date)}, 09:00 IST)`
+      : dayNum === 2 && slotHour === 9
+        ? `${rn} pending games & overnight update, day 2 of 2 (${prettyDate(now.date)}, 09:00 IST)`
+        : dayNum
+          ? `${rn} scorecard, day ${dayNum} of 2 (${prettyDate(now.date)}, ${String(slotHour).padStart(2, '0')}:00 IST)`
+          : `${rn} scorecard, results recorded after day 2 (${prettyDate(now.date)})`;
+    const out = [label];
     // Board points of this round: playoffs use seasons.playoff_board_points, league and mock rounds seasons.board_points.
     const bp = round.round >= PLAYOFF_BASE
       ? (season.playoff_board_points || defaultPlayoffPoints(Number(season.team_size ?? 6)))
@@ -313,7 +323,7 @@ export function decide(d) {
     parts.forEach((text, i) => actions.push({ type: 'send', text, logKeys: i === parts.length - 1 ? [sumKey] : undefined }));
   }
 
-  // Reminders: agreed start within the next 3 hours, no result yet, once per game.
+  // Reminders: agreed start within the next 4 hours, no result yet, once per game.
   if (!dayNum) return { actions };
   const soon = [], keys = [];
   for (const p of pairings) {
@@ -327,7 +337,41 @@ export function decide(d) {
     soon.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · ${a.at} IST`);
     keys.push(key);
   }
-  if (soon.length) actions.push({ type: 'send', text: 'Starting within 3 hours:\n' + soon.join('\n'), logKeys: keys });
+  if (soon.length) actions.push({ type: 'send', text: 'Starting within 4 hours:\n' + soon.join('\n'), logKeys: keys });
+
+  // At 17:00 & 21:00: tag players whose agreed game time already passed without a result.
+  if (slotHour >= 17) {
+    const missed = [], mKeys = [];
+    for (const p of pairings) {
+      if (results.get(pk(p))) continue;
+      const a = agreed(p);
+      if (!a) continue;
+      const [h, mi] = a.at.split(':').map(Number);
+      const passed = a.day < dayNum || (a.day === dayNum && h * 60 + mi < now.min);
+      if (!passed) continue;
+      const key = `missed:${p.fixtureId}:${p.board}:${a.day}:${a.at}`;
+      if (sent.has(key)) continue;
+      missed.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · scheduled day ${a.day} ${a.at} IST`);
+      mKeys.push(key);
+    }
+    if (missed.length) actions.push({ type: 'send', text: 'Scheduled games without a result yet — please play or post the Lichess link:\n' + missed.join('\n'), logKeys: mKeys });
+  }
+
+  // On Day 2 at 21:00: final reminder to complete pending games before 23:00 IST.
+  if (dayNum === 2 && slotHour === 21) {
+    const fKey = `final:${season.id}:${round.round}`;
+    if (!sent.has(fKey)) {
+      const pending = pairings.filter(p => !results.get(pk(p)))
+        .map(p => `B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam})`);
+      if (pending.length) {
+        actions.push({
+          type: 'send',
+          text: `${rn} final reminder — complete pending games now (games posted after 23:00 IST will not be considered):\n` + pending.join('\n'),
+          logKeys: [fKey],
+        });
+      }
+    }
+  }
   return { actions };
 }
 
@@ -375,13 +419,13 @@ async function main() {
     await rest('bot_state?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates', body: { key: 'telegram_offset', value: { offset: newOffset } } });
   };
 
-  // The season in progress first; otherwise an upcoming season that is playing a mock round.
+  // The season in progress first; otherwise an upcoming season that is playing a mock round (only when bot is enabled).
   let season = null, round = null;
-  for (const s of await rest('seasons?status=in.(active,setup)&select=id,name,status,board_points,playoff_board_points,league_boards,team_size,time_control&order=status.asc,created_at.desc')) {
+  for (const s of await rest('seasons?bot_enabled=is.true&status=in.(active,setup)&select=id,name,status,bot_enabled,board_points,playoff_board_points,league_boards,team_size,time_control&order=status.asc,created_at.desc')) {
     const r = activeRound(await rest(`rounds?season_id=eq.${s.id}&select=*&order=round.asc`), s.status);
     if (r) { season = s; round = r; break; }
   }
-  if (!season || !round) { await saveOffset(); console.log('No active round.'); return; }
+  if (!season || !round) { await saveOffset(); console.log('No active round with bot enabled.'); return; }
 
   const fixtures = await rest(`fixtures?season_id=eq.${season.id}&round=eq.${round.round}&select=*&order=slot.asc`);
   const fids = fixtures.map(f => f.id);
@@ -422,7 +466,9 @@ async function main() {
   }
   const logRows = [
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`summary:${season.id}:${round.round}:`)}*&select=key`)),
+    ...(await rest(`bot_log?key=like.${encodeURIComponent(`final:${season.id}:${round.round}`)}*&select=key`)),
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`remind:`)}*&select=key`)),
+    ...(await rest(`bot_log?key=like.${encodeURIComponent(`missed:`)}*&select=key`)),
   ];
 
   const input = {

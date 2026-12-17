@@ -75,15 +75,16 @@ for (const [pts, want] of [
   ok('forfeit score: 6-board playoff default = 29', R.matchScore(P6, 0, 0).a === 29 && R.matchScore(P6, 0, 0).h === 0);
   const P10 = { ...P6, season: { ...P6.season, bp: R.defaultPlayoffPoints(10), pbp: R.defaultPlayoffPoints(10), teamSize: 10 } };
   ok('forfeit score: 10-board playoff default = 78', R.matchScore(P10, 0, 0).a === 78);
-  // League defaults and league colours stay unchanged!
-  ok('league defaults unchanged: 6 boards = 6..3.5 (sum 28.5), 10 boards = 10..5.5 (sum 77.5)',
-    R.defaultLeaguePoints(6).join() === '6,5.5,5,4.5,4,3.5' && sum(R.defaultLeaguePoints(6)) === 28.5
-    && R.defaultLeaguePoints(10).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,5.5' && sum(R.defaultLeaguePoints(10)) === 77.5);
-  ok('league colours unchanged for 4, 6, 8, 10 boards',
-    [0, 1, 2, 3].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true'
-    && [0, 1, 2, 3, 4, 5].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true,false,true'
-    && [0, 1, 2, 3, 4, 5, 6, 7].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true,false,true,false,true'
-    && [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true,false,true,false,true,false,true');
+  // League defaults also balance White and Black equally for 4, 6, 8, 10, 12 boards!
+  ok('league defaults balanced: 6 boards = 6..4,4 (sum 29), 10 boards = 10..6,6 (sum 78)',
+    R.defaultLeaguePoints(6).join() === '6,5.5,5,4.5,4,4' && sum(R.defaultLeaguePoints(6)) === 29
+    && R.defaultLeaguePoints(10).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6' && sum(R.defaultLeaguePoints(10)) === 78);
+  ok('league colours split equally when defaultLeaguePoints(n) is passed for 4, 6, 8, 10 boards',
+    [4, 6, 8, 10].every(n => {
+      const bp = R.defaultLeaguePoints(n);
+      const wSum = bp.filter((_, b) => R.homeWhite({ col: 1 }, b, bp)).reduce((a, b) => a + b, 0);
+      return wSum * 2 === bp.reduce((a, b) => a + b, 0);
+    }));
 }
 
 // ---------------------------------------------------------------- 3. buildBoard (Edge Function) & bot buildPairings
@@ -92,18 +93,18 @@ for (const [pts, want] of [
   const people = [...Array(8).keys()].flatMap(b => [{ id: 'h' + b, name: 'H' + b, lichess: 'uh' + b }, { id: 'a' + b, name: 'A' + b, lichess: 'ua' + b }]);
   const lineups = [{ fixture_id: 'f1', team_id: 'th', boards: [...Array(8).keys()].map(b => 'h' + b) },
     { fixture_id: 'f1', team_id: 'ta', boards: [...Array(8).keys()].map(b => 'a' + b) }];
-  const season = { time_control: '10+5', team_size: 8, league_boards: 6, playoff_board_points: p8 };
+  const season = { time_control: '10+5', team_size: 8, league_boards: 8, board_points: p8, playoff_board_points: p8 };
   const round = { round: 100, day1: '2026-12-20', day2: '2026-12-21' };
   const poFix = { id: 'f1', round: 100, colour: 1, home_team: 'th', away_team: 'ta' };
   const lgFix = { id: 'f1', round: 0, colour: 1, home_team: 'th', away_team: 'ta' };
   const poHw = [...Array(8).keys()].map(b => buildBoard({ fixture: poFix, season, round, lineups, people }, b).homeIsWhite);
   ok('report-core buildBoard: 8-board playoff uses balanced colours (1,2,7,8)', poHw.join() === 'true,true,false,false,false,false,true,true', poHw.join());
-  const lgHw = [...Array(6).keys()].map(b => buildBoard({ fixture: lgFix, season, round: { ...round, round: 0 }, lineups, people }, b).homeIsWhite);
-  ok('report-core buildBoard: 6-board league keeps league colours (1,4,6)', lgHw.join() === 'true,false,false,true,false,true', lgHw.join());
+  const lgHw = [...Array(8).keys()].map(b => buildBoard({ fixture: lgFix, season, round: { ...round, round: 0 }, lineups, people }, b).homeIsWhite);
+  ok('report-core buildBoard: 8-board league also uses balanced colours (1,2,7,8)', lgHw.join() === 'true,true,false,false,false,false,true,true', lgHw.join());
   const botPo = buildPairings({ fixtures: [poFix], teams: [{ id: 'th', name: 'H' }, { id: 'ta', name: 'A' }], lineups, people, contacts: [], season, round });
   ok('bot buildPairings: 8-board playoff uses balanced colours (1,2,7,8)', botPo.map(p => p.homeWhite).join() === 'true,true,false,false,false,false,true,true');
   const botLg = buildPairings({ fixtures: [lgFix], teams: [{ id: 'th', name: 'H' }, { id: 'ta', name: 'A' }], lineups, people, contacts: [], season, round: { ...round, round: 0 } });
-  ok('bot buildPairings: league match keeps league colours', botLg.slice(0, 6).map(p => p.homeWhite).join() === 'true,false,false,true,false,true');
+  ok('bot buildPairings: 8-board league uses balanced colours (1,2,7,8)', botLg.map(p => p.homeWhite).join() === 'true,true,false,false,false,false,true,true');
 }
 
 // ---------------------------------------------------------------- 4. whiteBoards, Setup form refusal, guide text
@@ -113,10 +114,10 @@ for (const [pts, want] of [
   const { poPointsRefuse, poPointsNote } = await import('../js/modules/playoffs.js');
   for (const [sz, exp] of Object.entries(EXPECT_DEFAULTS)) {
     ok(`whiteBoards(defaultPlayoffPoints(${sz})) === "${exp.text}"`, whiteBoards(exp.pts) === exp.text, whiteBoards(exp.pts));
+    ok(`whiteBoards(defaultLeaguePoints(${sz})) === "${exp.text}"`, whiteBoards(R.defaultLeaguePoints(+sz)) === exp.text);
   }
-  ok('whiteBoards(6) for league unchanged: "1, 4 and 6"', whiteBoards(6) === '1, 4 and 6');
-  ok('whiteBoards(8) for league unchanged: "1, 4, 6 and 8"', whiteBoards(8) === '1, 4, 6 and 8');
-  ok('whiteBoards(10) for league unchanged: "1, 4, 6, 8 and 10"', whiteBoards(10) === '1, 4, 6, 8 and 10');
+  ok('whiteBoards(6) numeric fallback: "1, 4 and 6"', whiteBoards(6) === '1, 4 and 6');
+  ok('whiteBoards(8) numeric fallback: "1, 4, 6 and 8"', whiteBoards(8) === '1, 4, 6 and 8');
 
   const mkForm = (vals, extra = {}) => {
     let note = { outerHTML: '' };

@@ -284,14 +284,14 @@ const slotsAt = (board, t) => [
   { fixture_id: F1, board, side: 'h', times: [t] }, { fixture_id: F1, board, side: 'a', times: [t] },
 ];
 
-test('scorecard: not before 09:00 IST, once per slot, new slot posts again, day 3 silent', () => {
+test('scorecard: not before 09:00 IST, 09/13/17/21 slots (13:00 skips scorecard), day 2 overnight & day 3 silent', () => {
   const d = base();
   d.now = new Date('2026-12-13T03:29:00Z'); // 08:59 IST
   assert.equal(decide(d).actions.length, 0);
-  d.now = new Date('2026-12-13T03:30:00Z'); // 09:00 IST
+  d.now = new Date('2026-12-13T03:30:00Z'); // 09:00 IST (Day 1 fixtures & pairings)
   const a = decide(d).actions;
   assert.equal(a.length, 1);
-  assert.match(a[0].text, /^Round 1 scorecard, day 1 of 2 \(\w{3} 13 Dec, 09:00 IST\)\n/);
+  assert.match(a[0].text, /^Round 1 fixtures & pairings, day 1 of 2 \(\w{3} 13 Dec, 09:00 IST\)\n/);
   assert.match(a[0].text, /Rook Lift 0–0 Pawn Storm/);
   assert.match(a[0].text, /B1 @aaravt \(W\) v @nehat \(B\) · no agreed time yet/);
   assert.match(a[0].text, /B2 Bela Rao \(B\) v Omar \(W\)/);
@@ -300,12 +300,16 @@ test('scorecard: not before 09:00 IST, once per slot, new slot posts again, day 
   d.sent = a[0].logKeys;
   d.now = new Date('2026-12-13T05:00:00Z'); // 10:30 IST, same slot, re-run
   assert.equal(decide(d).actions.length, 0);
-  d.now = new Date('2026-12-13T06:30:00Z'); // 12:00 IST, next slot
-  assert.deepEqual(decide(d).actions[0].logKeys, [K('2026-12-13', '12')]);
+  d.now = new Date('2026-12-13T07:30:00Z'); // 13:00 IST: upcoming-only slot, no scorecard
+  assert.equal(decide(d).actions.length, 0);
+  d.now = new Date('2026-12-13T11:30:00Z'); // 17:00 IST, next scorecard slot
+  assert.deepEqual(decide(d).actions[0].logKeys, [K('2026-12-13', '17')]);
   d.now = new Date('2026-12-13T15:30:00Z'); // 21:00 IST
   assert.deepEqual(decide(d).actions[0].logKeys, [K('2026-12-13', '21')]);
-  d.now = new Date('2026-12-14T05:00:00Z');
-  assert.match(decide(d).actions[0].text, /day 2 of 2/);
+  d.now = new Date('2026-12-14T03:30:00Z'); // Day 2 09:00 IST overnight/pending update
+  assert.match(decide(d).actions[0].text, /^Round 1 pending games & overnight update, day 2 of 2/);
+  d.now = new Date('2026-12-14T11:30:00Z'); // Day 2 17:00 IST
+  assert.match(decide(d).actions[0].text, /^Round 1 scorecard, day 2 of 2/);
   d.now = new Date('2026-12-15T05:00:00Z'); // not a playing day, nothing recorded
   assert.equal(decide(d).actions.length, 0);
 });
@@ -349,7 +353,7 @@ test('scorecard: morning after day 2 posts only when results were recorded', asy
   assert.equal((await run(d)).length, 0);
 });
 
-const rem = d => decide(d).actions.filter(a => a.type === 'send' && a.text.startsWith('Starting within 3 hours'));
+const rem = d => decide(d).actions.filter(a => a.type === 'send' && a.text.startsWith('Starting within 4 hours'));
 
 const remindBase = () => {
   const d = base();
@@ -358,14 +362,14 @@ const remindBase = () => {
   return d;
 };
 
-test('reminder: 3-hour window includes 180 min, excludes 181 min and started games', () => {
+test('reminder: 4-hour window includes 240 min, excludes 241 min and started games', () => {
   const d = remindBase();
-  d.now = new Date('2026-12-13T11:29:00Z'); // 16:59 IST, 181 min before
+  d.now = new Date('2026-12-13T10:29:00Z'); // 15:59 IST, 241 min before
   assert.equal(rem(d).length, 0);
-  d.now = new Date('2026-12-13T11:30:00Z'); // 17:00 IST, 180 min before
+  d.now = new Date('2026-12-13T10:30:00Z'); // 16:00 IST, 240 min before
   const a = rem(d);
   assert.equal(a.length, 1);
-  assert.equal(a[0].text, 'Starting within 3 hours:\nB1 @aaravt v @nehat (Rook Lift v Pawn Storm) · 20:00 IST');
+  assert.equal(a[0].text, 'Starting within 4 hours:\nB1 @aaravt v @nehat (Rook Lift v Pawn Storm) · 20:00 IST');
   assert.deepEqual(a[0].logKeys, [`remind:${F1}:0`]);
   d.now = new Date('2026-12-13T14:31:00Z'); // 20:01 IST, already started
   assert.equal(rem(d).length, 0);
@@ -444,6 +448,7 @@ test('scorecard: names the resting team (odd number of teams) and handles 6-boar
   d.allTeams = [...d.teams, { id: 't3', name: 'Castle Crew' }];
   assert.match(decide(d).actions[0].text, /\n\nRests: Castle Crew\n\nPost the Lichess game link here/);
   const d6 = base();
+  d6.season.league_boards = 6;
   d6.now = new Date('2026-12-13T03:30:00Z');
   d6.people = [...people, { id: 'h4', name: 'Eli', lichess: 'eli_e' }, { id: 'h5', name: 'Finn', lichess: 'finn_f' }, { id: 'a4', name: 'Rui', lichess: 'rui_r' }, { id: 'a5', name: 'Sol', lichess: 'sol_s' }];
   d6.lineups = [{ fixture_id: F1, team_id: T1, boards: ['h0', 'h1', 'h2', 'h3', 'h4', 'h5'] }, { fixture_id: F1, team_id: T2, boards: ['a0', 'a1', 'a2', 'a3', 'a4', 'a5'] }];
@@ -466,4 +471,46 @@ test('scorecard: match score in board points, not games (same as the app)', () =
   p.now = d.now; p.round.round = 101; p.results = d.results;
   p.season.playoff_board_points = [6, 5.5, 5, 4.5, 4, 4];
   assert.match(decide(p).actions[0].text, /10\.25–10\.75/); // playoff points: 5.5 + 2.5 + 2.25 v 6 + 2.5 + 2.25
+});
+
+test('bot alignment: bot_enabled false stops bot; 13:00 sends 4h upcoming only; 17:00 tags missed; Day 2 21:00 adds 23:00 final cutoff reminder', () => {
+  const off = base();
+  off.season.bot_enabled = false;
+  off.now = new Date('2026-12-13T03:30:00Z');
+  assert.equal(decide(off).actions.length, 0);
+
+  // 13:00 IST on Day 1: no scorecard, 4-hour upcoming reminder sent.
+  const mid = base();
+  mid.now = new Date('2026-12-13T07:30:00Z'); // 13:00 IST
+  mid.slots = slotsAt(0, '1 16:00');
+  const a13 = decide(mid).actions;
+  assert.equal(a13.length, 1);
+  assert.match(a13[0].text, /^Starting within 4 hours:\nB1 @aaravt v @nehat/);
+
+  // 17:00 IST on Day 1: scorecard + overdue tag for 15:00 game without result, deduplicated on second run.
+  const ov = base();
+  ov.now = new Date('2026-12-13T11:30:00Z'); // 17:00 IST
+  ov.slots = slotsAt(0, '1 15:00');
+  ov.sent = [K('2026-12-13', '17')];
+  const a17 = decide(ov).actions;
+  assert.equal(a17.length, 1);
+  assert.match(a17[0].text, /^Scheduled games without a result yet/);
+  assert.match(a17[0].text, /@aaravt v @nehat/);
+  assert.deepEqual(a17[0].logKeys, [`missed:${F1}:0:1:15:00`]);
+  ov.sent.push(...a17[0].logKeys);
+  assert.equal(decide(ov).actions.length, 0);
+
+  // 21:00 IST on Day 2: final reminder mentioning 23:00 IST cutoff, deduplicated via final:<sid>:<round>.
+  const d2 = base();
+  d2.now = new Date('2026-12-14T15:30:00Z'); // 21:00 IST Day 2
+  d2.sent = [K('2026-12-14', '21')];
+  d2.results = [{ fixture_id: F1, board: 0, outcome: 'H' }];
+  const aFin = decide(d2).actions;
+  assert.equal(aFin.length, 1);
+  assert.match(aFin[0].text, /^Round 1 final reminder — complete pending games now \(games posted after 23:00 IST will not be considered\):/);
+  assert.doesNotMatch(aFin[0].text, /B1 /);
+  assert.match(aFin[0].text, /B2 Bela Rao v Omar/);
+  assert.deepEqual(aFin[0].logKeys, ['final:s1:0']);
+  d2.sent.push(...aFin[0].logKeys);
+  assert.equal(decide(d2).actions.length, 0);
 });

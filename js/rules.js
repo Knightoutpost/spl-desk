@@ -1,5 +1,5 @@
-import { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, playoffColourSplit, playoffWhiteBoards } from '../supabase/functions/_shared/lichess-check.js';
-export { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, playoffColourSplit, playoffWhiteBoards };
+import { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, defaultLeaguePoints, playoffColourSplit, playoffWhiteBoards } from '../supabase/functions/_shared/lichess-check.js';
+export { lichessGameId, checkGame, boardHomeIsWhite, defaultPlayoffPoints, defaultLeaguePoints, playoffColourSplit, playoffWhiteBoards };
 
 // League rules. Pure functions, no DOM, no network.
 // All functions read a season state S built by buildState() in data.js:
@@ -34,13 +34,18 @@ const notPlaying = (S, t, r, f) => f.map(id => S.pm[id]).filter(p => p && p.t ==
 // Season shape. teamSize and legs default to 6 and 1 (older seasons, and test states without them).
 export const teamSize = S => S.season?.teamSize ?? 6;
 export const legsOf = S => S.season?.legs ?? 1;
-// Boards in a league match (4, or teamSize - 2 from 8 players), and half of them: the A/B share of a normal lineup.
+// Boards in a league match (any even count from 4 up to teamSize; defaults to max(4, teamSize - 2)).
 export const leagueBoards = S => S.season?.leagueBoards ?? 4;
 export const halfBoards = S => leagueBoards(S) / 2;
-// Valid league boards for a team size: 4, and teamSize - 2 when the team has 8 or more players.
-export const leagueBoardOptions = (size = 6) => (size >= 8 ? [4, size - 2] : [4]);
-// Joker and 3 C/D option are off for 4-player teams: every lineup is 2 A/B + 2 C/D, and there are no substitutions.
-export const jokersOff = S => teamSize(S) <= 4;
+export const defaultLeagueBoards = (size = 6) => (size <= 4 ? 4 : size - 2);
+// Valid league boards for a team size: every even count from 4 up to teamSize.
+export const leagueBoardOptions = (size = 6) => {
+  const out = [];
+  for (let b = 4; b <= size; b += 2) out.push(b);
+  return out;
+};
+// Joker, 3 C/D option, and substitutions are off when every player must play (leagueBoards >= teamSize).
+export const jokersOff = S => leagueBoards(S) >= teamSize(S);
 // League matches per team: legs x (teams - 1). With an odd number of teams each team also rests once per leg.
 export const leagueMatches = (nTeams, legs = 1) => legs * (nTeams - 1);
 // League rounds: each leg has n - 1 rounds for an even n and n rounds for an odd n (one team rests in each).
@@ -51,8 +56,7 @@ export const resting = (S, r) => S.teams.map((_, t) => t).filter(t => !(S.fixtur
 // Highest minimum games per board that every player can reach: each board has M slots per team, and
 // teamSize players each need `min` of them, so min <= floor(M / teamSize).
 export const boardMinLimit = (nTeams, teamSize = 6, legs = 1) => Math.max(0, Math.floor(leagueMatches(nTeams, legs) / teamSize));
-// Default league board points for B boards: board k (1-based) = B - 0.5 (k - 1). 4 boards: 4, 3.5, 3, 2.5.
-export const defaultLeaguePoints = (boards = 4) => Array.from({ length: boards }, (_, k) => boards - 0.5 * k);
+// League board points are imported and re-exported from lichess-check.js (balanced W/B splits for 4/6/8/10/12).
 // Default playoff board points are re-exported from lichess-check.js: board k = n - 0.5 (k - 1),
 // with +0.5 on the last board for n = 6 and n = 10 (PO-6, 17 Dec 2026), e.g. 6 -> 6,5.5,5,4.5,4,4 (sum 29).
 // Error message when playoff board points have no equal White/Black split, or null if balanced.
@@ -126,7 +130,9 @@ export function walk(S, t, over = null, upto = S.fixtures.length) {
     if (off) {
       const ok = abCount(S, b) === h;
       st.kinds.push(ok ? 'normal' : 'bad');
-      st.errs.push(ok ? null : 'A 4-player team fields all 4 players: 2 A/B + 2 C/D. This season has no Joker and no 3 C/D option.');
+      st.errs.push(ok ? null : (teamSize(S) <= 4
+        ? 'A 4-player team fields all 4 players: 2 A/B + 2 C/D. This season has no Joker and no 3 C/D option.'
+        : `Every player plays when boards = team size (${h * 2}): field ${h} A/B + ${h} C/D. This season has no Joker and no 3 C/D option.`));
       continue;
     }
     const kind = classify(abCount(S, b), st, h);
@@ -202,7 +208,9 @@ export function checkSubstitution(S, t, r, board, inId) {
   const L = S.lineups[t + '|' + r], B = leagueBoards(S), h = B / 2;
   if (!L) return 'There is no lineup to change.';
   if (S.isPlayoff) return `All ${teamSize(S)} players play in a playoff match. Use a Destiny Swap to change boards.`;
-  if (jokersOff(S)) return 'Substitutions are not used in 4-player seasons: every lineup is 2 A/B + 2 C/D.';
+  if (jokersOff(S)) return teamSize(S) <= 4
+    ? 'Substitutions are not used in 4-player seasons: every lineup is 2 A/B + 2 C/D.'
+    : 'Substitutions are not used when every player plays (league boards = team size).';
   if (S.isMock) { // no limit, no pool rule
     if (board == null || board < 0 || board >= B) return 'Pick a board.';
     if (!inId || S.pm[inId]?.t !== t) return 'Pick a replacement from your team.';
@@ -803,13 +811,18 @@ export const defaultPots = n => { const ab = Math.floor(n / 2), cd = n - ab; ret
 export const bandPrice = (rank, bands) => { const b = bands.find(([to]) => to == null || rank <= to); return b ? b[1] : null; };
 export const potOf = (rank, ps) => { let s = 0; for (let i = 0; i < 4; i++) { s += ps[i]; if (rank <= s) return 'ABCD'[i]; } return null; };
 
-// rows: "in" entrants with pos and raw ratings; season: { seed_offsets, pot_sizes, price_bands }. Returns rows sorted by rank.
+// rows: "in" entrants with pos and raw ratings; season: { seed_offsets, pot_sizes, price_bands, s_tier_count }. Returns rows sorted by rank.
 export const seedTable = (rows, season) => {
   const off = season.seed_offsets || seedOffsets(rows);
   const ps = season.pot_sizes || defaultPots(rows.length), bands = season.price_bands || DEFAULT_BANDS;
+  const sTier = Math.max(0, Number(season.s_tier_count ?? 0) || 0);
   return rows.map(r => ({ ...r, ...seedRating(r, off) }))
     .sort((a, b) => (a.rating == null) - (b.rating == null) || (b.rating ?? 0) - (a.rating ?? 0) || a.pos - b.pos)
-    .map((r, i) => ({ ...r, rank: i + 1, pot: potOf(i + 1, ps), base_price: bandPrice(i + 1, bands) }));
+    .map((r, i) => {
+      const rank = i + 1, pot = potOf(rank, ps), bp = bandPrice(rank, bands);
+      const ov = r.base_price_override != null ? Number(r.base_price_override) : null;
+      return { ...r, rank, pot, base_price: ov ?? bp, band_price: bp, s_tier: pot === 'A' && rank <= sTier };
+    });
 };
 
 // Safe reserve (part 16 §60, mock auction mode "final"). cnt[t] = [A, B, C, D] players of team t (0-based);

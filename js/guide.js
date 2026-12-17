@@ -3,10 +3,10 @@ const PLAYERS = `
 <h3>Sign in</h3>
 <ol>
 <li>Open https://knightoutpost.github.io/spl-league-desk/.</li>
-<li>Type your email. Select <b>Email me a sign-in link</b>.</li>
-<li>Open the email on the same device. Open the link. Check the spam folder if the email is missing.</li>
-<li>If you are new, select <b>New player? Register</b>. Enter your name, email, Lichess ID and Chess.com ID. The Telegram username is optional.</li>
-<li>Open the email link after you register.</li>
+<li>Type your email and password, then select <b>Sign in</b>.</li>
+<li>If you forgot your password, select <b>Forgot password?</b> to get a password reset email link and set a new password.</li>
+<li>If you are new, select <b>New player? Register</b>. Enter your name, email, a password (at least 8 characters), Lichess ID and Chess.com ID. The Telegram username is optional.</li>
+<li>If email verification is enabled, open the confirmation link in your email before signing in.</li>
 </ol>
 <h3>Play your game</h3>
 <ol>
@@ -34,19 +34,19 @@ const PLAYERS = `
 <li><b>Pending</b>: enough players joined for one more team. A host decides.</li>
 <li><b>Waiting</b>: you are on the waitlist. You get a place if enough players join to fill one more team. A host may also pick you as a mid-season replacement. Waitlisted players come first, in entry order.</li>
 <li>When the rules change, the app asks you to accept them again. You keep your place.</li>
-<li>The entrant list is on <b>More → Seasons</b>.</li>
+<li>The entrant list is on <b>More → Seasons</b> for signed-in players only (players see names and registration times; hosts see full registration details).</li>
 </ul>
 <h3>Seeding</h3>
 <ul>
 <li>After entries close, the hosts seed the players. <b>More → Seasons → Seeding</b> shows the table to everyone.</li>
 <li>Your <b>true rating</b> is on the Lichess rapid scale. The app uses your Lichess rapid rating. If it is provisional or missing, the app uses your Chess.com rapid rating, your Lichess blitz rating or your Chess.com blitz rating, each plus an offset. A rating that is not provisional comes first. <b>P</b> marks a provisional rating.</li>
-<li>Rank = true rating, high to low. Equal rating: the earlier entry ranks higher. Rank sets your pot (A to D) and your base price.</li>
-<li>A host can override a rating. The reason is public in the seeding log.</li>
+<li>Rank = true rating, high to low. Equal rating: the earlier entry ranks higher. Rank sets your pot (A to D, with an optional <b>S</b> tier tag inside Pot A) and your base price.</li>
+<li>A host can override a rating (reason is public in the seeding log) or a player&#39;s base price (reason and public log entry are optional).</li>
 <li>If a host asks you to captain, a card on <b>Home</b> shows <b>Accept</b> and <b>Decline</b>. You can answer until the teams are set.</li>
 </ul>
 <h3>Facts</h3>
 <ul>
-<li>Results close at 23:00 IST on playing day 2. After that time, ask a host.</li>
+<li>Games must be played on play day 1 or play day 2 of that round (IST) and submitted before 23:00 IST on playing day 2. After that time, ask a host.</li>
 <li>A board with no result at round close scores 0 for both players.</li>
 <li>Mock rounds are optional practice. They do not count in the league.</li>
 <li>Resting players get no reminders.</li>
@@ -55,7 +55,7 @@ const PLAYERS = `
 </ul>`;
 
 const CAPTAINS = `
-<p>The vice-captain has the same rights as the captain. Either can save the lineup; the last save counts.</p>
+<p>The vice-captain has the same rights as the captain, except renaming the team (captains can rename the team once, and appoint/change the vice-captain, on <b>My team</b> as soon as the auction ends). Either can save lineups; the last save counts.</p>
 <p>Vice-captain: a player on the team can volunteer in <b>My team</b>. The captain or a host confirms one volunteer. The captain can also name any teammate. The captain or a host can replace or clear the vice-captain. The vice-captain can step down but cannot name another. A host or organizer cannot be vice-captain.</p>
 <h3>Lineup deadline</h3>
 <ul>
@@ -68,12 +68,12 @@ const CAPTAINS = `
 </ul>
 <h3>Lineup rules</h3>
 <ul>
-<li>A league match has 4 boards by default. Some seasons use 6, 8 or 10 boards. The number of boards is B. Half of B is h. <b>Captain tools</b> under My team show the numbers of your season.</li>
+<li>A league match defaults to players per team − 2 boards (4 boards for 4- and 6-player teams), and allows any even count from 4 up to the team size. The number of boards is B. Half of B is h. <b>Captain tools</b> under My team show the numbers of your season.</li>
 <li>A normal lineup has h A/B players and h C/D players. With 4 boards: 2 A/B + 2 C/D.</li>
 <li>The Joker is a lineup with h+1 A/B players and h−1 C/D players. With 4 boards: 3 A/B + 1 C/D. Use it by your second-last league match.</li>
 <li>The lineup after the Joker must have h−1 A/B players and h+1 C/D players. With 4 boards: 1 A/B + 3 C/D.</li>
 <li>The 3 C/D option is a lineup with h−1 A/B players and h+1 C/D players, by choice. It earns one later lineup with h+1 A/B players.</li>
-<li>A team of 4 players has no Joker, no 3 C/D option and no substitution. Every lineup is 2 A/B + 2 C/D.</li>
+<li>When all players play in the league (team of 4 players, or league boards equal to team size), there is no Joker, no 3 C/D option and no substitution.</li>
 <li>A round in which your team rests (odd number of teams) needs no lineup. An owed lineup carries to your next match.</li>
 <li><b>Captain tools</b> under <b>My team</b> show your season path and what is left. Set the lineup, make substitutions and fill in time windows for your players there.</li>
 </ul>
@@ -81,7 +81,7 @@ const CAPTAINS = `
 <ul>
 <li>After the deadline, you can substitute a player. The season limit applies. The default is 2.</li>
 <li>The substitute must come from the same pool group. One exception: the lineup becomes h+1 A/B (with 4 boards: 3 A/B + 1 C/D) through the Joker or an earned lineup.</li>
-<li>Substitutions are off in a season with 4 players per team.</li>
+<li>Substitutions are off when all players play in the league (4-player teams, or league boards = team size).</li>
 <li>You can fill time slots for your players and submit Lichess game links for finished games.</li>
 </ul>
 <h3>Board coverage</h3>
@@ -120,7 +120,7 @@ const CAPTAINS = `
 const HOSTS = `
 <h3>First sign-in</h3>
 <ol>
-<li>Sign in with the email in the hosts list. Use <b>Email me a sign-in link</b>.</li>
+<li>Sign in with the email in the hosts list and your password (or use <b>Forgot password?</b> on the sign-in bar to set one).</li>
 </ol>
 <h3>Organizers and season hosts</h3>
 <ul>
@@ -131,14 +131,15 @@ const HOSTS = `
 </ul>
 <h3>Start a new season</h3>
 <ol>
-<li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (4, or players − 2 from 8 players) and the league legs (1 = single round robin, 2 = double round robin). Select <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. League board points: board k = boards − 0.5 × (k − 1), for example 4, 3.5, 3, 2.5 for 4 boards and 6 to 3.5 for 6 boards. A forfeit gives the opponent the sum of all board points.</li>
+<li>Open <b>Seasons</b>. Set the number of teams (4 to 30, odd or even), the players per team (4, 6, 8, 10 or 12), the league boards (even, 4 to players per team; default players − 2, min 4) and the league legs (1 = single round robin, 2 = double round robin). Select <b>Create season</b>. These four settings and the board minimum are fixed once the season starts. The form shows the highest possible board minimum. Board points follow board k = boards − 0.5 × (k − 1) (with +0.5 on the last board for 6 and 10 boards so White and Black have equal board points). A forfeit gives the opponent the sum of all board points.</li>
 <li>With an odd number of teams the app adds a phantom team when it generates the fixtures. The team that meets the phantom team rests in that round. Each team rests once per leg. A rest scores nothing.</li>
 <li>Open <b>Setup</b>. Complete <b>Season rules</b>.</li>
 <li>Open <b>Roster</b>. Paste the spreadsheet rows: team, player, Lichess, pot, email, role, Telegram, Chess.com (Telegram and Chess.com are optional). Role: <b>c</b> captain, <b>vc</b> vice-captain, <b>host</b> host of this season. Every player needs an email. Select <b>Check roster</b>. Fix any line the check names. Select <b>Import</b>.</li>
 <li>Open <b>Captains and vice-captains</b>. Check one captain and one vice-captain for each team. Select <b>Save captains</b>.</li>
 <li>Open <b>Lichess ratings</b>. Select <b>Fetch Lichess ratings</b> just before the start. The app stores each player's Lichess rapid rating for <b>Hot form</b> (Table → Players; shown from round 3 onwards). After the start a fetch fills only players without a rating.</li>
 <li>Open <b>Fixtures</b>. Select <b>Generate fixtures</b>. Set the playing days and the colour codes.</li>
-<li>Open <b>Mock rounds</b>. Set up the practice rounds.</li>
+<li>Open <b>Mock rounds</b>. Optionally add practice rounds after the auction (preferred when many new entrants join; no hard cap).</li>
+<li>Set up the <b>Telegram bot</b> (<b>Start bot</b> / <b>Stop bot</b> on Setup; posts at 09:00, 13:00, 17:00 and 21:00 IST on playing days, and stops automatically when the season completes).</li>
 <li>Select <b>Start season</b>.</li>
 </ol>
 <h3>Entries</h3>
@@ -157,9 +158,9 @@ const HOSTS = `
 <li>Close the entries. Open <b>Setup → Seeding</b>.</li>
 <li>Select <b>Fetch ratings</b>. The app reads Lichess and Chess.com for each player who is in. Chess.com is read one player at a time, so this takes time. Fetch again at any time before the freeze.</li>
 <li>Read the offsets line. With fewer than 8 pairs the app uses the default: Chess.com rapid +250, Lichess blitz +200, Chess.com blitz +400.</li>
-<li>If a player has no rating, select <b>Override</b>. Enter a rating and a reason of at least 5 characters. The reason is public. <b>Clear override</b> also needs a reason.</li>
+<li>Use <b>Override</b> on a player for a single rating override (reason ≥ 5 characters) or base price override (reason &amp; public log toggle optional), or <b>Bulk rating override</b> for several players at once.</li>
 <li>Select <b>Freeze ratings</b>. The freeze stores the offsets. <b>Unfreeze</b> needs a public reason.</li>
-<li>Set the pot sizes (empty = default), the base price bands and the wallets A/B and C/D. <b>Suggest split</b> divides a purse by the base prices of each group.</li>
+<li>Set the pot sizes (empty = default), optional S-tier count in Pot A, the base price bands and the wallets A/B and C/D. <b>Suggest split</b> divides a purse by the base prices of each group.</li>
 <li>Select <b>Pick captain</b> for each team. A volunteer is captain at once. Any other player is asked and must accept on <b>Home</b>. A host or organizer cannot be a captain.</li>
 <li>Read <b>Start check</b>. Every line must pass before the auction can start. A red wallet is below its start reserve.</li>
 </ol>

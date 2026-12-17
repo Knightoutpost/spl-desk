@@ -47,7 +47,7 @@ export function matchCard(r, i, f) {
   else {
     const res = S.results[r + '|' + i] || [], urls = S.urls[r + '|' + i] || [];
     body = S.season.bp.map((pt, b) => {
-      const hp = S.pm[Lh.b[b]], ap = S.pm[La.b[b]], hw = R.homeWhite(f, b, S.isPlayoff ? S.season.bp : null);
+      const hp = S.pm[Lh.b[b]], ap = S.pm[La.b[b]], hw = R.homeWhite(f, b, S.season.bp);
       if (!hp || !ap) return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${esc(hp?.name || '–')}</span><span class="rs">No game</span><span class="pl r">${esc(ap?.name || '–')}</span></div>`;
       const cell = canReport(f, r, b)
         ? `<select data-act="res" data-r="${r}" data-i="${i}" data-b="${b}" aria-label="Board ${b + 1} result">${RES.map(([v, l]) => `<option value="${v}"${(res[b] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`

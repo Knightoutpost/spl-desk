@@ -19,13 +19,13 @@ export const tcMismatch = (md, tc) => TCS.filter(t => t !== tc && String(md).inc
 
 // Season shape: number of teams, players per team, league boards, league legs. Fixed once the season starts.
 // blank = a "from the roster" option for n_teams (older seasons). The note under the board minimum updates live.
-export const boardOptions = (size, lb) => R.leagueBoardOptions(size).map(k => `<option value="${k}"${lb === k ? ' selected' : ''}>${k} boards${k === 4 ? ' (default)' : ''}</option>`).join('');
+export const boardOptions = (size, lb) => R.leagueBoardOptions(size).map(k => `<option value="${k}"${lb === k ? ' selected' : ''}>${k} boards${k === R.defaultLeagueBoards(size) ? ' (default)' : ''}</option>`).join('');
 export function shapeFields(v, dis = '', blank = false, planned = false) {
-  const n = v.n_teams ?? '', size = +(v.team_size ?? 6), legs = +(v.legs ?? 1), lb = +(v.league_boards ?? 4);
+  const n = v.n_teams ?? '', size = +(v.team_size ?? 6), legs = +(v.legs ?? 1), lb = +(v.league_boards ?? R.defaultLeagueBoards(size));
   const counts = Array.from({ length: 27 }, (_, k) => 4 + k);
   return `<label class="fld">${planned ? 'Planned teams (required; 4 to 30; the hosts can approve more later; with an odd number one team rests in each round)' : 'Number of teams (4 to 30; with an odd number one team rests in each round)'}<select name="n_teams"${dis}${planned ? ' required' : ''}>${blank ? `<option value=""${n === '' ? ' selected' : ''}>Count the roster</option>` : ''}${counts.map(k => `<option value="${k}"${+n === k ? ' selected' : ''}>${k} teams</option>`).join('')}</select></label>
-    <label class="fld">Players per team (half from pots A/B, half from C/D; 4 players: no Joker, no 3 C/D option, no substitutions)<select name="team_size" data-act="tsize"${dis}>${[4, 6, 8, 10, 12].map(k => `<option value="${k}"${size === k ? ' selected' : ''}>${k} players</option>`).join('')}</select></label>
-    <label class="fld">Boards in a league match (4, or players − 2 from 8 players)<select name="league_boards"${dis}>${boardOptions(size, lb)}</select></label>
+    <label class="fld">Players per team (half from pots A/B, half from C/D; no Joker/subs when boards = team size)<select name="team_size" data-act="tsize"${dis}>${[4, 6, 8, 10, 12].map(k => `<option value="${k}"${size === k ? ' selected' : ''}>${k} players</option>`).join('')}</select></label>
+    <label class="fld">Boards in a league match (even, 4 to players per team; default players − 2, min 4)<select name="league_boards"${dis}>${boardOptions(size, lb)}</select></label>
     <label class="fld">League legs<select name="legs"${dis}><option value="1"${legs === 1 ? ' selected' : ''}>1: single round robin</option><option value="2"${legs === 2 ? ' selected' : ''}>2: double round robin (home and away)</option></select></label>`;
 }
 // Live note under the board minimum: league matches per team and the highest possible minimum.
@@ -55,12 +55,12 @@ export function vSeasons() {
     <label class="fld">Jokers per team<input name="jokers" type="number" min="0" max="5" value="${seasons[0]?.jokers ?? 1}"></label>
     <label class="fld">3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${seasons[0]?.cd_swaps ?? 1}"></label>
     <label class="fld">Substitutions per team<input name="subs" type="number" min="0" max="10" value="${seasons[0]?.subs ?? 2}"></label>
-    ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? 4, legs: seasons[0]?.legs ?? 1 }, '', false, true)}
+    ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? R.defaultLeagueBoards(seasons[0]?.team_size ?? 6), legs: seasons[0]?.legs ?? 1 }, '', false, true)}
     ${tcField(seasons[0]?.time_control ?? '10+5')}
     <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${seasons[0]?.board_min ?? 1}"></label>
     ${shapeNote(+(seasons[0]?.n_teams ?? 8), +(seasons[0]?.team_size ?? 6), +(seasons[0]?.legs ?? 1), +(seasons[0]?.board_min ?? 1))}
-    <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1); playoff board k = players − 0.5 (k − 1), with +0.5 on the last board for 6 and 10 players so White and Black have equal board points.</p>
+    <p class="note">The number of teams, the players per team, the league boards, the league legs and the minimum are fixed once the season starts. Board points follow the settings: league board k = boards − 0.5 (k − 1) (with +0.5 on the last board for 6 and 10 boards), and playoff board k = players − 0.5 (k − 1) (with +0.5 on the last board for 6 and 10 players), so White and Black always have equal board points.</p>
     ${playoffFields(ui.newPo || seasons[0] || {})}
     <div class="row"><button>Create season</button></div></form><p class="note">The new season is upcoming until you start it. Starting it completes the season in progress: only one season is played at a time.</p>` : ''}
   ${me?.allSeasons || me?.hostSeasons?.length ? vHosts() : ''}</section>`;
@@ -68,7 +68,7 @@ export function vSeasons() {
 
 export function vSetup() {
   if (!me?.isAdmin) return `<section class="band"><p class="sub">Hosts only.</p></section>`;
-  const s = S.season, setup = s.status === 'setup', done = s.status === 'completed', N = S.teams.length;
+  const s = S.season, setup = s.status === 'setup', done = s.status === 'completed', N = S.teams.length, noJk = s.leagueBoards >= s.teamSize;
   const others = seasons.filter(x => x.id !== s.id), current = seasons.find(x => x.status === 'active');
   const stName = { setup: 'upcoming', active: 'in progress', completed: 'completed' }[s.status];
   return `<section class="band"><h2>${esc(s.name)}</h2>
@@ -76,14 +76,14 @@ export function vSetup() {
   <div class="row">${setup ? `<button data-act="start"${S.fixtures.length ? '' : ' disabled'}>Start season</button>` : ''}${s.status === 'active' ? `<button data-act="complete">Complete season</button>` : ''}<button class="ghost" data-act="export">Download season backup (JSON)</button></div>
   ${setup && current ? `<p class="note">Starting this season completes ${esc(current.name)}. Only one season is played at a time.</p>` : ''}
   ${done ? '<p class="notice info">This season is completed. Captains and players cannot change it. As a host you can still correct lineups and results.</p>' : ''}
-  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
+  <div class="jump" aria-label="Setup sections">${[['su-rules', 'Season rules'], ...(setup ? [['su-entries', 'Entries'], ['su-seeding', 'Seeding']] : []), ['su-roster', 'Roster'], ...(N ? [['su-captains', 'Captains'], ['su-ratings', 'Ratings'], ['su-fixtures', 'Fixtures']] : []), ...(N && !done ? [['su-mock', 'Mock rounds'], ['su-replace', 'Replace a player']] : []), ['su-bot', 'Telegram bot'], ...(setup && me.allSeasons ? [['su-danger', 'Danger zone']] : [])]
     .map(([id, t]) => `<button class="ghost sm" data-act="jump" data-id="${id}">${t}</button>`).join('')}</div>
   <h3 id="su-rules">Rules for this season</h3><form class="cfg" data-form="cfg" data-roster-n="${N}">
     <label class="fld">Name<input name="name" value="${esc(s.name)}"${done ? ' disabled' : ''}></label>
-    ${s.teamSize === 4 ? `<p class="note">4-player season: no Joker, no 3 C/D option and no substitutions. Every lineup is 2 A/B + 2 C/D.</p>` : ''}
-    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>Jokers per team<input name="jokers" type="number" min="0" max="5" value="${s.cfg.jokers}"${done ? ' disabled' : ''}></label>
-    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
-    <label class="fld"${s.teamSize === 4 ? ' hidden' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
+    ${noJk ? `<p class="note">${s.teamSize === 4 ? '4-player season: every lineup is 2 A/B + 2 C/D.' : `All ${s.teamSize} players play (${s.leagueBoards} boards):`} no Joker, no 3 C/D option and no substitutions.</p>` : ''}
+    <label class="fld"${noJk ? ' hidden' : ''}>Jokers per team<input name="jokers" type="number" min="0" max="5" value="${s.cfg.jokers}"${done ? ' disabled' : ''}></label>
+    <label class="fld"${noJk ? ' hidden' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
+    <label class="fld"${noJk ? ' hidden' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
     ${tcField(s.timeControl, s.status !== 'setup' ? ' disabled' : '')}
     <label class="fld">Team points lost per late lineup<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${s.latePenalty}"${done ? ' disabled' : ''}></label>
     ${shapeFields({ n_teams: s.nTeams ?? '', team_size: s.teamSize, league_boards: s.leagueBoards, legs: s.legs }, s.status !== 'setup' ? ' disabled' : '', true)}
@@ -102,12 +102,17 @@ export function vSetup() {
     return `<fieldset class="ct"><legend>${esc(T.name)}</legend><label class="fld">Captain<select name="c:${T.id}"${done ? ' disabled' : ''}><option value="">No captain</option>${opts(T.captainId)}</select></label><label class="fld">Vice-captain<select name="v:${T.id}"${done ? ' disabled' : ''}><option value="">No vice-captain</option>${opts(T.viceId)}</select></label></fieldset>`; }).join('')}
     ${done ? '' : '<div class="row"><button>Save captains</button></div>'}</form>` : ''}
   ${N ? ratingsBox(s, done) : ''}
-  ${N ? `<h3 id="su-fixtures">Fixtures</h3>${!S.fixtures.length ? `<p class="sub">Generate a ${s.legs === 2 ? 'double' : 'single'} round robin: ${R.leagueRounds(N, s.legs)} rounds.${N % 2 ? ' With an odd number of teams one team rests in each round.' : ''} ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first with home and away swapped.' : ''} Then set each round's two playing days and each match's colour code from the colour table.</p><div class="row"><button data-act="genfix">Generate fixtures</button></div>` : `<p class="sub">Colour 1: first-listed team is White on boards ${whiteBoards(s.leagueBoards)}. Colour 2: the reverse. Each round has two playing days. The Telegram bot reads results and sends reminders only on those days.</p>${setup ? '<div class="row"><button class="ghost" data-act="regenfix">Delete and regenerate fixtures</button></div>' : ''}
+  ${N ? `<h3 id="su-fixtures">Fixtures</h3>${!S.fixtures.length ? `<p class="sub">Generate a ${s.legs === 2 ? 'double' : 'single'} round robin: ${R.leagueRounds(N, s.legs)} rounds.${N % 2 ? ' With an odd number of teams one team rests in each round.' : ''} ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first with home and away swapped.' : ''} Then set each round's two playing days and each match's colour code from the colour table.</p><div class="row"><button data-act="genfix">Generate fixtures</button></div>` : `<p class="sub">Colour 1: first-listed team is White on boards ${whiteBoards(s.bp)} (equal White and Black board points). Colour 2: the reverse. Each round has two playing days. The Telegram bot reads results and sends reminders only on those days.</p>${setup ? '<div class="row"><button class="ghost" data-act="regenfix">Delete and regenerate fixtures</button></div>' : ''}
     ${fixtureRows(S, done)}`}` : ''}
-  ${N && !done ? `<h3 id="su-mock">Mock rounds</h3><p class="sub">Practice rounds before the league starts, normally 2. Taking part is optional for teams and players. Teams are paired at random. Mock results show on Fixtures → Mock rounds and never count in the league table. Starting the season closes all mock rounds.</p>
+  ${N && !done ? `<h3 id="su-mock">Mock rounds</h3><p class="sub">Optional practice rounds before the league starts (no hard cap, preferred when many new entrants join). Taking part is optional for teams and players. Teams are paired at random. Mock results show on Fixtures → Mock rounds and never count in the league table. Starting the season closes all mock rounds.</p>
+    ${!S.fixtures.length && !S.mock.fixtures.length ? '<p class="notice info">Auction complete — you can run optional mock rounds below before generating league fixtures.</p>' : ''}
     <div class="row"><button class="ghost" data-act="addmock">Add mock round ${S.mock.fixtures.length + 1}</button>${S.mock.fixtures.length ? `<button class="ghost danger" data-act="delmock" data-m="${S.mock.fixtures.length - 1}">Delete mock round ${S.mock.fixtures.length}</button>` : ''}</div>
     ${fixtureRows(LG.mock, done)}` : ''}
   ${N && !done ? vReplace() : ''}
+  ${!done ? `<h3 id="su-bot">Telegram bot</h3><p class="sub">Runs 4×/day (09:00, 13:00, 17:00, 21:00 IST) to post fixtures, 4-hour upcoming reminders, overdue scheduled game tags and scoreboard updates from Telegram. Stops automatically when the season completes.</p>
+    <div class="stats"><span>Bot status: ${s.botEnabled ? 'Running' : 'Stopped'}</span></div>
+    <div class="row"><button type="button"${s.botEnabled ? ' class="ghost danger"' : ''} data-act="bottoggle">${s.botEnabled ? 'Stop bot' : 'Start bot'}</button></div>`
+    : `<h3 id="su-bot">Telegram bot</h3><p class="sub">Bot status: Stopped (season completed).</p>`}
   ${setup && me.allSeasons ? `<h3 id="su-danger">Danger zone</h3><p class="sub">Deleting a season removes its teams, fixtures and results for good. Download the backup first.</p><div class="row"><button class="ghost danger" data-act="delseason">Delete this season</button></div>` : ''}
   </section>`;
 }
@@ -128,7 +133,7 @@ export function rosterBox(s, others) {
   const st = ui.rc ? (ui.rc.error ? 2 : 3) : 1;
   const step = (n, t) => `<span class="${n < st || (n === 3 && ui.rcDone) ? 'ok' : n === st ? 'on' : ''}">${n} ${t}</span>`;
   return `<div class="steps" aria-label="Roster import steps">${step(1, 'Paste')}${step(2, 'Check')}${step(3, 'Import')}</div>
-  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username, Chess.com username</b>. The Telegram and Chess.com columns are optional. An empty Chess.com column keeps the ID already saved for that player; an ID that belongs to another player is refused. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email: it is the address the sign-in link goes to. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
+  <p class="sub">One player per line: <b>team, player, Lichess username, pot (A–D), email, role, Telegram username, Chess.com username</b>. The Telegram and Chess.com columns are optional. An empty Chess.com column keeps the ID already saved for that player; an ID that belongs to another player is refused. Role: <b>c</b> = captain, <b>vc</b> = vice-captain, <b>host</b> = host of this season (organizers only); combine them as <b>c host</b>. Leave role empty for a player. Every player needs an email to identify their player account. Separate columns with commas, or paste rows straight from Google Sheets or Excel.</p>
   <p class="sub">This season: ${s.nTeams ? `<b>${s.nTeams} teams × ${s.teamSize} players = ${s.nTeams * s.teamSize} players</b>` : `at least 4 teams of ${s.teamSize} players`}, each team ${s.teamSize / 2} A/B and ${s.teamSize / 2} C/D. Importing replaces this season's roster and fixtures.</p>
   <textarea id="csv" rows="10" placeholder="Rook Lift, Aarav, aarav10, A, aarav@example.com, c, @aarav, aarav_cc">${esc(ui.csv || '')}</textarea>
   <div class="row"><button data-act="rcheck">Check roster</button><button class="ghost" data-act="rtemplate">Download template</button>${others.length ? `<select id="copyfrom" aria-label="Season to copy from">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="ghost" data-act="copyroster">Copy roster from that season</button>` : ''}</div>
@@ -203,6 +208,7 @@ export async function click(a, el, e) {
     return act(async () => { await store.startSeason(LG.season.id); ui.mock = false; ui.r = -1; },
       'The season is in progress. Its mock rounds are closed.' + (cur ? ` ${cur.name} is completed.` : ''));
   }
+  if (a === 'bottoggle') return act(() => store.updateSeason(S.season.id, { bot_enabled: !S.season.botEnabled }), S.season.botEnabled ? 'Telegram bot stopped.' : 'Telegram bot started.');
   if (a === 'complete') {
     if (!confirmTwice(el, 'Do you want to complete the season?')) return;
     return act(() => store.updateSeason(S.season.id, { status: 'completed' }), 'The season is completed.');

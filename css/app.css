@@ -363,3 +363,8 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
   .hd-sub { gap: 6px; padding: 4px 12px 6px; }
   .hd-live-bar { padding: 4px 12px 6px; }
 }
+
+.home .about { grid-column: 1 / -1; }
+.reg-closed button[disabled] { opacity: .55; cursor: not-allowed; background: var(--sq); color: var(--mute); border-color: var(--line); }
+.pill.stier { background: var(--wood); color: var(--wood-ink); font-weight: 700; }
+.bulk-ov { margin-top: 12px; }

@@ -260,8 +260,8 @@ await addFixtures(B, 2);
 await expectOk('db: start accepted with minimum 2 and 2 legs (completes season A)', 'select start_season($1)', [B]);
 ok('db: season B is active, season A completed', (await q("select slug, status from seasons where slug in ('sa','sb') order by slug")).map(x => x.status).join() === 'completed,active');
 
-// ---- season C: 8 teams x 8 players, 2 legs, 14 league rounds, 8-board playoffs
-await db.exec("insert into seasons (name, slug, n_teams, team_size, legs, board_min, playoff_format, playoff_teams, destiny_swaps) values ('C','sc',8,8,2,1,'knockout',2,2)");
+// ---- season C: 8 teams x 8 players, 4 league boards, 2 legs, 14 league rounds, 8-board playoffs
+await db.exec("insert into seasons (name, slug, n_teams, team_size, league_boards, legs, board_min, playoff_format, playoff_teams, destiny_swaps) values ('C','sc',8,8,4,2,1,'knockout',2,2)");
 const C = await sid('sc');
 await expectErr('db: season C roster with 6 players per team refused', 'select import_roster($1,$2::jsonb)', [C, JSON.stringify(dbRoster('c', 8, 6))], /Each team needs exactly 8 players: 4 A\/B and 4 C\/D/);
 await expectOk('db: season C roster with 8 players per team', 'select import_roster($1,$2::jsonb)', [C, JSON.stringify(dbRoster('c', 8, 8))]);

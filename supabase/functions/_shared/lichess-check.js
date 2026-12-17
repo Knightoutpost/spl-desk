@@ -23,6 +23,9 @@ export function defaultPlayoffPoints(size = 6) {
   return pts;
 }
 
+// Default league board points for b boards (same balanced scheme as defaultPlayoffPoints).
+export const defaultLeaguePoints = (boards = 4) => defaultPlayoffPoints(boards);
+
 // Finds an exact equal-points White/Black split of playoff board points `pts` (0-based board indexes).
 // Returns { ok: true, white: [0-based indexes], whitePts, blackPts } or { ok: false, white: null, low, high }
 // where low < high is the closest possible split.
@@ -139,6 +142,10 @@ export function checkGame(game, exp) {
   if (bad1) return bad1;
   const at = Number(game.createdAt);
   if (!Number.isFinite(at) || at < exp.from || at > exp.to) return { ok: false, reason: 'This game was not played in the playing days of this round.' };
+  if (Array.isArray(exp.days) && exp.days.length) {
+    const istDay = new Date(at + 330 * 60000).toISOString().slice(0, 10);
+    if (!exp.days.includes(istDay)) return { ok: false, reason: 'This game was not played on play day 1 or play day 2 of this round.' };
+  }
   const end = gameEnd(game);
   if (!end.ok) return end;
   if (end.win === 'draw') return { ok: true, outcome: 'D' };

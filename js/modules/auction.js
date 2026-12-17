@@ -198,6 +198,11 @@ export function auBidBox(a, lot) {
     <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}`;
 }
 
+export const auSTier = p => p?.pot === 'A' && (
+  (LG?.season?.sTierCount > 0 && p?.rank != null && Number(p.rank) <= Number(LG.season.sTierCount))
+  || !!SD.table.find(x => x.person_id === p.person_id)?.s_tier
+);
+
 export function auPickBox(a) {
   const st = AU.st, tid = a.pick_order?.[a.pick_turn - 1], team = auTeam(tid);
   const order = (a.pick_order || []).map(id => (id === tid ? `<b>${esc(auName(id))}</b>` : esc(auName(id)))).join(', ');
@@ -209,7 +214,7 @@ export function auPickBox(a) {
     <p class="sub">The team picks one player at his base price. When the 60 seconds end, the app picks the cheapest legal player. Order: ${order}. ${st.unsold.length} players are left.</p>
     ${can && me.isAdmin && !me.captainOf.includes(tid) ? '<p class="notice warn">You are a host. You pick on behalf of the team. The log shows your name.</p>' : ''}
     <div class="scroll"><table class="tg"><thead><tr>${can ? '<th></th>' : ''}<th>Player</th><th>Pot</th><th>Rank</th><th>Rating</th><th>Base</th></tr></thead><tbody>${legal.map(u =>
-      `<tr>${can ? `<td><button class="sm" data-act="aupick" data-team="${esc(tid)}" data-id="${esc(u.person_id)}">Pick</button></td>` : ''}<td>${esc(u.name)}</td><td>${potPill(u)}</td><td>${u.rank}</td><td>${u.rating ?? '–'}</td><td>${lakh(u.base)}</td></tr>`).join('')}</tbody></table></div>
+      `<tr>${can ? `<td><button class="sm" data-act="aupick" data-team="${esc(tid)}" data-id="${esc(u.person_id)}">Pick</button></td>` : ''}<td>${esc(u.name)}</td><td>${potPill(u, auSTier(u))}</td><td>${u.rank}</td><td>${u.rating ?? '–'}</td><td>${lakh(u.base)}</td></tr>`).join('')}</tbody></table></div>
     ${legal.length ? '' : '<p class="note">This team has no legal pick.</p>'}</div>`;
 }
 
@@ -221,7 +226,7 @@ export function auLot() {
   if (!lot) return '<div class="card"><p class="sub">Waiting for the next lot…</p></div>';
   const closed = a.lot_state === 'closed';
   return `<div class="card"><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div>
-    <div class="row">${potPill(lot)}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
+    <div class="row">${potPill(lot, auSTier(lot))}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
     <div class="stats"><span>Base ${lakh(lot.base)}</span><span>Price ${a.lot_price == null ? 'no bid yet' : lakh(a.lot_price)}</span><span>Leader ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
     ${closed ? auResult(a, lot) : `<div class="clock" data-cd="${Date.parse(a.lot_ends_at)}">…</div>${auBidBox(a, lot)}`}
     ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
@@ -235,7 +240,7 @@ export function auTeams() {
     <td>${bidding ? (t.max_bid == null ? 'cannot' : lakh(t.max_bid)) : '–'}</td><td>${t.avg_rating ?? '–'}</td></tr>`).join('')}</tbody></table></div>
   <p class="note">Wallets are what is left. Reserve = money the team must keep for its open slots. Max bid = wallet minus the reserve after this purchase.</p>
   ${st.teams.map(t => `<details data-k="aut-${esc(t.team_id)}"${ui.open['aut-' + t.team_id] ? ' open' : ''}><summary><b>${esc(t.name)}</b> · ${esc(t.captain || '')} · ${t.players.length} players</summary><ul class="plist">${t.players.map(p =>
-    `<li>${esc(p.name)} (${esc(p.pot)}) · ${p.how === 'captain' ? 'captain' : `${lakh(p.price)} · ${esc(AU_HOW[p.how] || p.how)}`}</li>`).join('')}</ul></details>`).join('')}`;
+    `<li>${esc(p.name)} (${auSTier(p) ? 'Pot S/A' : esc(p.pot)}) · ${p.how === 'captain' ? 'captain' : `${lakh(p.price)} · ${esc(AU_HOW[p.how] || p.how)}`}</li>`).join('')}</ul></details>`).join('')}`;
 }
 
 export function auPots() {

@@ -13,12 +13,22 @@ import { forfeitBlock, lsWin, savedLine, checkedMark, disruptedMark, canPostLink
 export const resFor = (v, home) => (!v ? '' : home || v === 'D' || v === 'X' || v === 'Z' ? RES_TXT[v] : RES_TXT[v === 'H' ? 'A' : 'H']);
 
 export function vTeam() {
-  if (!anyFixtures()) return noFixtures();
-  if (!me) return `<section class="band"><p class="sub">Sign in with the email the hosts have for you to see your team's games, lineups and time windows.</p></section>`;
+  if (!me) return !anyFixtures() && !S.teams.length
+    ? noFixtures()
+    : `<section class="band"><p class="sub">Sign in with your account email and password to see your team's games, lineups, team settings and time windows.</p></section>`;
   const mine = myTeam();
   const list = me.isAdmin ? S.teams.map((_, i) => i) : [...new Set([...(mine != null ? [mine] : []), ...captainTeams()])];
-  if (!list.length) return `<section class="band"><p class="sub">You are not on a team in ${esc(S.season.name)}. If this is wrong, ask a host to check your email in the roster.</p></section>`;
+  if (!list.length) return !anyFixtures() && !S.teams.length
+    ? noFixtures()
+    : `<section class="band"><p class="sub">You are not on a team in ${esc(S.season.name)}. If this is wrong, ask a host to check your email in the roster.</p></section>`;
   if (!list.includes(ui.t)) ui.t = mine ?? list[0];
+  if (!anyFixtures()) {
+    const t = ui.t, T = S.teams[t];
+    const mems = T.players.filter(p => p.left == null).map(p => `<li>${esc(p.name)} · Pot ${esc(p.pot)}${p.id === T.captainId ? ' <em>(C)</em>' : p.id === T.viceId ? ' <em>(VC)</em>' : ''}</li>`).join('');
+    return `<section class="band lineup">${statusNote()}<h2>${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}
+    <p class="sub">The auction is complete and fixtures are not generated yet. Captains can rename the team and appoint a vice-captain now.</p>
+    <div class="card"><h3>Squad</h3><ul class="plist">${mems}</ul></div>${renameBox(t)}${viceBox(t)}</section>`;
+  }
   if (!S.fixtures.length) return `<section class="band">${statusNote()}<p class="sub">No league fixtures yet.</p>${roundChips()}</section>`;
   // The selected round can belong to another set of rounds (league or mock) after a switch: fall back to the current round.
   if (!S.fixtures[ui.r]) ui.r = firstOpen();
@@ -38,7 +48,7 @@ export function teamRound(t, r, label) {
   const sum = `<p class="sub"><b>${esc(T.name)}</b> ${R.fmt(home ? s.h : s.a)} – ${R.fmt(home ? s.a : s.h)} <b>${esc(O.name)}</b> · lineups: ${esc(T.name)} ${st(t)}, ${esc(O.name)} ${st(o)}</p>`;
   let rows = '';
   if (L) rows = `<div class="scroll"><table class="tg compact"><thead><tr><th>Bd</th><th>${esc(T.name)}</th><th>${esc(O.name)}</th><th>Result</th></tr></thead><tbody>${S.season.bp.map((pt, b) => {
-    const pid = L.b[b], oid = oL ? oL.b[b] : null, sl = S.slots[key + '|' + b] || emptySl(), ag = R.agree(sl), w = home ? R.homeWhite(f, b) : !R.homeWhite(f, b);
+    const pid = L.b[b], oid = oL ? oL.b[b] : null, sl = S.slots[key + '|' + b] || emptySl(), ag = R.agree(sl), w = home ? R.homeWhite(f, b, S.season.bp) : !R.homeWhite(f, b, S.season.bp);
     const tag = pid === T.captainId ? ' <em>(C)</em>' : pid === T.viceId ? ' <em>(VC)</em>' : '';
     const me1 = pid ? `${dot(w)}${esc(S.pm[pid]?.name)}${tag}<small>${esc(lsWin(r, sl[side]) || 'no windows yet')}</small>` : '–';
     const op = !oL ? `<small>${esc(hidden)}</small>` : oid ? `${dot(!w)}${esc(S.pm[oid]?.name)}<small>${esc(lsWin(r, sl[os]) || 'no windows yet')}</small>` : '–';
@@ -77,7 +87,7 @@ export function captainPanel(t, r) {
   const lab = { normal: `${h}+${h}`, joker: `Joker ${h + 1}+${h - 1}`, comp: `${h - 1}+${h + 1} owed`, cdfirst: `${h + 1} C/D`, reward: `${h + 1}+${h - 1} earned`, bad: 'Invalid' };
   const opts = sel => `<option value="">${S.isMock ? 'No player (no game)' : 'Choose player'}</option>` + R.roster(S, t, r).map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.name)} · Pot ${p.pot}</option>`).join('');
   const rows = S.season.bp.map((pt, b) => {
-    const w = home ? R.homeWhite(f, b) : !R.homeWhite(f, b);
+    const w = home ? R.homeWhite(f, b, S.season.bp) : !R.homeWhite(f, b, S.season.bp);
     return `<div class="lr"><span class="bn">Board ${b + 1}<small>${pt} pts</small></span>${dot(w)}${(pub && !hostFix) || ro ? `<span class="pl">${esc(S.pm[cur[b]]?.name || '–')} <em>${cur[b] ? 'Pot ' + esc(S.pm[cur[b]]?.pot) : ''}</em></span>` : `<select data-act="pick" data-b="${b}" aria-label="Board ${b + 1}">${opts(d[b])}</select>`}</div>`;
   }).join('');
   const rest = pub ? R.roster(S, t, r).filter(p => !L.b.includes(p.id)) : [];
@@ -86,7 +96,7 @@ export function captainPanel(t, r) {
   const nx = nextOpen(t), open = ui.open['cap'] ?? (!L || !pub);
   return `<details class="captools" data-k="cap"${open ? ' open' : ''}><summary>Captain tools: ${rl(r)} lineup${pub && !noJk ? ' and substitution' : ''}</summary>
   <p class="sub">${esc(T.name)} vs ${esc(opp.name)}${roundDays(r) ? ' on ' + esc(roundDays(r)) : ''}. Lineup due by ${esc(deadline(r))}. Until then only your team and the hosts can see it. At that time every team sees every lineup of the round.</p>
-  ${S.isMock ? '' : noJk ? `<p class="note">4-player season: every lineup is 2 A/B + 2 C/D. There is no Joker, no 3 C/D option and no substitution.</p>` : `<p class="sub">Season path (A/B + C/D)</p><div class="path">${S.fixtures.map((_, k) => `<span class="${k === r ? 'on' : ''} ${hs.kinds[k] === 'bad' ? 'x' : ''}">R${k + 1}<b>${hs.kinds[k] ? lab[hs.kinds[k]] : '–'}</b></span>`).join('')}</div>
+  ${S.isMock ? '' : noJk ? `<p class="note">${S.season.teamSize === 4 ? '4-player season: every lineup is 2 A/B + 2 C/D.' : `Every player plays (${h} A/B + ${h} C/D).`} There is no Joker, no 3 C/D option and no substitution.</p>` : `<p class="sub">Season path (A/B + C/D)</p><div class="path">${S.fixtures.map((_, k) => `<span class="${k === r ? 'on' : ''} ${hs.kinds[k] === 'bad' ? 'x' : ''}">R${k + 1}<b>${hs.kinds[k] ? lab[hs.kinds[k]] : '–'}</b></span>`).join('')}</div>
   ${noJk ? '' : `<div class="stats"><span>A/B ${ab} · C/D ${cd}</span><span>Jokers left ${Math.max(0, cfg.jokers - hs.jk)}</span><span>3 C/D options left ${Math.max(0, cfg.cdSwaps - hs.cd)}</span>${hs.credit > 0 ? `<span>Earned ${h + 1} A/B lineups ${hs.credit}</span>` : ''}${hs.forced ? `<span>Next lineup: ${h - 1} A/B + ${h + 1} C/D</span>` : ''}<span>Substitutions left ${Math.max(0, cfg.subs - R.subsUsed(S, t))}</span></div>`}`}
   ${leftMsg}<h3>Who plays on which board</h3>${pub ? `<p class="note">${savedLine(t, r)}The deadline has passed, so boards are locked.${noJk ? '' : ' Use a substitution if someone cannot play.'}</p>${nx != null && nx !== r ? `<div class="row"><button class="ghost" data-act="round" data-r="${nx}">Set the next lineup: ${rl(nx)}</button></div>` : ''}` : ro ? '' : rev ? `<p class="notice warn">The deadline has passed. A lineup sent now is late. ${penaltyText()} Until you send it, your team sees no other lineup of this round.</p>` : `<p class="note">You can change the lineup until ${esc(deadline(r))}. After that a lineup is late. ${penaltyText()}</p>`}
   ${rows}

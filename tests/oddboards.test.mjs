@@ -45,14 +45,14 @@ ok('board minimum limit with an odd number of teams: floor(legs x (n - 1) / play
 
 // ---------------------------------------------------------------- pure rules: default points, league boards, colours
 ok('default league points: 4 boards = 4, 3.5, 3, 2.5', R.defaultLeaguePoints(4).join() === '4,3.5,3,2.5');
-ok('default league points: 6 boards = 6 .. 3.5', R.defaultLeaguePoints(6).join() === '6,5.5,5,4.5,4,3.5');
+ok('default league points: 6 boards = 6 .. 4, 4 (balanced)', R.defaultLeaguePoints(6).join() === '6,5.5,5,4.5,4,4');
 ok('default league points: 8 boards = 8 .. 4.5', R.defaultLeaguePoints(8).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 ok('default playoff points: 4 players', R.defaultPlayoffPoints(4).join() === '4,3.5,3,2.5');
 ok('default playoff points: 6 players = 6 .. 4, 4', R.defaultPlayoffPoints(6).join() === '6,5.5,5,4.5,4,4');
 ok('default playoff points: 8 players = 8 .. 4.5', R.defaultPlayoffPoints(8).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 ok('default playoff points: 10 players start at 10 (last +0.5)', R.defaultPlayoffPoints(10).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6');
-ok('league board options: 4 for 4 and 6 players; 4 or players - 2 from 8', R.leagueBoardOptions(4).join() === '4' && R.leagueBoardOptions(6).join() === '4' && R.leagueBoardOptions(8).join() === '4,6'
-  && R.leagueBoardOptions(10).join() === '4,8' && R.leagueBoardOptions(12).join() === '4,10');
+ok('league board options: all even counts 4..teamSize', R.leagueBoardOptions(4).join() === '4' && R.leagueBoardOptions(6).join() === '4,6' && R.leagueBoardOptions(8).join() === '4,6,8'
+  && R.leagueBoardOptions(10).join() === '4,6,8,10' && R.leagueBoardOptions(12).join() === '4,6,8,10,12');
 ok('colour 1, 6 league boards: home White on 1, 4 and 6 (playoff pattern)', [0, 1, 2, 3, 4, 5].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true,false,true');
 ok('colour 2, 6 league boards: the reverse', [0, 1, 2, 3, 4, 5].map(b => R.homeWhite({ col: 2 }, b)).join() === 'false,true,true,false,true,false');
 ok('colour 1, 4 boards: unchanged', [0, 1, 2, 3].map(b => R.homeWhite({ col: 1 }, b)).join() === 'true,false,false,true');
@@ -130,7 +130,7 @@ const lu = (S, t, ab) => { const B = R.leagueBoards(S), T = S.teams[t].players, 
 // 6-board league (8 players per team): split h = 3
 {
   const S = mkS({ nTeams: 4, size: 8, B: 6 });
-  ok('6 boards: half = 3, 6 board points', R.leagueBoards(S) === 6 && R.halfBoards(S) === 3 && S.season.bp.join() === '6,5.5,5,4.5,4,3.5');
+  ok('6 boards: half = 3, 6 board points', R.leagueBoards(S) === 6 && R.halfBoards(S) === 3 && S.season.bp.join() === '6,5.5,5,4.5,4,4');
   ok('6 boards: a lineup with 4 players is refused', !R.validateLineup(S, 0, 0, lu(S, 0, 2).b.slice(0, 4)).ok && /all 6 boards/.test(R.validateLineup(S, 0, 0, lu(S, 0, 2).b.slice(0, 4)).e[0]));
   const v = R.validateLineup(S, 0, 0, lu(S, 0, 3).b);
   ok('6 boards: normal = 3 A/B + 3 C/D', v.ok && v.kind === 'normal' && /3 A\/B \+ 3 C\/D/.test(v.n[0]));
@@ -170,15 +170,15 @@ const lu = (S, t, ab) => { const B = R.leagueBoards(S), T = S.teams[t].players, 
   S4.submitted = new Set([f.h + '|0', f.a + '|0']);
   S4.results['0|0'] = ['H', 'H', 'H', 'H', 'H', 'H'];
   const sc = R.matchScore(S4, 0, 0);
-  ok('6 boards: all six won = 28.5 - 0', sc.h === 28.5 && sc.a === 0 && sc.done, JSON.stringify(sc));
+  ok('6 boards: all six won = 29 - 0', sc.h === 29 && sc.a === 0 && sc.done, JSON.stringify(sc));
   S4.results['0|0'] = ['D', 'D', 'D', 'D', 'D', 'D'];
-  ok('6 boards: all drawn = 14.25 - 14.25 (half of each board)', R.matchScore(S4, 0, 0).h === 14.25 && R.matchScore(S4, 0, 0).a === 14.25);
+  ok('6 boards: all drawn = 14.5 - 14.5 (half of each board)', R.matchScore(S4, 0, 0).h === 14.5 && R.matchScore(S4, 0, 0).a === 14.5);
   S4.results['0|0'] = ['H', 'H', 'H', 'H', 'H'];
   ok('6 boards: 5 of 6 results is not done', !R.matchScore(S4, 0, 0).done && R.matchScore(S4, 0, 0).h === 25);
   S4.fixtures[0][0].ff = 'a';
-  ok('6 boards: a forfeit gives the opponent 28.5', R.matchScore(S4, 0, 0).h === 28.5 && R.matchScore(S4, 0, 0).a === 0);
+  ok('6 boards: a forfeit gives the opponent 29', R.matchScore(S4, 0, 0).h === 29 && R.matchScore(S4, 0, 0).a === 0);
   S4.fixtures[0][0].ff = 'h';
-  ok('6 boards: a forfeit by the home team gives the away team 28.5', R.matchScore(S4, 0, 0).a === 28.5);
+  ok('6 boards: a forfeit by the home team gives the away team 29', R.matchScore(S4, 0, 0).a === 29);
   const cv = R.coverage(S4, f.h);
   ok('6 boards: coverage has 6 board columns', Object.values(cv.c)[0].length === 6 && Object.values(cv.need)[0].length === 6);
   // mock round: 1 to 6 players
@@ -208,19 +208,19 @@ const demoRoster = (n, size, tag = 'd') => [...Array(n).keys()].flatMap(t => [..
   ok('demo: 5 teams accepted; default 4 league boards, board points 4 .. 2.5', s0.n_teams === 5 && s0.league_boards === 4 && s0.board_points.join() === '4,3.5,3,2.5');
   ok('demo: 4 players accepted, gets 4 default playoff points', (await store.createSeason({ name: 'O4', slug: 'o4', team_size: 4, n_teams: 4 })).playoff_board_points.join() === '4,3.5,3,2.5');
   const s6 = await store.createSeason({ name: 'O6', slug: 'o6', team_size: 8, league_boards: 6, n_teams: 4 });
-  ok('demo: 8 players, 6 league boards: board points 6 .. 3.5, playoff points 8 .. 4.5', s6.board_points.join() === '6,5.5,5,4.5,4,3.5' && s6.playoff_board_points.join() === '8,7.5,7,6.5,6,5.5,5,4.5');
-  ok('demo: 6 league boards with 6 players refused', /League boards must be 4 for 6 players/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x1', league_boards: 6 }))));
-  ok('demo: 8 league boards with 8 players refused', /League boards must be 4 or 6 for 8 players/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x2', team_size: 8, league_boards: 8 }))));
+  ok('demo: 8 players, 6 league boards: board points 6 .. 4, 4, playoff points 8 .. 4.5', s6.board_points.join() === '6,5.5,5,4.5,4,4' && s6.playoff_board_points.join() === '8,7.5,7,6.5,6,5.5,5,4.5');
+  ok('demo: 6 league boards with 6 players accepted (equal W/B split)', (await msg(() => store.createSeason({ name: 'X', slug: 'x1', league_boards: 6 }))) === null);
+  ok('demo: 8 league boards with 8 players accepted', (await msg(() => store.createSeason({ name: 'X', slug: 'x2', team_size: 8, league_boards: 8 }))) === null);
   ok('demo: 5 league board points with 4 league boards refused', /league needs 4 board points/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x3', board_points: [4, 3, 2, 1, 0.5] }))));
   ok('demo: team size 2 and 14 refused', /even, from 4 to 12/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x4', team_size: 2 }))) && /even, from 4 to 12/.test(await msg(() => store.createSeason({ name: 'X', slug: 'x5', team_size: 14 }))));
   // defaults reset on Setup change
   await store.updateSeason(s6.id, { league_boards: 4 });
   ok('demo: league boards 6 -> 4 in setup resets the league board points', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '4,3.5,3,2.5');
   await store.updateSeason(s6.id, { league_boards: 6 });
-  ok('demo: league boards 4 -> 6 in setup sets 6 .. 3.5', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '6,5.5,5,4.5,4,3.5');
+  ok('demo: league boards 4 -> 6 in setup sets 6 .. 4, 4', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '6,5.5,5,4.5,4,4');
   await store.updateSeason(s6.id, { team_size: 10 });
   { const x = (await store.listSeasons()).find(y => y.id === s6.id);
-    ok('demo: team size 8 -> 10 resets the league boards to 4 (6 no longer fits), the league points and the playoff points', x.league_boards === 4 && x.board_points.join() === '4,3.5,3,2.5' && x.playoff_board_points.join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6'); }
+    ok('demo: team size 8 -> 10 keeps valid 6 league boards and updates playoff points', x.league_boards === 6 && x.board_points.join() === '6,5.5,5,4.5,4,4' && x.playoff_board_points.join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6'); }
   await store.updateSeason(s6.id, { league_boards: 8 });
   ok('demo: 10 players, 8 league boards: points 8 .. 4.5', (await store.listSeasons()).find(x => x.id === s6.id).board_points.join() === '8,7.5,7,6.5,6,5.5,5,4.5');
   await store.updateSeason(s6.id, { team_size: 4, league_boards: 4 });
@@ -308,6 +308,7 @@ await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url)
 // The migration alone is safe to run again on top of the schema (idempotent); then re-apply 024 which updates default_playoff_points.
 { let m = null; try { await db.exec(fs.readFileSync(new URL('../supabase/migrations/009_odd_teams_boards.sql', import.meta.url), 'utf8')); } catch (e) { m = e.message; } ok('migration 009 runs again without error', m === null, String(m)); }
 await db.exec(fs.readFileSync(new URL('../supabase/migrations/024_playoff_colour_balance.sql', import.meta.url), 'utf8'));
+await db.exec(fs.readFileSync(new URL('../supabase/migrations/027_season1_alignment.sql', import.meta.url), 'utf8'));
 const ORG = 'org@x.com';
 await db.exec(`insert into hosts (email, permanent) values ('${ORG}', true)`);
 await as(ORG);
@@ -346,36 +347,37 @@ ok('db: ... default playoff points 4, 3.5, 3, 2.5', (await q("select playoff_boa
 await expectErr('db: team size 2 refused', "insert into seasons (name, slug, team_size) values ('x','t2',2)", [], /seasons_team_size_check|check constraint/);
 await expectErr('db: team size 5 refused', "insert into seasons (name, slug, team_size) values ('x','t5',5)", [], /seasons_team_size_check|check constraint/);
 await expectOk('db: 8 players with 6 league boards accepted', "insert into seasons (name, slug, team_size, league_boards) values ('x','lb6',8,6)");
-ok('db: ... default league points 6 .. 3.5 and playoff points 8 .. 4.5', (await q("select board_points b, playoff_board_points p from seasons where slug='lb6'"))[0].b.map(Number).join() === '6,5.5,5,4.5,4,3.5'
+ok('db: ... default league points 6 .. 4, 4 and playoff points 8 .. 4.5', (await q("select board_points b, playoff_board_points p from seasons where slug='lb6'"))[0].b.map(Number).join() === '6,5.5,5,4.5,4,4'
   && (await q("select playoff_board_points p from seasons where slug='lb6'"))[0].p.map(Number).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 await expectOk('db: 10 players with 8 league boards accepted', "insert into seasons (name, slug, team_size, league_boards) values ('x','lb8',10,8)");
 ok('db: ... default league points 8 .. 4.5', (await q("select board_points b from seasons where slug='lb8'"))[0].b.map(Number).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
 await expectOk('db: 12 players with 10 league boards accepted', "insert into seasons (name, slug, team_size, league_boards) values ('x','lb10',12,10)");
-await expectErr('db: 6 league boards with 6 players refused', "insert into seasons (name, slug, league_boards) values ('x','e1',6)", [], /seasons_league_boards_check|check constraint/);
+await expectOk('db: 6 league boards with 6 players accepted', "insert into seasons (name, slug, league_boards) values ('x','lb66',6)");
 await expectErr('db: 6 league boards with 4 players refused', "insert into seasons (name, slug, team_size, league_boards) values ('x','e2',4,6)", [], /seasons_league_boards_check|check constraint/);
-await expectErr('db: 8 league boards with 8 players refused (players - 2 = 6)', "insert into seasons (name, slug, team_size, league_boards) values ('x','e3',8,8)", [], /seasons_league_boards_check|check constraint/);
+await expectOk('db: 8 league boards with 8 players accepted', "insert into seasons (name, slug, team_size, league_boards) values ('x','lb88',8,8)");
 await expectErr('db: 5 league boards refused', "insert into seasons (name, slug, team_size, league_boards) values ('x','e4',8,5)", [], /seasons_league_boards_check|check constraint/);
 await expectErr('db: board points must match the league boards', "insert into seasons (name, slug, team_size, league_boards, board_points) values ('x','e5',8,6,'{9,8,7,6}')", [], /seasons_league_boards_check|check constraint/);
 await expectErr('db: 3 league board points with 4 league boards refused', "insert into seasons (name, slug, board_points) values ('x','e6','{4,3,2}')", [], /seasons_league_boards_check|check constraint/);
-await expectOk('db: explicit points of the right length accepted', "insert into seasons (name, slug, team_size, league_boards, board_points) values ('x','ok1',8,6,'{9,8,7,6,5,4}')");
+await expectErr('db: unsplittable explicit league points refused', "insert into seasons (name, slug, team_size, league_boards, board_points) values ('x','bad1',8,6,'{9,8,7,6,5,4}')", [], /No equal White\/Black split/);
+await expectOk('db: splittable explicit points of the right length accepted', "insert into seasons (name, slug, team_size, league_boards, board_points) values ('x','ok1',8,6,'{9,8,7,6,5,5}')");
 
 // ---- defaults reset on a setup change (db)
 await expectOk('db: league boards 6 -> 4 in setup', "update seasons set league_boards=4 where slug='lb6'");
 ok('db: ... league points reset to 4, 3.5, 3, 2.5', (await q("select board_points b from seasons where slug='lb6'"))[0].b.map(Number).join() === '4,3.5,3,2.5');
 await db.query("update seasons set league_boards=6 where slug='lb6'");
-ok('db: league boards 4 -> 6 sets 6 .. 3.5', (await q("select board_points b from seasons where slug='lb6'"))[0].b.map(Number).join() === '6,5.5,5,4.5,4,3.5');
-await expectOk('db: team size 8 -> 10 in setup (league boards 6 no longer fit)', "update seasons set team_size=10 where slug='lb6'");
+ok('db: league boards 4 -> 6 sets 6 .. 4, 4', (await q("select board_points b from seasons where slug='lb6'"))[0].b.map(Number).join() === '6,5.5,5,4.5,4,4');
+await expectOk('db: team size 8 -> 10 in setup keeps valid 6 league boards', "update seasons set team_size=10 where slug='lb6'");
 {
   const x = (await q("select league_boards lb, board_points b, playoff_board_points p from seasons where slug='lb6'"))[0];
-  ok('db: ... league boards back to 4, league points 4 .. 2.5, playoff points 10 .. 6, 6', x.lb === 4 && x.b.map(Number).join() === '4,3.5,3,2.5' && x.p.map(Number).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6');
+  ok('db: ... keeps league boards 6, updates playoff points 10 .. 6, 6', x.lb === 6 && x.b.map(Number).join() === '6,5.5,5,4.5,4,4' && x.p.map(Number).join() === '10,9.5,9,8.5,8,7.5,7,6.5,6,6');
 }
 await db.query("update seasons set league_boards=8 where slug='lb6'");
 ok('db: 10 players, 8 league boards: points 8 .. 4.5', (await q("select board_points b from seasons where slug='lb6'"))[0].b.map(Number).join() === '8,7.5,7,6.5,6,5.5,5,4.5');
-await expectOk('db: team size 10 -> 12 keeps nothing invalid (8 -> 4)', "update seasons set team_size=12 where slug='lb6'");
-ok('db: ... league boards 4, playoff points 12 .. 6.5', (await q("select league_boards lb, playoff_board_points p from seasons where slug='lb6'"))[0].lb === 4);
-await expectOk('db: changing team size 12 -> 4 and league boards together', "update seasons set team_size=4, league_boards=4 where slug='lb6'");
+await expectOk('db: shrinking team size 10 -> 6 when league_boards=8 resets to default (4)', "update seasons set team_size=6 where slug='lb6'");
+ok('db: ... league boards 4, playoff points 6 .. 4, 4', (await q("select league_boards lb, playoff_board_points p from seasons where slug='lb6'"))[0].lb === 4);
+await expectOk('db: changing team size 6 -> 4 and league boards together', "update seasons set team_size=4, league_boards=4 where slug='lb6'");
 ok('db: ... 4 playoff points', (await q("select playoff_board_points p from seasons where slug='lb6'"))[0].p.map(Number).join() === '4,3.5,3,2.5');
-await db.exec("delete from seasons where slug in ('old','n5','n29','t4','lb6','lb8','lb10','ok1')");
+await db.exec("delete from seasons where slug in ('old','n5','n29','t4','lb6','lb8','lb10','lb66','lb88','ok1')");
 
 // ---- season O: 5 teams (odd) of 6 players, 1 leg, 5 rounds, bye in each
 await db.exec("insert into seasons (name, slug, n_teams, board_min) values ('O','so',5,0)");
@@ -466,7 +468,7 @@ await expectOk('db: start season F', 'select start_season($1)', [F]);
 // ---- season C: 4 teams of 8 players, 6 league boards
 await db.exec("insert into seasons (name, slug, n_teams, team_size, league_boards, board_min, subs) values ('C','sc6',4,8,6,0,2)");
 const C = await sid('sc6');
-ok('db: 6 league boards: board points 6 .. 3.5', (await q('select board_points b from seasons where id=$1', [C]))[0].b.map(Number).join() === '6,5.5,5,4.5,4,3.5');
+ok('db: 6 league boards: board points 6 .. 4, 4', (await q('select board_points b from seasons where id=$1', [C]))[0].b.map(Number).join() === '6,5.5,5,4.5,4,4');
 await expectOk('db: roster 4 teams of 8', 'select import_roster($1,$2::jsonb)', [C, JSON.stringify(dbRoster('c', 4, 8))]);
 const cTeams = await addFixtures(C, 1, 2);
 await expectOk('db: league boards can still change in setup', 'update seasons set league_boards=4 where id=$1', [C]);

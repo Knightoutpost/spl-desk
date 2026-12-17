@@ -7,8 +7,8 @@ Static web pages on GitHub Pages. Shared data and logins in Supabase (free plan)
 
 | Role | Can do |
 |---|---|
-| Visitor (not signed in) | See fixtures, lineups once every lineup of the round is in, results, rules, league table, board coverage, all past seasons |
-| Player | See own board, colour, opponent and Lichess username; enter 3 time slots; submit Lichess game links for finished games (verified against Lichess) |
+| Visitor (not signed in) | See fixtures, lineups once every lineup of the round is in, results, rules, league table, board coverage, all past seasons (entrant list hidden while signed out; League home shows **About SPL** and a check-back notice when registration is closed) |
+| Player | Sign in with email & password (email link for password reset); see entrant names and registration timestamps only; use post-auction team rename and vice-captain right away; enter 3 time slots; submit Lichess game links for finished games played on day 1 or day 2 (verified against Lichess); seeding highlights Pot A S-tier players (`s_tier_count`), optional per-player base-price overrides, and host atomic bulk rating overrides |
 | Captain | Submit and change the own team's lineup until the deadline (checked against the Joker, 3 C/D option and board rules); substitute after the deadline; enter slots for own players |
 | Host | Everything above, plus: create and start seasons, import the roster, set captains, generate fixtures, set playing days and colour codes, close rounds, team-battle bonus, complete a season, correct any lineup or result, download a season backup |
 
@@ -32,11 +32,11 @@ Rules: `js/rules.js` (lineups, scoring, standings, slots). Permissions and locks
 
 ## Mock rounds
 
-Before the league starts, the hosts run practice rounds, normally 2.
+Before the league starts, hosts get a post-auction nudge to run optional practice rounds (no hard cap; especially helpful when many new entrants join).
 
 - The host adds them on **Setup → Mock rounds** (**Add mock round N**). Teams are paired at random. The host sets the two playing days and colour codes as for league rounds.
 - Mock rounds show as dashed chips **M1**, **M2** before **R1** on the Fixtures and My team games tabs.
-- Taking part is optional. A captain may field 1 to the league boards (4 by default) players from any pots. With an odd number of teams one team rests in each mock round. A board with no player on either side has no game.
+- Taking part is optional. A captain may field 1 to the league boards (default `team_size - 2`, minimum `4`; any even count `4..team_size` with equal White/Black board points) players from any pots. When league boards equal team size, Jokers, 3 C/D options, and substitutions are turned off. With an odd number of teams one team rests in each mock round. A board with no player on either side has no game.
 - Captains and players can use mock rounds while the season is upcoming.
 - The deadline, reveal, time slots, results cutoff, round close and Telegram bot work as in the league.
 - Mock rounds never count in the league table, board coverage, the Joker and 3 C/D sequence, late penalties or the substitution limit. Mock substitutions have no limit and may cross pool groups.
@@ -69,13 +69,13 @@ Before the league starts, the hosts run practice rounds, normally 2.
 
 ## Telegram bot
 
-The bot works only in the league's Telegram group. It runs 5 times a day, at 09:00, 12:00, 15:00, 18:00 and 21:00 IST, as a GitHub Actions job (`bot/bot.mjs`).
+The bot works only in the league's Telegram group, and only for active seasons where a host turns it on under **Setup → Telegram bot** (off by default, and reset to off automatically when a season completes). It runs 4 times a day, at 09:00, 13:00, 17:00 and 21:00 IST, as a GitHub Actions job (`bot/bot.mjs`).
 
 On the two playing days of the round in progress, each run:
 
-1. Posts the scorecard: every match, board results so far and the match score. One scorecard per run. The 09:00 run on the day after day 2 posts it again only if it recorded new results.
-2. Posts "Starting within 3 hours": games with an agreed time in the next 3 hours. It tags each player with their Telegram username (their name if they have none). It does not tag players whose game already has a result, and it reminds each game once.
-3. Reads the group messages of those two days (and later messages while a playoff tiebreak is open) for Lichess game links (e.g. `https://lichess.org/abcd1234`), fetches the game from Lichess, matches the players to an open board or tiebreak game, checks colours, time control and playing-day window, and records the result through the verified RPC.
+1. Posts the scorecard at 09:00, 17:00 and 21:00 IST: every match, board results so far and the match score (09:00 Day 1 posts full fixtures with player tags; 09:00 Day 2 highlights overnight updates and pending games; 13:00 IST skips the scorecard and posts upcoming windows only). The 09:00 run on the day after day 2 posts it again only if it recorded new results.
+2. Posts "Starting within 4 hours": games with an agreed time in the next 4 hours (240 minutes). At 17:00 and 21:00 IST it also tags overdue scheduled games that passed without a result, and on Day 2 at 21:00 IST it sends a final reminder for the 23:00 IST cutoff. It tags each player with their Telegram username (their name if they have none), skips finished games, and reminds each upcoming window once.
+3. Reads the group messages of those two days (and later messages while a playoff tiebreak is open) for Lichess game links (e.g. `https://lichess.org/abcd1234`), fetches the game from Lichess, matches the players to an open board or tiebreak game, checks colours, time control and playing-day 1/2 IST window, and records the result through the verified RPC.
 4. Replies `Recorded: …` for each saved result, or explains why a link did not match. Text scores without a link receive a reply asking for the Lichess game link; unknown Telegram senders are asked to link their Telegram username.
 
 Verified results show a Lichess check mark in the app. Hosts record forfeits, swapped colours, both-absent games and disrupted games directly in the app; the bot never overwrites a host result or changes closed rounds.
@@ -104,12 +104,12 @@ Use a shared hosts' email address for every account, not a personal one.
 ### 1. Supabase
 
 1. Create a project at https://supabase.com (free plan). Region: Mumbai (`ap-south-1`).
-2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and run it. A project that already has an older schema runs only the new files in `supabase/migrations/`, in number order.
+2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and run it. A project that already has an older schema runs only the new files in `supabase/migrations/`, in number order (for Season 1 alignment, apply `027_season1_alignment.sql` and redeploy Edge Function `report-result` so updated balanced `board_points` and play-day 1/2 checks go live).
 3. In the SQL Editor, add each host's sign-in email:
    ```sql
    insert into hosts (email) values ('hosts-email@example.com');
    ```
-4. Open **Authentication → URL Configuration**. Set **Site URL** to `https://knightoutpost.github.io/spl-league-desk/`. Add the same address under **Redirect URLs**.
+4. Open **Authentication → Providers → Email** and ensure **Email** sign-up/password login and **Confirm email** are enabled (magic link login is replaced by email + password sign-up/sign-in and email password-reset links). Then open **Authentication → URL Configuration**, set **Site URL** to `https://knightoutpost.github.io/spl-league-desk/`, and add the same address under **Redirect URLs**.
 5. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key into `js/config.js`.
 
 The anon key is public by design. Row level security in `schema.sql` protects the data. The **service_role** key is secret: put it only in GitHub secrets, never in a file.
@@ -209,12 +209,12 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `js/data.js` | Supabase store and the browser-only demo store |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering; 019 adds team renames; 020 locks playoff board points; 021 adds the Chess.com roster column; 022 adds Lichess-verified board results; 023 adds Lichess-verified tiebreaks; 024 balances playoff colours by board points; 025 adds host-marked disruption claims; 026 locks playoff format settings |
-| `supabase/functions/` | Edge Function `report-result` and shared Lichess game verification + fetcher with timeout and `429` retry |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering; 019 adds team renames; 020 locks playoff board points; 021 adds the Chess.com roster column; 022 adds Lichess-verified board results; 023 adds Lichess-verified tiebreaks; 024 balances playoff colours by board points; 025 adds host-marked disruption claims; 026 locks playoff format settings; 027 adds entrant-list privacy, S-tier/base-price/bulk seeding overrides, default `league_boards = max(4, team_size - 2)`, balanced White/Black league points, `jokersOff` when all players play, and `seasons.bot_enabled` start/stop control |
+| `supabase/functions/` | Edge Function `report-result` and shared Lichess game verification (play-day 1/2 IST check + balanced `board_points` support) + fetcher with timeout and `429` retry |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |
 | `tests/` | Rules, bot and database tests |
-| `.github/workflows/telegram-bot.yml` | Runs the bot at 09:00, 12:00, 15:00, 18:00 and 21:00 IST |
+| `.github/workflows/telegram-bot.yml` | Runs the bot at 09:00, 13:00, 17:00 and 21:00 IST |
 | `.github/workflows/keepalive.yml` | Keeps the free Supabase project awake |
 
 ## Playoffs and disruption claims

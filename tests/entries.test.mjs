@@ -88,14 +88,21 @@ ok('54: positions 49-54 pending, offer 1 team', (await statuses()).slice(48).eve
 await join(55); await join(56); await same(56, 'user example');
 { const s = await statuses(); ok('56: 48 in, 6 pending, 2 waiting (user example)', s.filter(x => x === 'in').length === 48 && s.filter(x => x === 'pending').length === 6 && s.slice(54).every(x => x === 'waiting')); }
 
-// ---- my_entry and entry_list
+// ---- my_entry and entry_list (027 privacy: anon denied, non-host masked to name + entered_at + is_me, host full)
 await as(em(56));
 { const m = (await q('select * from my_entry($1)', [sid]))[0]; ok('my_entry: position 56, waiting', m.pos === 56 && m.status === 'waiting' && !m.withdrawn); }
 await anon();
+await expectErr('anon cannot call entry_list', 'select * from entry_list($1)', [sid], /permission denied/);
+await as(em(56));
 { const rows = await q('select * from entry_list($1)', [sid]);
-  ok('entry_list works without sign-in: 56 rows', rows.length === 56);
-  ok('entry_list has no email or Telegram', !Object.keys(rows[0]).some(k => /mail|telegram/.test(k)));
-  ok('entry_list shows the captain volunteer flag', rows.find(r => r.lichess === 'p01').captain_volunteer === true); }
+  ok('signed-in player sees 56 entry_list rows', rows.length === 56);
+  ok('non-host entry_list shows name, entered_at and is_me only',
+    rows.every(r => r.name && r.entered_at && r.pos === null && r.person_id === null && r.lichess === null && r.captain_volunteer === null && r.host_volunteer === null && r.status === null)
+    && rows.filter(r => r.is_me).length === 1); }
+await as(SH);
+{ const rows = await q('select * from entry_list($1)', [sid]);
+  ok('host entry_list has all columns including lichess and captain_volunteer', rows.length === 56 && rows.find(r => r.lichess === 'p01')?.captain_volunteer === true);
+  ok('entry_list has no email or Telegram', !Object.keys(rows[0]).some(k => /mail|telegram/.test(k))); }
 await anon();
 ok('anon reads no season_entries rows directly', await one('select count(*)::int from season_entries') === 0);
 await as(em(3));
