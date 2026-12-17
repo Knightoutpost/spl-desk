@@ -218,8 +218,8 @@ table.tg tr.mine td { background: var(--sq); }
 table.tg tr.ovrow td { white-space: normal; background: var(--sq); }
 table.tg.compact { table-layout: fixed; }
 table.tg.compact th, table.tg.compact td { white-space: normal; overflow-wrap: anywhere; }
-table.tg.compact th:first-child { width: 2.4em; }
-table.tg.compact th:last-child { width: 3.6em; }
+table.tg.compact th:first-child { width: 2.6em; white-space: nowrap; }
+table.tg.compact th:last-child { width: 4.8em; white-space: nowrap; }
 table.tg.compact tr.ag td { padding-top: 0; font-size: 13px; }
 table.tg.compact tr:has(+ tr.ag) td { border-bottom: 0; }
 details.mygame, details.captools { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; background: var(--card); }

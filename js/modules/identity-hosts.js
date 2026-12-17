@@ -5,7 +5,7 @@ import { act, href, leavePend, render, confirmTwice } from './ui-shell.js';
 
 export async function loadVice() {
   setVV({});
-  if (!me || LG.season.status === 'completed') return;
+  if (!me || !LG || LG.season.status === 'completed') return;
   const mine = LG.teams.filter(T => me.isAdmin || T.captainId === me.personId || T.viceId === me.personId || T.players.some(p => p.id === me.personId && p.left == null));
   try { await Promise.all(mine.map(async T => { VV[T.id] = await store.viceVolunteers(T.id); })); } catch { /* migration 018 is not applied yet: no box */ }
 }
@@ -19,7 +19,7 @@ export function viceBox(t) {
   if (isVice) b += (vv.length ? `<p class="sub">Volunteers: ${vv.map(v => esc(v.name)).join(', ')}</p>` : '<p class="note">No volunteers.</p>') + `<div class="row"><button class="ghost"${tm} data-act="vicestep">Step down</button></div>`;
   if (isCap || me.isAdmin) {
     b += vv.length ? `<ul>${vv.map(v => `<li>${esc(v.name)} <button class="ghost sm"${tm} data-act="vicego" data-id="${esc(v.person_id)}">Confirm</button></li>`).join('')}</ul>` : '<p class="note">No volunteers.</p>';
-    b += `<div class="row"><select aria-label="Name vice-captain"><option value="">Choose player</option>${T.players.filter(p => p.left == null && p.id !== T.captainId && p.id !== T.viceId).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button${tm} data-act="vicename">Name vice-captain</button>${vp ? `<button class="ghost"${tm} data-act="viceclear">Clear</button>` : ''}</div>`;
+    b += `<div class="row"><select aria-label="Name vice-captain"><option value="">Choose player</option>${T.players.filter(p => p.left == null && p.id !== T.captainId && p.id !== T.viceId && !p.isHost).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button${tm} data-act="vicename">Name vice-captain</button>${vp ? `<button class="ghost"${tm} data-act="viceclear">Clear</button>` : ''}</div>`;
   }
   return `<div class="card vice"><h3>Vice-captain</h3>${b}</div>`;
 }

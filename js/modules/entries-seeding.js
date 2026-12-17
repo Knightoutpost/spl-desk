@@ -25,6 +25,7 @@ export const rulesHash = () => sha256Hex(seasonRulesMd() + '\n' + auctionMd());
 export async function loadEntries() {
   setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
   setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
+  if (!LG) return;
   const s = LG.season;
   if (s.status === 'completed') return;
   try {
@@ -83,6 +84,7 @@ export function entryForm(mine) {
 
 // Home card: join while entries are open; own place and status afterwards.
 export function entriesCard() {
+  if (!LG) return '';
   const s = LG.season;
   if (s.status !== 'setup') return '';
   const open = entriesOpen(), closed = entriesClosedNow(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
@@ -109,7 +111,7 @@ export function entriesCard() {
 
 // Entrant list: hidden when signed out. Signed-in non-hosts see Name and registration date/time (IST) only; hosts see all columns.
 export function entrantList() {
-  if (!me || !EN.list.length) return '';
+  if (!me || !LG || !EN.list.length) return '';
   const s = LG.season;
   if (!me.isAdmin) {
     return `<details data-k="entrants"${ui.open.entrants ? ' open' : ''}><summary><b>Entrants · ${esc(s.name)} (${EN.list.length})</b></summary>
@@ -336,7 +338,7 @@ export function seedLogHtml() {
 
 // More → Seasons: read only for everyone, also signed out.
 export function seedPublic() {
-  if (LG.season.status !== 'setup' || !SD.table.length) return '';
+  if (!LG || LG.season.status !== 'setup' || !SD.table.length) return '';
   const s = LG.season;
   return `<details data-k="seeding"${ui.open.seeding ? ' open' : ''}><summary><b>Seeding · ${esc(s.name)}</b></summary>
     <p class="sub">${seedFrozen() ? `Ratings frozen ${esc(istTime(s.seedFrozenAt))} IST.` : 'Ratings are not frozen yet: the numbers can still change.'}</p>${offsetsLine()}${seedTableHtml(false)}
@@ -345,6 +347,7 @@ export function seedPublic() {
 
 // Home: a player who is asked to captain answers here.
 export function captainCard() {
+  if (!LG) return '';
   const r = LG.season.status === 'setup' ? SD.table.find(x => x.is_me) : null, s = LG.season;
   if (!r || !['asked', 'yes'].includes(r.captain_pick)) return '';
   const info = `Your rank is ${r.rank}, pot ${r.pot}, base price ${lakh(r.base_price)}. A captain's base price comes out of his wallet.`;

@@ -2,7 +2,7 @@
 import * as R from '../rules.js';
 import { sanitizeHtml, isHtmlRules } from '../sanitize.js';
 import { guideHtml } from '../guide.js';
-import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setAU } from './state.js';
+import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setAU } from './state.js';
 import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural } from './core.js';
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
@@ -37,7 +37,16 @@ export async function act(fn, okMsg) {
 export async function reload() {
   setSeasons(await store.listSeasons());
   let s = seasons.find(x => x.slug === ui.slug) || seasons.find(x => x.status === 'active') || seasons[0];
-  if (!s) { setS(null); if (me) me.isAdmin = !!me.allSeasons; return; }
+  if (!s) {
+    setLG(null);
+    setS(null);
+    setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
+    setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
+    setVV({});
+    setAU({ st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null });
+    if (me) me.isAdmin = !!me.allSeasons;
+    return;
+  }
   if (LG?.season.id !== s.id) { ui.r = -1; ui.draft = {}; }
   ui.slug = s.slug;
   setLG(await store.loadSeason(s.id));

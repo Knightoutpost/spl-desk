@@ -27,12 +27,13 @@ export function buildState(rows) {
   // Team renames (migration 019), oldest first: { at, from, to, by, byCaptain }.
   [...(rows.renames || [])].sort((a, b) => a.id - b.id).forEach(x => { const t = tIdx[x.team_id];
     if (t != null) teams[t].renames.push({ at: x.at, from: x.old_name, to: x.new_name, by: x.by_name, byCaptain: !!x.by_captain }); });
+  const hostIds = new Set((rows.hostIds || []).map(x => (typeof x === 'string' ? x : x.person_id)));
   const pm = {};
   rows.players.forEach(sp => {
     const t = tIdx[sp.team_id];
     if (t == null) return;
     const p = { id: sp.person.id, name: sp.person.name, li: sp.person.lichess, cc: sp.person.chesscom || '', pot: sp.pot, rating: sp.rating ?? null,
-      left: sp.left_round ?? null, reason: sp.left_reason || null, joined: sp.joined_round ?? null };
+      left: sp.left_round ?? null, reason: sp.left_reason || null, joined: sp.joined_round ?? null, isHost: hostIds.has(sp.person.id) };
     teams[t].players.push(p);
     pm[p.id] = { ...p, t };
   });
@@ -241,7 +242,7 @@ export async function supabaseStore(url, key) {
     },
     async loadSeason(id) {
       const season = ok(await sb.from('seasons').select('*').eq('id', id).single());
-      const [teams, players, fixtures, bonus, rounds, replacements, renames] = await Promise.all([
+      const [teams, players, fixtures, bonus, rounds, replacements, renames, hostIds] = await Promise.all([
         sb.from('teams').select('*').eq('season_id', id).then(ok),
         sb.from('season_players').select('team_id,pot,left_round,left_reason,joined_round,rating,rating_at,person:people(id,name,lichess,chesscom)').eq('season_id', id).then(ok),
         sb.from('fixtures').select('*').eq('season_id', id).then(ok),
@@ -250,6 +251,8 @@ export async function supabaseStore(url, key) {
         sb.from('replacements').select('*').eq('season_id', id).order('id').then(ok),
         // Migration 019 may not be applied yet: no rename log then.
         sb.from('team_renames').select('*').eq('season_id', id).order('id').then(r => (r.error ? [] : r.data || [])),
+        // Migration 029 may not be applied yet or caller is anonymous: empty host ID list then.
+        sb.rpc('season_host_ids', { p_season: id }).then(r => (r.error ? [] : r.data || [])),
       ]);
       const ids = fixtures.map(f => f.id);
       const [submitted, lineups, substitutions, results, slots, tiebreaks, destiny] = await Promise.all([
@@ -261,7 +264,7 @@ export async function supabaseStore(url, key) {
         inFx(sb.from('tiebreaks').select('*'), ids).then(ok),
         inFx(sb.from('destiny_swaps').select('*'), ids).order('id').then(ok),
       ]);
-      return buildState({ season, teams, players, fixtures, rounds, submitted, lineups, substitutions, results, slots, bonus, tiebreaks, destiny, replacements, renames });
+      return buildState({ season, teams, players, fixtures, rounds, submitted, lineups, substitutions, results, slots, bonus, tiebreaks, destiny, replacements, renames, hostIds });
     },
     async submitLineup(fixture, team, boards) { ok(await sb.rpc('submit_lineup', { p_fixture: fixture, p_team: team, p_boards: boards })); },
     async substitute(fixture, team, board, inId) { ok(await sb.rpc('make_substitution', { p_fixture: fixture, p_team: team, p_board: board, p_in: inId })); },
@@ -826,6 +829,7 @@ export function demoStore() {
         destiny: db.destiny_swaps.filter(x => ids.has(x.fixture_id) && visible(x.fixture_id, x.team_id)),
         replacements: db.replacements.filter(x => x.season_id === id),
         renames: db.team_renames.filter(x => x.season_id === id),
+        hostIds: actAs === 'guest' ? [] : [...new Set(db.season_players.filter(x => x.season_id === id && personHosts(id, x.person_id)).map(x => x.person_id))],
       });
     },
     async submitLineup(fid, team, boards) {
@@ -1253,11 +1257,14 @@ export function demoStore() {
     },
     async setCaptains(teamId, captain, vice) {
       needAdmin();
+      const t = db.teams.find(x => x.id === teamId);
       const here = id => db.season_players.some(x => x.team_id === teamId && x.person_id === id && x.left_round == null);
       if (captain && !here(captain)) fail('The captain must be a player on the team. A player who left cannot be captain.');
       if (vice && !here(vice)) fail('The vice-captain must be a player on the team. A player who left cannot be vice-captain.');
       if (vice && vice === captain) fail('The captain and the vice-captain must be two different players.');
-      Object.assign(db.teams.find(x => x.id === teamId), { captain_id: captain || null, vice_captain_id: vice || null }); save();
+      if (captain && personHosts(t.season_id, captain)) fail('A host or organizer cannot be a captain.');
+      if (vice && personHosts(t.season_id, vice)) fail('A host or organizer cannot be a vice-captain.');
+      Object.assign(t, { captain_id: captain || null, vice_captain_id: vice || null }); save();
     },
     // Vice-captain volunteering, same rules and texts as migration 018. A confirmed volunteer's row is deleted;
     // the row of a player who left stays and the list ignores it.
