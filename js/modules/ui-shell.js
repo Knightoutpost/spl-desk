@@ -103,7 +103,7 @@ export function header() {
   const mt = me && S ? myTeam() : null, capT = me && S ? S.teams.find(T => me.captainOf.includes(T.id)) : null;
   const role = !me ? 'Visitor' : me.allSeasons ? 'Organizer' : me.isAdmin ? 'Host' : capT ? (capT.captainId === me.personId ? 'Captain' : 'Vice-captain') : me.personId ? 'Player' : '';
   const sub = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name, role].filter(Boolean).map(esc).join(' · ');
-  $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">SPL League Desk</a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
+  $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">SPL Desk</a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
   $('#nav').innerHTML = GROUPS.map(g => {
     const on = g.views.includes(ui.view);
     const dot = g.k === 'more' && live ? '<span class="nav-live" aria-hidden="true"></span><span class="vh"> (Live auction)</span>' : '';
@@ -526,20 +526,20 @@ export function render(fkIn) {
   header();
   if (ui.resetPw) {
     $('#app').innerHTML = vResetPassword();
-    document.title = 'Set a new password · SPL League Desk';
+    document.title = 'Set a new password · SPL Desk';
     restoreFocus(fk); toast(); return;
   }
   const needReg = !!me && !me.personId && !me.isAdmin;
   if (ui.reg || needReg) {
     $('#app').innerHTML = vRegister();
-    document.title = `${me ? 'Complete your registration' : 'Register as a player'} · SPL League Desk`;
+    document.title = `${me ? 'Complete your registration' : 'Register as a player'} · SPL Desk`;
     restoreFocus(fk); toast(); return;
   }
   const body = !S
     ? `<section class="band home">${aboutCard()}${regClosedCard()}<h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? 'Create the first season: More → Seasons.' : 'A host has not created a season yet.'}</p></section>${ui.view === 'seasons' ? vSeasons() : ui.view === 'guide' ? vGuide() : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>` : ''}`
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = screenHead() + (S ? groupSwitch() : '') + body;
-  document.title = `${screenTitle()} · SPL League Desk`;
+  document.title = `${screenTitle()} · SPL Desk`;
   reapplyPend();
   restoreFocus(fk);
   toast();

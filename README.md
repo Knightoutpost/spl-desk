@@ -109,23 +109,23 @@ Use a shared hosts' email address for every account, not a personal one.
    ```sql
    insert into hosts (email) values ('hosts-email@example.com');
    ```
-4. Open **Authentication → Providers → Email** and ensure **Email** sign-up/password login and **Confirm email** are enabled (magic link login is replaced by email + password sign-up/sign-in and email password-reset links). Then open **Authentication → URL Configuration**, set **Site URL** to `https://knightoutpost.github.io/spl-league-desk/`, and add the same address under **Redirect URLs**.
+4. Open **Authentication → Providers → Email** and ensure **Email** sign-up/password login and **Confirm email** are enabled (magic link login is replaced by email + password sign-up/sign-in and email password-reset links). Then open **Authentication → URL Configuration**, set **Site URL** to `https://knightoutpost.github.io/spl-desk/`, and add the same address under **Redirect URLs**.
 5. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key into `js/config.js`.
 
 The anon key is public by design. Row level security in `schema.sql` protects the data. The **service_role** key is secret: put it only in GitHub secrets, never in a file.
 
 ### 2. GitHub Pages
 
-1. Sign in to GitHub as `Knightoutpost`. Create a public repository named `spl-league-desk` with no README.
+1. Sign in to GitHub as `Knightoutpost`. Create a public repository named `spl-desk` with no README.
 2. Push this folder:
    ```powershell
-   git remote add origin https://github.com/Knightoutpost/spl-league-desk.git
+   git remote add origin https://github.com/Knightoutpost/spl-desk.git
    ```
    ```powershell
    git push -u origin main
    ```
 3. In the repository, open **Settings → Pages**. Source: **Deploy from a branch**, branch `main`, folder `/ (root)`.
-4. After about one minute the app is at https://knightoutpost.github.io/spl-league-desk/.
+4. After about one minute the app is at https://knightoutpost.github.io/spl-desk/.
 
 ### 3. Telegram bot
 

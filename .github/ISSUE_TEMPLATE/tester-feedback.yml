@@ -1,5 +1,5 @@
 name: Tester feedback
-description: Report a problem or an idea from testing SPL League Desk.
+description: Report a problem or an idea from testing SPL Desk.
 labels: ["tester-feedback", "needs-triage"]
 body:
   - type: markdown

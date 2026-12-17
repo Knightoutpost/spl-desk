@@ -1,4 +1,4 @@
--- SPL League Desk: database schema for Supabase (Postgres 15+).
+-- SPL Desk: database schema for Supabase (Postgres 15+).
 -- Run once in Supabase > SQL Editor on an empty project.
 -- Then add the first host:
 --   insert into hosts (email) values ('hosts-email@example.com');

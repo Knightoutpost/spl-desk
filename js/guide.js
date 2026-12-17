@@ -2,7 +2,7 @@
 const PLAYERS = `
 <h3>Sign in</h3>
 <ol>
-<li>Open https://knightoutpost.github.io/spl-league-desk/.</li>
+<li>Open https://knightoutpost.github.io/spl-desk/.</li>
 <li>Type your email and password, then select <b>Sign in</b>.</li>
 <li>If you forgot your password, select <b>Forgot password?</b> to get a password reset email link and set a new password.</li>
 <li>If you are new, select <b>New player? Register</b>. Enter your name, email, a password (at least 8 characters), Lichess ID and Chess.com ID. The Telegram username is optional.</li>
@@ -227,7 +227,7 @@ const HOSTS = `
 
 export function guideHtml(role, tc = '10+5') {
   const open = (r) => (role === r || (role !== 'captain' && role !== 'host' && r === 'player') ? ' open' : '');
-  return `<p class="sub">SPL League Desk manages lineups, time slots and results for the chess league. Open it at https://knightoutpost.github.io/spl-league-desk/.</p>
+  return `<p class="sub">SPL Desk manages lineups, time slots and results for the chess league. Open it at https://knightoutpost.github.io/spl-desk/.</p>
 <p class="sub">Five buttons: <b>Home</b> (your tasks and deadlines), <b>My team</b> (your team's games, your game, captain tools), <b>Fixtures</b> (League, Mock rounds, Playoffs), <b>Table</b> (Teams, Players, Board coverage), <b>More</b> (Rules, Guide, Seasons, Setup for hosts).</p>
 <details${open('player')}><summary><b>Players</b></summary>${PLAYERS.replace('{TC}', tc)}</details>
 <details${open('captain')}><summary><b>Captains</b></summary>${CAPTAINS}</details>

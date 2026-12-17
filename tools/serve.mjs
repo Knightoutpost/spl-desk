@@ -23,4 +23,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('Not found');
   }
-}).listen(port, () => console.log(`SPL League Desk on http://localhost:${port}`));
+}).listen(port, () => console.log(`SPL Desk on http://localhost:${port}`));
