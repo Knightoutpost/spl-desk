@@ -5,7 +5,7 @@ const PLAYERS = `
 <li>Open https://knightoutpost.github.io/spl-desk/.</li>
 <li>Type your email and password, then select <b>Sign in</b>.</li>
 <li>If you forgot your password, select <b>Forgot password?</b> to get a password reset email link and set a new password.</li>
-<li>If you are new, select <b>New player? Register</b>. Enter your name, email, a password (at least 8 characters), Lichess ID and Chess.com ID. The Telegram username is optional.</li>
+<li>If you are new, select <b>New player? Register</b>. Enter your name, email, a password (at least 8 characters) and Lichess ID. The Chess.com ID and the Telegram username are optional.</li>
 <li>If email verification is enabled, open the confirmation link in your email before signing in.</li>
 </ol>
 <h3>Play your game</h3>
@@ -120,7 +120,8 @@ const CAPTAINS = `
 const HOSTS = `
 <h3>First sign-in</h3>
 <ol>
-<li>Sign in with the email in the hosts list and your password (or use <b>Forgot password?</b> on the sign-in bar to set one).</li>
+<li>Being in the hosts list does not create a login. If you have never registered, select <b>New player? Register</b> with the email in the hosts list, then open the confirmation link.</li>
+<li>Sign in with that email and your password. <b>Forgot password?</b> works only after you register.</li>
 </ol>
 <h3>Organizers and season hosts</h3>
 <ul>

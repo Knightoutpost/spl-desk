@@ -35,7 +35,7 @@ export function vHosts() {
   ${me.allSeasons && seasons.length ? `<form class="row" data-form="addhost"><input type="email" name="email" required placeholder="new.host@example.com" aria-label="New host email"><select name="season" aria-label="Season of the new host">${seasons.filter(x => x.status !== 'completed').map(x => `<option value="${x.id}"${x.id === cur ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select><button>Add season host</button></form>` : ''}`;
 }
 
-// Registration: name, email, password, Lichess ID, Chess.com ID, Telegram username (optional).
+// Registration: name, email, password, Lichess ID, Chess.com ID (optional), Telegram username (optional).
 // Each Lichess ID and Chess.com ID can belong to one email address only.
 export function vRegister() {
   const done = !!me, d = me?.pending || {};
@@ -47,7 +47,7 @@ export function vRegister() {
     ${done ? `<label class="fld">Email<input value="${esc(me.email)}" disabled></label>` : '<label class="fld">Email<input name="email" type="email" required autocomplete="email"></label>'}
     ${done ? '' : '<label class="fld">Password (at least 8 characters)<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><label class="fld">Confirm password<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>'}
     <label class="fld">Lichess ID<input name="lichess" required pattern="[A-Za-z0-9_\\-]{2,30}" value="${esc(d.lichess || '')}"></label>
-    <label class="fld">Chess.com ID<input name="chesscom" required pattern="[A-Za-z0-9_\\-]{3,25}" value="${esc(d.chesscom || '')}"></label>
+    <label class="fld">Chess.com ID (optional)<input name="chesscom" pattern="[A-Za-z0-9_\\-]{3,25}" value="${esc(d.chesscom || '')}"></label>
     <label class="fld">Telegram username (for reminders in the group, optional)<input name="telegram" pattern="@?[A-Za-z0-9_]{3,32}" placeholder="@username" value="${esc(d.telegram || '')}"></label>
     <div class="row"><button>${done ? 'Save my registration' : 'Create account'}</button>${done ? '' : '<button type="button" class="ghost" data-act="register-cancel">Cancel</button>'}</div>
   </form></section>`;
@@ -94,7 +94,7 @@ export async function click(a, el, e) {
 // Form submits of this module (one "if" per data-form).
 export function submit(k, form, v, e) {
   if (k === 'register') {
-    const r = { name: v.name.trim(), email: (v.email || me?.email || '').trim().toLowerCase(), lichess: v.lichess.trim(), chesscom: v.chesscom.trim(), telegram: (v.telegram || '').trim() };
+    const r = { name: v.name.trim(), email: (v.email || me?.email || '').trim().toLowerCase(), lichess: v.lichess.trim(), chesscom: (v.chesscom || '').trim(), telegram: (v.telegram || '').trim() };
     if (me) return act(async () => { await store.registerMe(r); setMe(await store.me()); ui.reg = false; }, 'Registration saved.');
     if ((v.password || '').length < 8) { say('Choose a password of at least 8 characters.', true); return; }
     if (v.password !== v.confirm) { say('Passwords do not match.', true); return; }
@@ -117,7 +117,7 @@ export function submit(k, form, v, e) {
   }
   if (k === 'addhost') return act(async () => { await store.addHost(v.email, v.season); setHosts(await store.listHosts()); }, 'Season host added. They get host rights in that season when they sign in with that email.');
   if (k === 'signin') return act(async () => { await store.signIn(v.email.trim(), v.password); ui.signin = false; ui.forgotPw = false; setMe(await store.me()); }, 'Signed in.');
-  if (k === 'forgotpw') return act(async () => { await store.resetPassword(v.email.trim()); ui.forgotPw = false; }, 'If an account matches that email, a password reset link has been sent.');
+  if (k === 'forgotpw') return act(async () => { await store.resetPassword(v.email.trim()); ui.forgotPw = false; }, 'If an account matches that email, a password reset link has been sent. No email? You may have no account yet: select New player? Register first.');
   if (k === 'resetpw') {
     if ((v.password || '').length < 8) { say('Choose a password of at least 8 characters.', true); return; }
     if (v.password !== v.confirm) { say('Passwords do not match.', true); return; }

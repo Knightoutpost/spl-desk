@@ -100,7 +100,7 @@ export function header() {
     : '';
   const signinBar = !store.demo && !me && ui.signinOpen
     ? `<div id="signin-bar" class="band hd-sub">${ui.forgotPw
-      ? `<form class="who hd-signin" data-form="forgotpw"><input type="email" name="email" required placeholder="Your email" aria-label="Email" autocomplete="email"><button class="sm">Send password reset link</button><button type="button" class="ghost sm" data-act="forgottoggle">Back to sign in</button></form>`
+      ? `<form class="who hd-signin" data-form="forgotpw"><input type="email" name="email" required placeholder="Your email" aria-label="Email" autocomplete="email"><button class="sm">Send password reset link</button><button type="button" class="ghost sm" data-act="forgottoggle">Back to sign in</button><span class="note">Reset works only for a registered email. Hosts list entry is not an account: register first.</span></form>`
       : `<form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="sm">Sign in</button><button type="button" class="ghost sm" data-act="forgottoggle">Forgot password?</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`}</div>`
     : '';
   const liveBar = live
