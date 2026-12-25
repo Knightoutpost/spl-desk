@@ -103,7 +103,7 @@ export function header() {
       ? `<form class="who hd-signin" data-form="forgotpw"><input type="email" name="email" required placeholder="Your email" aria-label="Email" autocomplete="email"><button class="sm">Send password reset link</button><button type="button" class="ghost sm" data-act="forgottoggle">Back to sign in</button><span class="note">Reset works only for a registered email. Hosts list entry is not an account: register first.</span></form>`
       : `<form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="sm">Sign in</button><button type="button" class="ghost sm" data-act="forgottoggle">Forgot password?</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`}</div>`
     : '';
-  const liveBar = live
+  const liveBar = live && ui.view !== 'auction'   // the auction page itself needs no live link (mobile review: space above the lot)
     ? `<div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div>`
     : '';
   const sel = seasons.length
@@ -263,6 +263,7 @@ export function defaultRules() {
   const sec = (h, items) => `## ${h}\n${items.map(x => '- ' + x).join('\n')}\n\n`;
   return `  ${sec('Format', [
     `All games are rated ${s.timeControl} on Lichess (${tcText(s.timeControl)}). Each player keeps the same Lichess account for the whole tournament.`,
+    'Every game follows the FIDE Laws of Chess, unless these rules name a special format for the season (for example, no castling, or opposite-side castling required). Where these rules and the FIDE Laws differ, these rules apply.',
     `Each team has ${size} players: ${size / 2} from Pools A/B and ${size / 2} from Pools C/D.`,
     `With ${N} teams there are ${RN} league rounds. ${legsText(s.legs)}${s.legs === 2 ? ' The second leg repeats the first leg with home and away swapped.' : ''}`,
     ...(N % 2 ? [`With an odd number of teams, one team rests in each round (a bye). Each team rests once in each leg and plays ${M} league matches. A rest scores nothing: no match points, no board points, no change in the table. A rest counts as no lineup, so a lineup owed after the Joker carries to the team's next match.`] : []),

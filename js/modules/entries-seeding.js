@@ -388,10 +388,11 @@ export function seedBox() {
     <label class="fld">S-tier players in Pot A (count, 0 = none)<input name="stier" type="number" min="0" step="1" inputmode="numeric" value="${s.sTierCount ?? 0}"${dis}></label>
     <div class="bands"><p class="sub">Base price by rank. The last row covers every rank that is left. Prices in lakh (8 = 8,00,000).</p>${bandRows}
       <div class="row"><button type="button" class="ghost sm" data-act="seedbandadd"${dis}>Add band</button><button type="button" class="ghost sm" data-act="seedbanddel"${dis}${bands.length < 2 ? ' disabled' : ''}>Remove band</button></div></div>
-    <label class="fld">Purse per team (lakh; only to suggest a split)<input name="purse" type="number" min="0" step="0.25" inputmode="decimal"${dis}></label>
-    <div class="row"><button type="button" class="ghost sm" data-act="seedsuggest"${dis}>Suggest split</button></div>
+    <label class="fld">Purse per team (lakh)<input name="purse" type="number" min="0" step="0.25" inputmode="decimal" value="${s.walletAb == null || s.walletCd == null ? '' : w(s.walletAb + s.walletCd)}"${dis}></label>
     <label class="fld">Wallet A/B (lakh)<input name="wab" type="number" min="0" step="0.25" inputmode="decimal" value="${w(s.walletAb)}"${dis}></label>
-    <label class="fld">Wallet C/D (lakh)<input name="wcd" type="number" min="0" step="0.25" inputmode="decimal" value="${w(s.walletCd)}"${dis}></label>
+    <label class="fld">Wallet C/D (lakh) = purse − wallet A/B<input name="wcd" type="number" readonly tabindex="-1" value="${w(s.walletCd)}"></label>
+    <div class="row"><button type="button" class="ghost sm" data-act="seedsuggest"${dis}>Suggest split</button></div>
+    <p class="note">You choose the purse and the split. The two wallets always add up to the purse. Suggest split divides the purse in proportion to the base prices of each group.</p>
     <div class="row"><button${dis}>Save pots, prices and wallets</button></div></form>
   <h4>Teams at the auction start</h4>${seedTeamsHtml()}
   <h4>Start check</h4>${seedCheckHtml()}
@@ -520,7 +521,11 @@ export function submit(k, form, v, e) {
     const bands = readBands(form);
     if (bands.some(([to, p]) => (to !== null && !Number.isFinite(to)) || !Number.isFinite(p))) { say('Fill in every rank and price of the bands.', true); return render(); }
     const wal = x => (x === '' || x == null ? null : Math.round(+x * 1e5));
+    const purse = wal(v.purse), wab = wal(v.wab);
+    if ((purse == null) !== (wab == null)) { say('Enter both the purse and wallet A/B, or leave both empty.', true); return render(); }
+    if (purse != null && wab > purse) { say('Wallet A/B cannot be more than the purse.', true); return render(); }
+    const wcd = purse == null ? null : purse - wab;   // the wallets always add up to the purse
     const sTier = v.stier === '' || v.stier == null ? null : Math.max(0, Math.round(+v.stier));
-    return act(async () => { await store.seedSettings(LG.season.id, pots, bands.map(([to, p]) => [to, Math.round(p * 1e5)]), wal(v.wab), wal(v.wcd), sTier); ui.bands = null; }, 'Pots, prices and wallets saved.');
+    return act(async () => { await store.seedSettings(LG.season.id, pots, bands.map(([to, p]) => [to, Math.round(p * 1e5)]), wab, wcd, sTier); ui.bands = null; }, 'Pots, prices and wallets saved.');
   }
 }

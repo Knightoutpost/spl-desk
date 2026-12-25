@@ -21,8 +21,10 @@ export const AUCTION = [
   'Spill-over: when a group is full, the rest of that wallet moves to the other wallet.',
   'Round 2 offers the lots that had no bid.',
   'Then a pick round runs: 60 seconds per pick. After that the app picks the cheapest legal player. When only one team can take a player, the app sells him to that team.',
+  'A host opens each lot with Next player. The clock starts when the player comes up.',
   'A host can pause the auction and undo the last sale before the next lot. The app logs the reason.',
   'Every bid is in a public log.',
+  'A note on going unsold: SPL is a team event. Captains build balanced squads within two wallets, so a strong player can go without a bid in the early rounds. It says nothing about the player. Every player who is in the auction joins a team by the end, in Round 2 or the pick round.',
 ];
 export const auctionMd = () => '## Auction\n' + AUCTION.map(x => '- ' + x).join('\n');
 export const auctionHtml = () => rulesHtml(auctionMd());
@@ -154,12 +156,14 @@ export const cd = t => `<span class="cd" data-cd="${Date.parse(t)}">…</span>`;
 export function auHost() {
   if (!me?.isAdmin) return '';
   const a = AU.st.auction, canUndo = ['live', 'paused'].includes(a.status) && a.phase !== 'pick' && a.lot_state === 'closed' && a.lot_result === 'sold';
-  const btns = a.status === 'ready' ? '<button data-act="aucstart">Start auction</button>' : a.status === 'live' ? '<button data-act="aucpause" data-on="1">Pause</button>'
-    : a.status === 'paused' ? '<button data-act="aucpause" data-on="0">Resume</button>' : '';
+  const btns = (auCanNext(a) ? `<button class="nextb" data-act="aucnext" data-lot="${a.lot_no}">Next player</button>` : '')
+    + (a.status === 'ready' ? '<button data-act="aucstart">Start auction</button>' : a.status === 'live' ? '<button class="ghost" data-act="aucpause" data-on="1">Pause</button>'
+      : a.status === 'paused' ? '<button data-act="aucpause" data-on="0">Resume</button>' : '');
   if (!btns && !canUndo) return '';
   return `<div class="card"><div class="k">Host controls</div><div class="row">${btns}</div>
+    ${auCanNext(a) ? `<p class="note">${a.lot_no ? 'The result stays on screen until you select Next player.' : 'The auction is live.'} The next player comes up with a 15 s clock.</p>` : ''}
     ${canUndo ? `<form class="cfg" data-form="aucundo"><label class="fld">Undo the last sale: reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off" value="${esc(ui.undoReason || '')}"></label>
-      <div class="row"><button class="ghost danger">Undo last sale</button></div><p class="note">A sale shows for 5 seconds. Pause first, so this form stays. The same player comes up again at his base price.</p></form>` : ''}</div>`;
+      <div class="row"><button class="ghost danger">Undo last sale</button></div><p class="note">Undo before you select Next player. The same player comes up again at his base price.</p></form>` : ''}</div>`;
 }
 
 export function auDone() {
@@ -170,13 +174,17 @@ export function auDone() {
     ${c ? `<div class="notice ${c.ok ? 'ok' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}</div>`;
 }
 
-// The result of a closed lot, for 5 seconds.
+// A host can open the next lot: live, not the pick round, and no lot open (migration 031).
+export const auCanNext = a => a.status === 'live' && a.phase !== 'pick' && a.lot_state !== 'bidding';
+const auWaitNext = a => (a.status !== 'live' ? '' : me?.isAdmin ? '<p class="sub">Select Next player above to open the next lot.</p>' : '<p class="sub">Waiting for the host to open the next lot.</p>');
+
+// The result of a closed lot. It stays until a host opens the next lot.
 export function auResult(a, lot) {
   const who = a.lot_result === 'sold' ? auTeam(a.lot_leader) : AU.st.teams.find(t => t.players.some(p => p.person_id === lot.person_id));
   const txt = a.lot_result === 'sold' ? `Sold to ${who?.name || '?'} for ${lakh(a.lot_price)}`
     : a.lot_result === 'auto' ? `Auto-sale to ${who?.name || '?'} at ${lakh(lot.base)}: only this team can take him`
       : a.phase === 'r1' ? 'Round 2: no bid. He comes up again at his base price.' : 'No bid. He goes to the pick round.';
-  return `<div class="result${a.lot_result === 'nobid' ? ' r2' : ''}">${esc(txt)}</div>${a.next_at ? `<p class="sub">Next lot in ${cd(a.next_at)}</p>` : ''}`;
+  return `<div class="result${a.lot_result === 'nobid' ? ' r2' : ''}">${esc(txt)}</div>${auWaitNext(a)}`;
 }
 
 // The team the signed-in person bids or picks for: own team(s); a host can use any team.
@@ -187,15 +195,37 @@ export function auChoice() {
   return { list, sel, pickSel, host: !!me?.isAdmin };
 }
 
+// What a team still needs to complete its squad: open slots per group and the pots it has none of yet.
+export function auNeeds(t) {
+  const half = Math.max(1, Math.floor((LG.season.teamSize || 6) / 2)), c = t.cnt || [0, 0, 0, 0];
+  const part = (g, x, y) => {
+    const open = half - c[x] - c[y], miss = [c[x] ? '' : 'ABCD'[x], c[y] ? '' : 'ABCD'[y]].filter(Boolean);
+    return open <= 0 ? `${g} full` : `${g} <b>${open}</b>${miss.length ? ` (needs ${miss.join(', ')})` : ''}`;
+  };
+  return `${part('A/B', 0, 1)} · ${part('C/D', 2, 3)}`;
+}
+
+// Why a team cannot take the player on the block, in words a captain can act on.
+export function auBlocker(t, lot) {
+  const half = Math.max(1, Math.floor((LG.season.teamSize || 6) / 2)), c = t.cnt || [0, 0, 0, 0], p = 'ABCD'.indexOf(lot.pot);
+  const x = p < 2 ? 0 : 2, oth = p === x ? x + 1 : x, g = p < 2 ? 'A/B' : 'C/D', open = half - c[x] - c[x + 1];
+  if (open < 1) return `${t.name}: ${g} is full.`;
+  if (open === 1 && !c[oth]) return `${t.name}: the last ${g} slot must go to a pot ${'ABCD'[oth]} player.`;
+  if (c[p]) return `Pot ${lot.pot}: the players left are needed by teams with no pot ${lot.pot} player yet.`;
+  return `${t.name} cannot keep enough money for its open slots after this player.`;
+}
+
 export function auBidBox(a, lot) {
   const { list, sel, pickSel, host } = auChoice();
   if (!list.length) return `<p class="note">${me ? 'You are not a captain in this auction. You can watch.' : 'Read only. Captains sign in to bid.'}</p>`;
   const next = lot.next_bid;
   const why = a.status !== 'live' ? 'The auction is paused.' : a.lot_state !== 'bidding' ? 'This lot is closed.' : a.lot_leader === sel.team_id ? `${sel.name} leads.`
-    : sel.max_bid == null ? `${sel.name} cannot take this player (team shape or pot rule). See Pots.` : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
+    : sel.max_bid == null ? auBlocker(sel, lot) : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
   return `${pickSel}${host ? '<p class="notice warn">You are a host. You bid on behalf of the team. The log shows your name.</p>' : ''}
-    <p><b>${esc(sel.name)}</b>: max bid on this lot <b>${sel.max_bid == null ? 'none (cannot take him)' : lakh(sel.max_bid)}</b>. Wallets A/B ${lakh(sel.wallet_ab)}, C/D ${lakh(sel.wallet_cd)}.</p>
-    <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}`;
+    <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}
+    <div class="aume"><p><b>${esc(sel.name)}</b> · max bid <b class="mx">${sel.max_bid == null ? 'none' : lakh(sel.max_bid)}</b></p>
+    <p class="sub">Open slots: ${auNeeds(sel)}</p>
+    <p class="sub">Left A/B ${lakh(sel.wallet_ab)} · C/D ${lakh(sel.wallet_cd)} · kept back A/B ${sel.reserve_ab == null ? '–' : lakh(sel.reserve_ab)} · C/D ${sel.reserve_cd == null ? '–' : lakh(sel.reserve_cd)}</p></div>`;
 }
 
 export const auSTier = p => p?.pot === 'A' && (
@@ -223,31 +253,82 @@ export function auLot() {
   if (a.status === 'ready') return `<div class="card"><p class="sub">The auction has not started. ${me?.isAdmin ? 'Select Start auction above.' : 'A host starts it. This page updates by itself.'}</p></div>`;
   if (a.status === 'done') return '<div class="card"><p class="sub">The auction is complete. Teams shows the squads. Log shows every step.</p></div>';
   if (a.phase === 'pick') return auPickBox(a);
-  if (!lot) return '<div class="card"><p class="sub">Waiting for the next lot…</p></div>';
+  if (!lot) return `<div class="card">${auWaitNext(a) || '<p class="sub">The auction is paused.</p>'}</div>`;
   const closed = a.lot_state === 'closed';
-  return `<div class="card"><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div>
+  return `<div class="card lotc"><div class="lothd"><div><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div></div>
+      ${closed ? '' : `<div class="clock" data-cd="${Date.parse(a.lot_ends_at)}">…</div>`}</div>
     <div class="row">${potPill(lot, auSTier(lot))}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
-    <div class="stats"><span>Base ${lakh(lot.base)}</span><span>Price ${a.lot_price == null ? 'no bid yet' : lakh(a.lot_price)}</span><span>Leader ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
-    ${closed ? auResult(a, lot) : `<div class="clock" data-cd="${Date.parse(a.lot_ends_at)}">…</div>${auBidBox(a, lot)}`}
+    <div class="stats lots"><span>Base ${lakh(lot.base)}</span><span>Price ${a.lot_price == null ? '–' : lakh(a.lot_price)}</span><span>Leads ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
+    ${closed ? auResult(a, lot) : auBidBox(a, lot)}
     ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+}
+
+// Team board: one card per team, as in the organizers' sheet. Slots fill as players are sold; everyone sees it.
+export function auBoard() {
+  const st = AU.st, a = st.auction, mine = new Set(auMine().map(t => t.team_id));
+  const half = Math.max(1, Math.floor((LG.season.teamSize || 6) / 2));
+  const fresh = a.phase !== 'pick' && a.lot_state === 'closed' && ['sold', 'auto'].includes(a.lot_result) ? a.lot_person : null;
+  const lead = a.phase !== 'pick' && a.lot_state === 'bidding' ? a.lot_leader : null;
+  const purse = (LG.season.walletAb ?? 0) + (LG.season.walletCd ?? 0);
+  const row = (n, p) => `<li class="p${esc(p.pot)}${p.person_id === fresh ? ' new' : ''}"><span class="n">${esc(p.pot)}</span><span class="nm" title="${esc(p.name)}">${esc(p.name)}${auSTier(p) ? ' <span class="pill stier" title="S tier">S</span>' : ''}</span>`
+    + `<span class="pr">${p.how === 'captain' ? 'Captain' : lakh(p.price)}</span></li>`;
+  const open = (n, g) => `<li class="open"><span class="n">–</span><span class="nm">Open ${g}</span><span class="pr"></span></li>`;
+  const card = t => {
+    const grp = g => t.players.filter(p => (g === 1 ? 'AB' : 'CD').includes(p.pot)).sort((x, y) => x.pot.localeCompare(y.pot));
+    const ab = grp(1), cd = grp(2);
+    let n = 0;
+    const lines = [...ab.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - ab.length) }, () => open(++n, 'A/B')),
+      ...cd.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - cd.length) }, () => open(++n, 'C/D'))];
+    const spent = purse ? purse - t.wallet_ab - t.wallet_cd : t.players.reduce((s, p) => s + (+p.price || 0), 0);   // includes the captain's base price
+    return `<div class="tc${mine.has(t.team_id) ? ' mine' : ''}${t.team_id === lead ? ' lead' : ''}"><div class="th"><b>${esc(t.name)}</b><small>${t.team_id === lead ? 'Leading · ' : ''}${t.players.length}/${half * 2}</small></div>
+      <ol>${lines.join('')}</ol><div class="tf"><span>Spent <b>${lakh(spent)}</b></span><span>Left A/B <b>${lakh(t.wallet_ab)}</b> · C/D <b>${lakh(t.wallet_cd)}</b></span></div></div>`;
+  };
+  return `<div class="aublg"><span class="pa">Pot A</span><span class="pb">Pot B</span><span class="pc">Pot C</span><span class="pd">Pot D</span></div>
+    <div class="aub">${st.teams.map(card).join('')}</div>`;
+}
+
+// Lot tab: one short row per team (tap to see its players), so the bid box stays the focus on a phone.
+export function auBoardCompact() {
+  const st = AU.st, a = st.auction, mine = new Set(auMine().map(t => t.team_id));
+  const half = Math.max(1, Math.floor((LG.season.teamSize || 6) / 2)), lead = a.phase !== 'pick' && a.lot_state === 'bidding' ? a.lot_leader : null;
+  return `<div class="aubc">${st.teams.map(t => `<details data-k="aubc-${esc(t.team_id)}"${ui.open['aubc-' + t.team_id] ? ' open' : ''} class="${mine.has(t.team_id) ? 'mine' : ''}${t.team_id === lead ? ' lead' : ''}">
+    <summary><b>${esc(t.name)}</b><span class="cnt">${t.players.length}/${half * 2}</span>${t.team_id === lead ? '<span class="pill ok">Leads</span>' : ''}<span class="lft">A/B ${lakh(t.wallet_ab)} · C/D ${lakh(t.wallet_cd)}</span></summary>
+    <ul>${t.players.map(p => `<li class="p${esc(p.pot)}"><span class="n">${esc(p.pot)}</span><span class="nm">${esc(p.name)}</span><span class="pr">${p.how === 'captain' ? 'Captain' : lakh(p.price)}</span></li>`).join('')}</ul></details>`).join('')}</div>`;
 }
 
 export function auTeams() {
   const st = AU.st, a = st.auction, bidding = a.lot_state === 'bidding' && a.phase !== 'pick' && a.status !== 'done';
   const mine = new Set(auMine().map(t => t.team_id));
-  return `<div class="scroll"><table class="tg"><thead><tr><th>Team</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Wallet A/B</th><th>Wallet C/D</th><th>Reserve A/B</th><th>Reserve C/D</th><th>Max bid now</th><th>Avg rating</th></tr></thead><tbody>${st.teams.map(t =>
-    `<tr${mine.has(t.team_id) ? ' class="mine"' : ''}><td>${esc(t.name)}</td>${t.cnt.map(n => `<td>${n}</td>`).join('')}<td>${lakh(t.wallet_ab)}</td><td>${lakh(t.wallet_cd)}</td><td>${t.reserve_ab == null ? 'none' : lakh(t.reserve_ab)}</td><td>${t.reserve_cd == null ? 'none' : lakh(t.reserve_cd)}</td>
+  return `${auBoard()}<h4>Wallets and limits</h4><div class="scroll"><table class="tg auwal"><thead><tr><th>Team</th><th>A·B·C·D</th><th>Wallet A/B</th><th>Wallet C/D</th><th>Reserve A/B</th><th>Reserve C/D</th><th>Max bid now</th><th>Avg rating</th></tr></thead><tbody>${st.teams.map(t =>
+    `<tr${mine.has(t.team_id) ? ' class="mine"' : ''}><td>${esc(t.name)}</td><td>${t.cnt.join('·')}</td><td>${lakh(t.wallet_ab)}</td><td>${lakh(t.wallet_cd)}</td><td>${t.reserve_ab == null ? 'none' : lakh(t.reserve_ab)}</td><td>${t.reserve_cd == null ? 'none' : lakh(t.reserve_cd)}</td>
     <td>${bidding ? (t.max_bid == null ? 'cannot' : lakh(t.max_bid)) : '–'}</td><td>${t.avg_rating ?? '–'}</td></tr>`).join('')}</tbody></table></div>
-  <p class="note">Wallets are what is left. Reserve = money the team must keep for its open slots. Max bid = wallet minus the reserve after this purchase.</p>
-  ${st.teams.map(t => `<details data-k="aut-${esc(t.team_id)}"${ui.open['aut-' + t.team_id] ? ' open' : ''}><summary><b>${esc(t.name)}</b> · ${esc(t.captain || '')} · ${t.players.length} players</summary><ul class="plist">${t.players.map(p =>
-    `<li>${esc(p.name)} (${auSTier(p) ? 'Pot S/A' : esc(p.pot)}) · ${p.how === 'captain' ? 'captain' : `${lakh(p.price)} · ${esc(AU_HOW[p.how] || p.how)}`}</li>`).join('')}</ul></details>`).join('')}`;
+  <p class="note">Wallets are what is left. Reserve = money the team must keep for its open slots. Max bid = wallet minus the reserve after this purchase.</p>`;
 }
 
 export function auPots() {
   const st = AU.st;
-  return `<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Base prices left (lakh)</th></tr></thead><tbody>${st.pots.map(p =>
-    `<tr><td>${esc(p.pot)}</td><td>${p.left}</td><td>${p.need}</td><td class="${p.spare < 0 ? 'bad' : ''}">${p.spare}</td><td class="wrap">${p.bases.map(lakh).join(', ') || '–'}</td></tr>`).join('')}</tbody></table></div>
-  <p class="note">Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the base price after the cheaper players that other teams may still take, plus one bid step.</p>`;
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Bases left</th></tr></thead><tbody>${st.pots.map(p =>
+    `<tr><td>${esc(p.pot)}</td><td>${p.left}</td><td>${p.need}</td><td class="${p.spare < 0 ? 'bad' : ''}">${p.spare}</td><td class="wrap">${auBases(p.bases)}</td></tr>`).join('')}</tbody></table></div>
+  ${auPlayers()}
+  <details class="note"><summary>What these columns mean</summary>Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the base price after the cheaper players that other teams may still take, plus one bid step.</details>`;
+}
+// Base prices left, grouped: 4×4L, 2×3.5L.
+const auBases = b => { if (!b.length) return '–'; const m = new Map(); b.forEach(v => m.set(v, (m.get(v) || 0) + 1)); return [...m].map(([v, n]) => (n > 1 ? `${n}×${lakh(v)}` : lakh(v))).join(', '); };
+
+// Every player in the auction, as in the organizers' sheet: sold ones show the price and the team.
+export function auPlayers() {
+  const st = AU.st, a = st.auction, seed = new Map(SD.table.map(r => [r.person_id, r]));
+  const rows = [
+    ...st.teams.flatMap(t => t.players.map(p => ({ ...p, team: t.name, rank: seed.get(p.person_id)?.rank ?? null, base: seed.get(p.person_id)?.base_price ?? null }))),
+    ...st.unsold.map(u => ({ ...u, team: null, price: null, how: null })),
+  ].sort((x, y) => (x.rank ?? 1e9) - (y.rank ?? 1e9) || (y.rating ?? 0) - (x.rating ?? 0));
+  const now = a.phase !== 'pick' && a.lot_state === 'bidding' ? a.lot_person : null;
+  const sold = rows.filter(r => r.team && r.how !== 'captain').length, open = rows.filter(r => !r.team).length;
+  return `<h4>Players</h4><p class="sub">${rows.length} players · ${sold} sold · ${open} left${rows.some(r => r.how === 'captain') ? ` · ${rows.filter(r => r.how === 'captain').length} captains` : ''}</p>
+  <div class="scroll"><table class="tg aupl"><thead><tr><th>#</th><th>Player</th><th>Pot</th><th>Rating</th><th>Base</th><th>Status</th><th>Team</th></tr></thead><tbody>${rows.map((r, i) =>
+    `<tr class="p${esc(r.pot)}${r.how === 'captain' ? ' cap' : r.team ? ' sold' : ''}${r.person_id === now ? ' now' : ''}"><td>${r.rank ?? i + 1}</td><td class="nm">${esc(r.name)}<small class="mrt">${r.rating ?? ''}</small></td><td>${potPill(r, auSTier(r))}</td><td>${r.rating ?? '–'}</td><td>${lakh(r.base)}</td>`
+    + `<td>${r.how === 'captain' ? 'Captain' : r.team ? `Sold <b>${lakh(r.price)}</b>${r.how && r.how !== 'bid' ? ` <small>(${esc(AU_HOW[r.how] || r.how)})</small>` : ''}` : r.person_id === now ? '<b>On the block</b>' : '–'}</td>`
+    + `<td>${r.team ? esc(r.team) : '–'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function auLogTsv(rows) {
@@ -270,11 +351,11 @@ export function vAuction() {
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
   <div id="au-off" class="notice bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
-  <p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>
-  <p class="hash"><b>Seed hash (SHA-256)</b> <code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</p>
+  ${tab === 'lot' && a.status !== 'ready' ? '' : `<p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>`}
+  <details class="hash" data-k="auhash"${(ui.open.auhash ?? a.status === 'ready') ? ' open' : ''}><summary>Seed hash${a.seed ? ' and seed' : ''} (for Check draw)</summary><code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</details>
   ${auHost()}${auDone()}
   <nav class="seg auct" aria-label="Auction">${AU_TABS.map(([k, t]) => `<button class="ghost${k === tab ? ' on' : ''}" data-act="auctab" data-tab="${k}" aria-pressed="${k === tab}">${t}</button>`).join('')}</nav>
-  ${{ lot: auLot, teams: auTeams, pots: auPots, log: auLog }[tab]()}</section>`;
+  ${{ lot: () => auLot() + (a.status === 'ready' ? '' : `<h4>Teams</h4>${auBoardCompact()}`), teams: auTeams, pots: auPots, log: auLog }[tab]()}</section>`;
 }
 
 // Home: a card while the auction is ready, live or paused.
@@ -325,6 +406,7 @@ export function renameBox(t) {
 export async function click(a, el, e) {
   if (a === 'auccreate') return act(() => store.auctionCreateTeams(LG.season.id), 'Teams created. Check the seed hash below, then start the auction.');
   if (a === 'aucstart') return aact(() => store.auctionStart(LG.season.id), 'The auction has started.').then(() => { if (ui.view !== 'auction' && !ui.err) location.hash = href('auction'); });
+  if (a === 'aucnext') { el.disabled = true; return aact(() => store.auctionNext(LG.season.id, +el.dataset.lot)); }
   if (a === 'aucpause') return aact(() => store.auctionPause(LG.season.id, el.dataset.on === '1'), el.dataset.on === '1' ? 'Auction paused.' : 'Auction resumed.');
   if (a === 'aubid') return aact(() => store.auctionBid(LG.season.id, el.dataset.team, +el.dataset.amount));
   if (a === 'aupick') return aact(() => store.auctionPick(LG.season.id, el.dataset.team, el.dataset.id), 'Picked.');

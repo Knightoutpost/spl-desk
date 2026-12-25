@@ -30,7 +30,7 @@ grant usage on schema auth to anon, authenticated;
 grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
-for (const m of ['016_seeding', '017_auction', '017_auction']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
+for (const m of ['016_seeding', '017_auction', '017_auction', '031_auction_host_next', '031_auction_host_next']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
 ok('migration 017 runs twice', true);
 
 // ---- draw order rule: SQL = JS, and the §60 example (A 8, B 11)
@@ -132,6 +132,17 @@ await as(em(3)); await expectErr('a captain cannot start the auction', 'select a
 await as(SH); await expectOk('the host starts the auction', 'select auction_start($1)', [sid]);
 await expectErr('start twice: refused', 'select auction_start($1)', [sid], /already started/);
 let S = await state();
+ok('start: live, no lot until a host selects Next player (031)', S.auction.status === 'live' && S.auction.lot_no === 0 && !S.lot && S.auction.lot_state == null);
+await expire(); S = await state();
+ok('time passing does not open a lot', S.auction.lot_no === 0 && !S.lot);
+await as(em(3)); await expectErr('a captain cannot open the next lot', 'select auction_next($1,$2)', [sid, 0], /Only a host/);
+await anon(); await expectErr('anon cannot open the next lot', 'select auction_next($1,$2)', [sid, 0], /permission denied/);
+await as(SH); await expectErr('next with a stale lot number: refused', 'select auction_next($1,$2)', [sid, 5], /already open/);
+await expectOk('the host opens lot 1', 'select auction_next($1,$2)', [sid, 0]);
+await expectErr('a second click on the same screen opens no second lot', 'select auction_next($1,$2)', [sid, 0], /already open/);
+await expectErr('next while the lot is bidding: refused', 'select auction_next($1,$2)', [sid, 1], /still open/);
+ok('the next step is logged with the host name', (await q("select by_name from auction_log where season_id=$1 and kind='next'", [sid])).every(x => x.by_name === 'Host'));
+S = await state();
 ok('lot 1 is drawn at once with a 15 s clock', S.auction.lot_no === 1 && S.lot && S.auction.lot_state === 'bidding'
   && Math.abs(new Date(S.auction.lot_ends_at) - new Date(S.now) - 15000) < 2000);
 ok('first lot of the auction is from pot A or B', 'AB'.includes(S.lot.pot));
@@ -171,7 +182,12 @@ ok('first lot of the auction is from pot A or B', 'AB'.includes(S.lot.pot));
 // Undo the sale of lot 1
 {
   await expire(); S = await state();
-  ok('clock end: the server sells lot 1 to the leader and shows it for 5 s', S.auction.lot_state === 'closed' && S.auction.lot_result === 'sold' && S.auction.lot_no === 1);
+  ok('clock end: the server sells lot 1 to the leader', S.auction.lot_state === 'closed' && S.auction.lot_result === 'sold' && S.auction.lot_no === 1);
+  await expire(); S = await state();
+  ok('the sold lot stays on screen: no next lot by itself', S.auction.lot_state === 'closed' && S.auction.lot_no === 1);
+  await as(SH); await db.query('select auction_pause($1,true)', [sid]);
+  await expectErr('next while paused: refused', 'select auction_next($1,$2)', [sid, 1], /paused/);
+  await db.query('select auction_pause($1,false)', [sid]);
   const lead = S.teams.find(t => t.players.some(p => p.person_id === S.auction.lot_person));
   const before = S.teams.find(t => t.team_id === lead.team_id);
   await as(SH);
@@ -186,6 +202,7 @@ ok('first lot of the auction is from pot A or B', 'AB'.includes(S.lot.pot));
 }
 
 // Run the rest with bots. Bids at random; 30 % of the lots get no bid (Round 2 and the pick round follow).
+let spillChecks = 0; const spillBad = [];
 let maxChecks = 0, maxSame = 0, steps = 0, autos = 0, picks = 0, timeouts = 0, minWallet = Infinity, belowBase = 0;
 while (S.auction.status !== 'done' && steps++ < 2000) {
   const A = S.auction;
@@ -207,10 +224,19 @@ while (S.auction.status !== 'done' && steps++ < 2000) {
     const legal = S.unsold.filter(p => (p.takers || []).includes(t.idx));
     if (rr(2) && legal.length) { await as(capEm[tid]); await db.query('select auction_pick($1,$2,$3)', [sid, tid, legal[rr(legal.length)].person_id]); picks++; }
     else { await expire(); timeouts++; }
-  } else await expire();
+  } else if (A.phase !== 'pick' && A.lot_state !== 'bidding') { await as(SH); await db.query('select auction_next($1,$2)', [sid, A.lot_no]); }
+  else await expire();
   S = await state();
-  for (const t of S.teams) minWallet = Math.min(minWallet, t.wallet_ab, t.wallet_cd);
+  for (const t of S.teams) {
+    minWallet = Math.min(minWallet, t.wallet_ab, t.wallet_cd);
+    // Spill-over: a full group keeps 0 in its wallet (the rest moved to the other wallet); no money is lost or made.
+    const ab = t.cnt[0] + t.cnt[1], cd = t.cnt[2] + t.cnt[3], paid = t.players.reduce((s, p) => s + (num(p.price) || 0), 0);
+    spillChecks++;
+    if ((ab >= 3 && cd < 3 && num(t.wallet_ab) !== 0) || (cd >= 3 && ab < 3 && num(t.wallet_cd) !== 0) || (ab >= 3 && cd >= 3 && num(t.wallet_ab) && num(t.wallet_cd))
+      || num(t.wallet_ab) + num(t.wallet_cd) !== num(t.start_ab) + num(t.start_cd) - paid) spillBad.push(`${t.name} ab=${ab} cd=${cd} w=${t.wallet_ab}/${t.wallet_cd}`);
+  }
 }
+ok(`spill-over on ${spillChecks} team states: while the other group is open, a full group's wallet is 0; both wallets = start − prices paid`, !spillBad.length, spillBad.slice(0, 3).join(' | '));
 ok(`auction ends (${steps} steps)`, S.auction.status === 'done', S.auction.status);
 await anon();
 const sold = await q('select ap.*, t.id as tid from auction_players ap join teams t on t.id = ap.team_id where ap.season_id=$1', [sid]);
@@ -272,6 +298,7 @@ for (let run = 0; run < 20; run++) {
   const TT = await q('select t.id, t.captain_id from teams t where t.season_id=$1', [s2]);
   const ce = Object.fromEntries(TT.map(t => [t.id, emOf[t.captain_id]]));
   await db.query('select auction_start($1)', [s2]);
+  await db.query('select auction_next($1,$2)', [s2, 0]);
   const st2 = async () => { await anon(); return one('select auction_state($1)', [s2]); };
   const exp2 = async () => { await su(); await db.query(`update auctions set lot_ends_at = least(lot_ends_at, clock_timestamp() - interval '1 ms'),
     next_at = least(next_at, clock_timestamp() - interval '1 ms'), pick_ends_at = least(pick_ends_at, clock_timestamp() - interval '1 ms') where season_id=$1`, [s2]); };
@@ -289,7 +316,7 @@ for (let run = 0; run < 20; run++) {
     } else if (A.phase === 'pick' && A.pick_turn != null && rr(2)) {
       const tid = A.pick_order[A.pick_turn - 1], t = X.teams.find(x => x.team_id === tid), legal = X.unsold.filter(p => (p.takers || []).includes(t.idx));
       if (legal.length) { await as(ce[tid]); await db.query('select auction_pick($1,$2,$3)', [s2, tid, legal[rr(legal.length)].person_id]); }
-    }
+    } else if (A.phase !== 'pick' && A.lot_state !== 'bidding') { await as(SH); await db.query('select auction_next($1,$2)', [s2, A.lot_no]); }
     await exp2(); X = await st2();
   }
   await anon();
