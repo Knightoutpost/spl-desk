@@ -1,8 +1,9 @@
 // Module fixtures-rounds (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
 import { store, me, LG, S } from './state.js';
-import { $, esc, RES, RES_TXT, ui, active, hasMock, rl, anyFixtures, fmtDate, dayLabel, fmtSlot, agreeText, deadline, roundDays, teamId, myTeam, canReport, dot, emptySl, say } from './core.js';
+import { $, esc, RES, RES_TXT, ui, active, hasMock, rl, anyFixtures, fmtDate, dayLabel, fmtSlot, agreeText, deadline, roundDays, teamId, myTeam, canReport, dot, emptySl, say, teamDot } from './core.js';
 import { act, header, href, until, render, confirmTwice } from './ui-shell.js';
+import { potPill } from './entries-seeding.js';
 import { forfeitBlock, checkedMark, disruptedMark, disruptionControls, canPostLink, linkForm } from './results-standings.js';
 
 export const RS_TXT = { done: 'completed', active: 'in progress', upcoming: 'upcoming' };
@@ -52,12 +53,13 @@ export function matchCard(r, i, f) {
       const cell = canReport(f, r, b)
         ? `<select data-act="res" data-r="${r}" data-i="${i}" data-b="${b}" aria-label="Board ${b + 1} result">${RES.map(([v, l]) => `<option value="${v}"${(res[b] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
         : `<span class="rs">${res[b] ? RES_TXT[res[b]] : R.roundClosed(S, r) ? RES_TXT.Z : '–'}</span>`;
-      const tg = ((S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<em class="tg">from Telegram</em>' : '') + checkedMark(r, i, b) + disruptedMark(r, i, b);
+      const tgParts = [(S.sources[r + '|' + i] || [])[b] === 'telegram' ? '<span class="pill info">from Telegram</span>' : '', checkedMark(r, i, b), disruptedMark(r, i, b)].filter(Boolean);
+      const tg = tgParts.length ? `<div class="tg-row">${tgParts.join('')}</div>` : '';
       const dis = canReport(f, r, b) && !S.isMock ? disruptionControls('board', r, i, b, f, res[b] || '', (S.disrupted?.[r + '|' + i] || [])[b] ?? null) : '';
-      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} <em>${esc(hp?.pot)}</em></span>${cell}<span class="pl r">${esc(ap?.name)} <em>${esc(ap?.pot)}</em>${dot(!hw)}</span>${tg}${R.safeGameUrl(urls[b]) ? `<a class="gl" href="${esc(R.safeGameUrl(urls[b]))}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}${dis}</div>`;
+      return `<div class="bd"><span class="bn">B${b + 1}<small>${pt}</small></span><span class="pl">${dot(hw)}${esc(hp?.name)} ${potPill(hp?.pot)}</span>${cell}<span class="pl r">${potPill(ap?.pot)} ${esc(ap?.name)}${dot(!hw)}</span>${tg}${R.safeGameUrl(urls[b]) ? `<a class="gl" href="${esc(R.safeGameUrl(urls[b]))}" target="_blank" rel="noopener">Game ${b + 1} on Lichess</a>` : ''}${dis}</div>`;
     }).join('') + (canPostLink(f, r) ? linkForm(r, i, f) : '') + slotsBlock(r, i, Lh, La);
   }
-  return `<article class="card"><header><b>${esc(H.name)}${lateTxt(f.h) ? ' <small class="bad">late</small>' : ''}</b><span class="sc">${R.fmt(s.h)} – ${R.fmt(s.a)}</span><b class="r">${esc(A.name)}${lateTxt(f.a) ? ' <small class="bad">late</small>' : ''}</b></header>${forfeitBlock(r, i, f)}${body}</article>`;
+  return `<article class="card"><header><b>${teamDot(f.h)}${esc(H.name)}${lateTxt(f.h) ? ' <span class="pill bad">late</span>' : ''}</b><span class="sc${s.done ? ' done' : ''}">${R.fmt(s.h)} – ${R.fmt(s.a)}</span><b class="r">${lateTxt(f.a) ? '<span class="pill bad">late</span> ' : ''}${esc(A.name)}${teamDot(f.a, true)}</b></header>${forfeitBlock(r, i, f)}${body}</article>`;
 }
 
 export function slotsBlock(r, i, Lh, La) {

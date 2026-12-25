@@ -19,12 +19,17 @@ export function vPlayoffs() {
   const gate = fin.ok ? '' : `<p class="notice info">The playoffs start after ${!fin.rounds ? 'every league round is closed' : ''}${!fin.rounds && !fin.battles ? ' and ' : ''}${!fin.battles ? 'both team-battle places are in for every team (Table)' : ''}. Until then the bracket shows places, not teams.</p>`;
   const rows = br.matches.map(m => {
     const f = m.fixture, sc = f && R.matchScore(P, m.stage, m.slot), w = m.winner != null ? LG.teams[m.winner].name : '';
-    const status = !f ? (m.ht != null && m.at != null && fin.ok ? 'Ready to create' : 'Waiting') : w ? `${esc(w)} wins` : sc.forfeit ? 'Forfeit' : R.playoffTied(P, m.stage, m.slot) ? 'Level: tiebreak' : sc.done ? 'Finished' : 'In play';
+    const status = !f
+      ? (m.ht != null && m.at != null && fin.ok ? '<span class="pill info">Ready to create</span>' : '<span class="pill">Waiting</span>')
+      : w ? `<span class="pill ok">${esc(w)} wins</span>`
+        : sc.forfeit ? '<span class="pill bad">Forfeit</span>'
+          : R.playoffTied(P, m.stage, m.slot) ? '<span class="pill vio">Level: tiebreak</span>'
+            : sc.done ? '<span class="pill ok">Finished</span>' : '<span class="pill warn">In play</span>';
     const add = host && !f && fin.ok && m.ht != null && m.at != null && s.status === 'active'
       ? ` <button class="sm" data-act="poadd" data-stage="${m.stage}" data-slot="${m.slot}" data-h="${m.ht}" data-a="${m.at}">Create match</button>` : '';
     return `<tr${f && m.stage === ui.pr ? ' class="q"' : ''}><td>${esc(m.name)}</td><td>${tn(m.ht, m.h)} v ${tn(m.at, m.a)}</td><td>${f ? `${R.fmt(sc.h)} – ${R.fmt(sc.a)}` : '–'}</td><td>${status}${add}</td></tr>`;
   }).join('');
-  const champ = br.champion != null ? `<p class="notice ok">Champion: ${esc(LG.teams[br.champion].name)}</p>` : '';
+  const champ = br.champion != null ? `<p class="notice champ">Champion: ${esc(LG.teams[br.champion].name)}</p>` : '';
   const head = `<section class="band"><h2>${esc(s.name)}</h2>${statusNote()}
     <p class="sub">${esc(R.PLAYOFF_FORMATS[s.poFormat])}. Top ${s.poTeams} teams, ${plan.length} match${plan.length === 1 ? '' : 'es'}. All ${s.teamSize} players play; board points ${s.pbp.join(', ')}. Destiny Swaps per team: ${s.destinySwaps}.</p>
     ${gate}${tieAtCut ? `<p class="notice warn">Places ${s.poTeams} and ${s.poTeams + 1} are level on every tiebreak: a tiebreak match decides who qualifies. Settle it before you create the playoff matches.</p>` : ''}${champ}
@@ -69,7 +74,7 @@ export function poDestiny(r, i, f) {
     const left = S.season.destinySwaps - R.destinyUsed(S, t), b = L(t).b;
     const done = S.destiny.filter(x => x.t === t && x.r === r && x.i === i).map(x => `boards ${x.a + 1} and ${x.b + 1}`);
     const can = left > 0 && (w.open || hostIn(f));
-    return `<div class="lineup"><h3>${esc(S.teams[t].name)}: Destiny Swap</h3><p class="sub">${left} of ${S.season.destinySwaps} left this season. ${w.open ? `Open until ${hhmm(w.end)} IST.` : esc(w.why || '')}${hostIn(f) && !w.open ? ' Hosts may still swap to correct a mistake.' : ''}${done.length ? ` Used in this match: ${done.join(', ')}.` : ''}</p>
+    return `<div class="card po-special lineup"><h3>${esc(S.teams[t].name)}: Destiny Swap</h3><p class="sub">${left} of ${S.season.destinySwaps} left this season. ${w.open ? `Open until ${hhmm(w.end)} IST.` : esc(w.why || '')}${hostIn(f) && !w.open ? ' Hosts may still swap to correct a mistake.' : ''}${done.length ? ` Used in this match: ${done.join(', ')}.` : ''}</p>
       ${can ? `<div class="row">${['a', 'b'].map(k => `<select data-act="dsb" data-k="${k}" aria-label="Board to swap"><option value="">Board</option>${b.map((pid, n) => `<option value="${n}"${ui['ds' + k] === String(n) ? ' selected' : ''}>Board ${n + 1}: ${esc(S.pm[pid]?.name)}</option>`).join('')}</select>`).join('')}<button data-act="dswap" data-t="${t}" data-r="${r}" data-i="${i}">Swap boards</button></div>` : ''}</div>`;
   }).join('');
 }
@@ -93,15 +98,17 @@ export function poTiebreak(r, i, f) {
     const gl = R.safeGameUrl(x.url);
     const res = can ? `<select data-act="tbres" data-r="${r}" data-i="${i}" data-g="${g}" aria-label="Tiebreak ${g + 1} result">${[['', 'Result'], ['H', '1–0'], ['D', '½–½'], ['A', '0–1']].map(([v, l]) => `<option value="${v}"${(x.res || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="rs">${x.res ? RES_TXT[x.res] : '–'}</span>`;
     const chooser = hp && ap ? (R.leagueGames(LG, hp) > R.leagueGames(LG, ap) ? S.pm[hp].name : R.leagueGames(LG, ap) > R.leagueGames(LG, hp) ? S.pm[ap].name : '') : '';
-    const chk = x.checked ? ' <em class="tg" title="The server read this game on Lichess">checked on Lichess</em>' : '';
-    const dis = x.disrupted != null ? ` <em class="tg dis-tag" title="Marked as a disrupted game by a host">disrupted (${esc(S.teams[x.disrupted]?.name || '')})</em>` : '';
-    const link = `${chk}${dis}${gl ? `<a class="gl" href="${esc(gl)}" target="_blank" rel="noopener">Tiebreak ${g + 1} on Lichess</a>` : ''}`;
+    const chk = x.checked ? '<span class="pill ok" title="The server read this game on Lichess">✓ checked on Lichess</span>' : '';
+    const dis = x.disrupted != null ? `<span class="pill warn dis-tag" title="Marked as a disrupted game by a host">disrupted (${esc(S.teams[x.disrupted]?.name || '')})</span>` : '';
+    const tgParts = [chooser ? `<span class="pill info">${esc(chooser)} chooses colours</span>` : '', chk, dis].filter(Boolean);
+    const tgRow = tgParts.length ? `<div class="tg-row">${tgParts.join('')}</div>` : '';
+    const link = gl ? `<a class="gl" href="${esc(gl)}" target="_blank" rel="noopener">Tiebreak ${g + 1} on Lichess</a>` : '';
     const disCtl = can ? disruptionControls('tiebreak', r, i, g, f, x.res || '', x.disrupted ?? null) : '';
     const form = post ? `<form class="row" data-form="tiebreak" data-r="${r}" data-i="${i}" data-g="${g}"><input name="url" type="url" required placeholder="https://lichess.org/… (5+5 tiebreak link)" aria-label="Tiebreak ${g + 1} Lichess game link"><button>Check and save</button></form>` : '';
-    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${chooser ? `<em class="tg">${esc(chooser)} chooses colours</em>` : ''}${link}${disCtl}</div>${form}`);
+    out.push(`<div class="bd"><span class="bn">TB${g + 1}<small>5+5</small></span><span class="pl">${side(f.h, 'hp')}</span>${res}<span class="pl r">${side(f.a, 'ap')}</span>${tgRow}${link}${disCtl}</div>${form}`);
     if (x.res !== 'D') break;
   }
-  return `<div class="lineup"><h3>Tiebreak</h3><p class="sub">The match is level. The player with the fewest league games plays a 5+5 game. After a draw, the next fewest plays. When players share the fewest, the captain picks. The player with more league games chooses colours, so either player may play White. When the game is finished, paste the Lichess game link. The result is read from the Lichess game. A host can record a result without a link.</p>${out.join('')}</div>`;
+  return `<div class="card po-special lineup"><h3>Tiebreak</h3><p class="sub">The match is level. The player with the fewest league games plays a 5+5 game. After a draw, the next fewest plays. When players share the fewest, the captain picks. The player with more league games chooses colours, so either player may play White. When the game is finished, paste the Lichess game link. The result is read from the Lichess game. A host can record a result without a link.</p>${out.join('')}</div>`;
 }
 
 // Time slots: each player sets their own; captains and hosts set them for their players.

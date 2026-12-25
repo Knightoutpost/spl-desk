@@ -1,7 +1,7 @@
 // Module auction (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
 import { store, me, LG, S, hosts, SD, AU, setAU } from './state.js';
-import { $, esc, ui, pick, say } from './core.js';
+import { $, esc, ui, pick, say, teamColorIdx } from './core.js';
 import { act, reload, href, until, pill, rulesHtml, render } from './ui-shell.js';
 import { lakh, seedLocked, potPill } from './entries-seeding.js';
 
@@ -255,10 +255,10 @@ export function auLot() {
   if (a.phase === 'pick') return auPickBox(a);
   if (!lot) return `<div class="card">${auWaitNext(a) || '<p class="sub">The auction is paused.</p>'}</div>`;
   const closed = a.lot_state === 'closed';
-  return `<div class="card lotc"><div class="lothd"><div><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div></div>
+  return `<div class="card lotc"><div class="lothd p${esc(lot.pot)}"><div><div class="k">Lot ${a.lot_no} · ${auPhase(a)}</div><div class="big">${esc(lot.name)}</div></div>
       ${closed ? '' : `<div class="clock" data-cd="${Date.parse(a.lot_ends_at)}">…</div>`}</div>
     <div class="row">${potPill(lot, auSTier(lot))}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
-    <div class="stats lots"><span>Base ${lakh(lot.base)}</span><span>Price ${a.lot_price == null ? '–' : lakh(a.lot_price)}</span><span>Leads ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
+    <div class="stats lots"><span>Base ${lakh(lot.base)}</span><span class="st-price">Price ${a.lot_price == null ? '–' : lakh(a.lot_price)}</span><span class="st-lead">Leads ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
     ${closed ? auResult(a, lot) : auBidBox(a, lot)}
     ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
 }
@@ -273,6 +273,7 @@ export function auBoard() {
   const row = (n, p) => `<li class="p${esc(p.pot)}${p.person_id === fresh ? ' new' : ''}"><span class="n">${esc(p.pot)}</span><span class="nm" title="${esc(p.name)}">${esc(p.name)}${auSTier(p) ? ' <span class="pill stier" title="S tier">S</span>' : ''}</span>`
     + `<span class="pr">${p.how === 'captain' ? 'Captain' : lakh(p.price)}</span></li>`;
   const open = (n, g) => `<li class="open"><span class="n">–</span><span class="nm">Open ${g}</span><span class="pr"></span></li>`;
+  const teamIds = st.teams.map(x => x.team_id);
   const card = t => {
     const grp = g => t.players.filter(p => (g === 1 ? 'AB' : 'CD').includes(p.pot)).sort((x, y) => x.pot.localeCompare(y.pot));
     const ab = grp(1), cd = grp(2);
@@ -280,7 +281,7 @@ export function auBoard() {
     const lines = [...ab.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - ab.length) }, () => open(++n, 'A/B')),
       ...cd.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - cd.length) }, () => open(++n, 'C/D'))];
     const spent = purse ? purse - t.wallet_ab - t.wallet_cd : t.players.reduce((s, p) => s + (+p.price || 0), 0);   // includes the captain's base price
-    return `<div class="tc${mine.has(t.team_id) ? ' mine' : ''}${t.team_id === lead ? ' lead' : ''}"><div class="th"><b>${esc(t.name)}</b><small>${t.team_id === lead ? 'Leading · ' : ''}${t.players.length}/${half * 2}</small></div>
+    return `<div class="tc tc-${teamColorIdx(t.team_id, teamIds)}${mine.has(t.team_id) ? ' mine' : ''}${t.team_id === lead ? ' lead' : ''}"><div class="th"><b>${esc(t.name)}</b><small>${t.team_id === lead ? 'Leading · ' : ''}${t.players.length}/${half * 2}</small></div>
       <ol>${lines.join('')}</ol><div class="tf"><span>Spent <b>${lakh(spent)}</b></span><span>Left A/B <b>${lakh(t.wallet_ab)}</b> · C/D <b>${lakh(t.wallet_cd)}</b></span></div></div>`;
   };
   return `<div class="aublg"><span class="pa">Pot A</span><span class="pb">Pot B</span><span class="pc">Pot C</span><span class="pd">Pot D</span></div>
@@ -359,7 +360,7 @@ export function vAuction() {
 }
 
 // Home: a card while the auction is ready, live or paused.
-export const auctionCard = () => (AU.st && auOpen() ? `<a class="card entry" href="${href('auction')}"><h3>The auction is ${{ ready: 'ready', live: 'live', paused: 'paused' }[auStatus()]}</h3>
+export const auctionCard = () => (AU.st && auOpen() ? `<a class="card entry${auStatus() === 'live' ? ' live-entry' : ''}" href="${href('auction')}"><h3>The auction is ${{ ready: 'ready', live: 'live', paused: 'paused' }[auStatus()]} ${auPill(auStatus())}</h3>
   <p class="sub">${auStatus() === 'ready' ? 'The teams are set. Watch the auction here when it starts.' : `${esc(auPhase(AU.st.auction))}${AU.st.auction.lot_no ? `, lot ${AU.st.auction.lot_no}` : ''}. Open to watch or bid.`}</p></a>` : '');
 
 // Setup → Seeding: create the teams, then start the auction.

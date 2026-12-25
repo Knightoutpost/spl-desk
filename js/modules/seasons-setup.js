@@ -44,9 +44,9 @@ export function shapeRefuse(form) {
 }
 
 export function vSeasons() {
-  const st = { setup: 'Upcoming', active: 'In progress', completed: 'Completed' };
+  const st = { setup: '<span class="pill warn">Upcoming</span>', active: '<span class="pill ok">In progress</span>', completed: '<span class="pill info">Completed</span>' };
   return `<section class="band"><p class="sub">Every season keeps its own teams, lineups, results and table. Completed seasons are locked and stay readable.</p>
-  <div class="scroll"><table class="ss"><thead><tr><th>Season</th><th>Status</th><th>Jokers</th><th>3 C/D options</th><th>Subs</th><th>Playoffs</th><th></th></tr></thead><tbody>${seasons.map(s => `<tr><td>${esc(s.name)}</td><td>${st[s.status]}</td><td>${s.jokers}</td><td>${s.cd_swaps}</td><td>${s.subs}</td><td>${s.playoff_format && s.playoff_format !== 'none' ? `${s.playoff_teams} teams, ${poMatches(s.playoff_format, s.playoff_teams)} matches` : 'None'}</td><td><a href="#/${esc(s.slug)}/table">Table</a> · <a href="#/${esc(s.slug)}/fixtures">Fixtures</a></td></tr>`).join('')}</tbody></table></div>
+  <div class="scroll"><table class="ss"><thead><tr><th>Season</th><th>Status</th><th>Jokers</th><th>3 C/D options</th><th>Subs</th><th>Playoffs</th><th></th></tr></thead><tbody>${seasons.map(s => `<tr><td>${esc(s.name)}</td><td>${st[s.status] || esc(s.status)}</td><td>${s.jokers}</td><td>${s.cd_swaps}</td><td>${s.subs}</td><td>${s.playoff_format && s.playoff_format !== 'none' ? `${s.playoff_teams} teams, ${poMatches(s.playoff_format, s.playoff_teams)} matches` : 'None'}</td><td><a href="#/${esc(s.slug)}/table">Table</a> · <a href="#/${esc(s.slug)}/fixtures">Fixtures</a></td></tr>`).join('')}</tbody></table></div>
   ${entrantList()}
   ${seedPublic()}
   ${me?.allSeasons ? `<h3>Start a new season</h3><form class="cfg" data-form="newseason" data-roster-n="">
@@ -55,6 +55,7 @@ export function vSeasons() {
     <label class="fld">Jokers per team<input name="jokers" type="number" min="0" max="5" value="${seasons[0]?.jokers ?? 1}"></label>
     <label class="fld">3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${seasons[0]?.cd_swaps ?? 1}"></label>
     <label class="fld">Substitutions per team<input name="subs" type="number" min="0" max="10" value="${seasons[0]?.subs ?? 2}"></label>
+    <label class="fld">Team points lost per late lineup (after 23:30 IST; hosts/organizers can waive)<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${seasons[0]?.late_penalty ?? 2}"></label>
     ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? R.defaultLeagueBoards(seasons[0]?.team_size ?? 6), legs: seasons[0]?.legs ?? 1 }, '', false, true)}
     ${tcField(seasons[0]?.time_control ?? '10+5')}
     <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
@@ -232,7 +233,7 @@ export function submit(k, form, v, e) {
     ...(v.playoff_format ? poPatch(v) : {}), ...poPointsPatch(v, S.season.teamSize) }), 'Rules saved.');
   if (k === 'newseason') return act(async () => {
     const closeAt = v.entries_close_date ? istToIso(v.entries_close_date, v.entries_close_time || '23:59') : null;
-    const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, board_min: +v.board_min,
+    const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: v.late_penalty != null && v.late_penalty !== '' ? +v.late_penalty : 2, board_min: +v.board_min,
       n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, time_control: v.time_control || '10+5', board_points: R.defaultLeaguePoints(+v.league_boards),
       playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...(closeAt ? { entries_close_at: closeAt } : {}), ...poPatch(v) });
     // A season host is added after the season exists (organizers only, same store method as the Hosts screen).

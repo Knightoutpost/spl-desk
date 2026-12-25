@@ -59,3 +59,17 @@ export const leftNote = p => (p.left != null ? ` (left from ${dbLabel(p.left)}: 
 
 export const selOf = el => el.tagName.toLowerCase() + Object.entries(el.dataset).map(([k, v]) => `[data-${k}="${v}"]`).join('');
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export const teamColorIdx = (key, allIds = null) => {
+  if (typeof key === 'string' && key) {
+    const ids = (allIds || (S?.teams || []).map(x => x.id)).filter(Boolean).slice().sort();
+    const pos = ids.indexOf(key);
+    if (pos >= 0) return pos % 12;
+  }
+  return (((Number(key) || 0) % 12) + 12) % 12;
+};
+export const teamDot = (t, right = false) => {
+  if (t == null || (typeof t === 'number' && t < 0)) return '';
+  const key = typeof t === 'number' ? (S?.teams?.[t]?.id ?? t) : t;
+  return `<span class="tdot t${teamColorIdx(key)}${right ? ' r' : ''}" aria-hidden="true"></span>`;
+};
+export const rankBadge = n => (n >= 1 && n <= 3 ? `<span class="med m${n}">${n}</span>` : String(n));

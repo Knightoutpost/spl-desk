@@ -3,7 +3,7 @@ import * as R from '../rules.js';
 import { sanitizeHtml, isHtmlRules } from '../sanitize.js';
 import { guideHtml } from '../guide.js';
 import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setAU } from './state.js';
-import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural } from './core.js';
+import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural, teamDot, rankBadge } from './core.js';
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
 import { loadEntries, entriesCard, captainCard } from './entries-seeding.js';
@@ -95,16 +95,16 @@ export function header() {
       ? `<button type="button" class="ghost sm hd-btn" data-act="signout">Sign out</button>`
       : `<button type="button" class="sm hd-btn" data-act="signintoggle" aria-expanded="${!!ui.signinOpen}" aria-controls="signin-bar">Sign in</button>`;
   const demoBar = open
-    ? `<div id="demo-bar" class="band hd-sub"><label class="hd-actas"><span>Act as</span><select data-act="actas"><option value="guest">Visitor (not signed in)</option><option value="admin"${store.actAs === 'admin' ? ' selected' : ''}>Host</option>${store.people()[0] ? `<option value="host:${store.people()[0].id}"${store.actAs.startsWith('host:') ? ' selected' : ''}>Host who plays (${esc(store.people()[0].name)})</option>` : ''}${
-        store.people().map(p => `<option value="${p.id}"${store.actAs === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${store.actAs === 'guest' ? '<button type="button" class="ghost sm hd-btn" data-act="register">Register</button>' : ''}</div>`
+    ? `<div class="hd-sub-wrap"><div id="demo-bar" class="band hd-sub"><label class="hd-actas"><span>Act as</span><select data-act="actas"><option value="guest">Visitor (not signed in)</option><option value="admin"${store.actAs === 'admin' ? ' selected' : ''}>Host</option>${store.people()[0] ? `<option value="host:${store.people()[0].id}"${store.actAs.startsWith('host:') ? ' selected' : ''}>Host who plays (${esc(store.people()[0].name)})</option>` : ''}${
+        store.people().map(p => `<option value="${p.id}"${store.actAs === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${store.actAs === 'guest' ? '<button type="button" class="ghost sm hd-btn" data-act="register">Register</button>' : ''}</div></div>`
     : '';
   const signinBar = !store.demo && !me && ui.signinOpen
-    ? `<div id="signin-bar" class="band hd-sub">${ui.forgotPw
+    ? `<div class="hd-sub-wrap"><div id="signin-bar" class="band hd-sub">${ui.forgotPw
       ? `<form class="who hd-signin" data-form="forgotpw"><input type="email" name="email" required placeholder="Your email" aria-label="Email" autocomplete="email"><button class="sm">Send password reset link</button><button type="button" class="ghost sm" data-act="forgottoggle">Back to sign in</button><span class="note">Reset works only for a registered email. Hosts list entry is not an account: register first.</span></form>`
-      : `<form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="sm">Sign in</button><button type="button" class="ghost sm" data-act="forgottoggle">Forgot password?</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`}</div>`
+      : `<form class="who hd-signin" data-form="signin"><input type="email" name="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input type="password" name="password" required placeholder="Password" aria-label="Password" autocomplete="current-password"><button class="sm">Sign in</button><button type="button" class="ghost sm" data-act="forgottoggle">Forgot password?</button><button type="button" class="ghost sm" data-act="register">New player? Register</button></form>`}</div></div>`
     : '';
   const liveBar = live && ui.view !== 'auction'   // the auction page itself needs no live link (mobile review: space above the lot)
-    ? `<div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div>`
+    ? `<div class="hd-sub-wrap"><div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div></div>`
     : '';
   const sel = seasons.length
     ? `<select class="hd-sel" data-act="season" aria-label="Season">${seasons.map(s => `<option value="${esc(s.slug)}"${s.slug === ui.slug ? ' selected' : ''}>${esc(s.name)}${s.status === 'completed' ? ' (completed)' : s.status === 'setup' ? ' (upcoming)' : ' (in progress)'}</option>`).join('')}</select>`
@@ -112,7 +112,8 @@ export function header() {
   // Compact app bar (UI-8, UI-9): brand + role, season select, auth/demo toggle on one line; demo act-as bar collapses.
   const mt = me && S ? myTeam() : null, capT = me && S ? S.teams.find(T => me.captainOf.includes(T.id)) : null;
   const role = !me ? 'Visitor' : me.allSeasons ? 'Organizer' : me.isAdmin ? 'Host' : capT ? (capT.captainId === me.personId ? 'Captain' : 'Vice-captain') : me.personId ? 'Player' : '';
-  const sub = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name, role].filter(Boolean).map(esc).join(' · ');
+  const subParts = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name].filter(Boolean).map(esc);
+  const sub = [...subParts, role ? `<span class="role-pill">${esc(role)}</span>` : ''].filter(Boolean).join(' · ');
   $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">SPL Desk</a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
   $('#nav').innerHTML = GROUPS.map(g => {
     const on = g.views.includes(ui.view);
@@ -151,7 +152,7 @@ export function groupSwitch() {
 // Hours and minutes until a time, for deadlines: "2 h 26 min", or a date when it is days away.
 export const until = t => { const m = Math.round((t - Date.now()) / 60000); return m < 0 ? null : m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : null; };
 export const pill = (cls, txt) => `<span class="pill ${cls}">${esc(txt)}</span>`;
-export const todo = (ic, title, sub, p, to) => `<a class="todo" href="${to}"><span class="ic" aria-hidden="true">${ic}</span><span class="tx"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span>${p}</a>`;
+export const todo = (ic, title, sub, p, to, icCls = '') => `<a class="todo" href="${to}"><span class="ic${icCls ? ' ' + icCls : ''}" aria-hidden="true">${ic}</span><span class="tx"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span>${p}</a>`;
 // The league round a person should look at: the first round that is not completed.
 export const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.roundStatus(LG, r) !== 'done'); return k < 0 ? LG.fixtures.length - 1 : k; };
 
@@ -188,8 +189,8 @@ export function nextMatch(t, r) {
   const i = R.fixIdx(S, t, r), T = S.teams[t], days = roundDays(r);
   if (i < 0) return `<div class="card"><div class="k">${rl(r)}${days ? ' · ' + esc(days) : ''}</div><div class="big">${esc(T.name)} rests</div><p class="sub">No match, no lineup, no points this round.</p></div>`;
   const f = S.fixtures[r][i], o = f.h === t ? f.a : f.h, inn = S.submitted.has(t + '|' + r), rev = R.revealed(S, r), left = until(R.revealAt(S, r));
-  const p = inn ? pill('ok', 'Lineup in') : rev ? pill('bad', 'Lineup late') : left ? pill('warn', `Lineup due in ${left}`) : pill('', `Lineup due ${deadline(r)}`);
-  return `<a class="card next" href="${href('team')}"><div class="k">${rl(r)}${days ? ' · ' + esc(days) : ''}</div><div class="big">${esc(T.name)} v ${esc(S.teams[o].name)}</div><div class="row">${p}${pill('', 'Deadline 23:30 IST')}</div></a>`;
+  const p = inn ? pill('ok', 'Lineup in') : rev ? pill('bad', 'Lineup late') : left ? pill('warn', `Lineup due in ${left}`) : pill('pri', `Lineup due ${deadline(r)}`);
+  return `<a class="card next" href="${href('team')}"><div class="k">${rl(r)}${days ? ' · ' + esc(days) : ''}</div><div class="big">${teamDot(t)}${esc(T.name)} v ${teamDot(o)}${esc(S.teams[o].name)}</div><div class="row">${p}${pill('pri', 'Deadline 23:30 IST')}</div></a>`;
 }
 
 export function todoCard(mine) {
@@ -203,7 +204,7 @@ export function todoCard(mine) {
     if (i < 0) return;
     const rev = R.revealed(S, r), left = until(R.revealAt(S, r));
     out.push(todo('♜', `Submit the ${rl(r)} lineup${me.captainOf.length > 1 ? ` for ${T.name}` : ''}`, rev ? `The deadline has passed. ${penaltyText()}` : `Due by ${deadline(r)}.`,
-      rev ? pill('bad', 'Late') : left ? pill('warn', `Due in ${left}`) : pill('', 'Open'), href('team')));
+      rev ? pill('bad', 'Late') : left ? pill('warn', `Due in ${left}`) : pill('pri', 'Open'), href('team'), rev ? 'ic-bad' : 'ic-warn'));
   });
   // Player: windows, game and result in the rounds being played.
   if (mine != null) LG.fixtures.forEach((_, r) => {
@@ -214,11 +215,11 @@ export function todoCard(mine) {
     if (b < 0) return;
     const f = S.fixtures[r][i], home = f.h === mine, oL = S.lineups[(home ? f.a : f.h) + '|' + r], oid = oL?.b[b], res = (S.results[r + '|' + i] || [])[b];
     const sl = S.slots[r + '|' + i + '|' + b] || emptySl(), n = sl[home ? 'h' : 'a'].filter(Boolean).length, ag = R.agree(sl);
-    if (res) { done.push(todo('✓', `${rl(r)} result`, `Board ${b + 1}: ${resFor(res, home)}`, pill('ok', 'Done'), href('team'))); return; }
-    if (!oid) { if (!n) out.push(todo('⏱', 'Give your time windows', `${rl(r)}, board ${b + 1}: ${n} of 3 saved`, pill('warn', 'Open'), href('team'))); return; }
-    if (ag.ok) out.push(todo('♞', `Play ${S.pm[oid]?.name}`, `${rl(r)}, board ${b + 1}: agreed ${dayLabel(r, ag.day)} at ${ag.at}`, pill('ok', 'Agreed'), href('team')));
-    else out.push(todo('⏱', 'Agree a start time', `${rl(r)}, board ${b + 1} v ${S.pm[oid]?.name}: ${n} of 3 windows saved. ${ag.t}`, pill('warn', 'Open'), href('team')));
-    if (R.resultsOpen(S, r) && R.roundStatus(S, r) === 'active') out.push(todo('✎', `Record the ${rl(r)} result`, `Board ${b + 1} v ${S.pm[oid]?.name}. Results close at 23:00 IST on playing day 2.`, pill('', 'Open'), href('team')));
+    if (res) { done.push(todo('✓', `${rl(r)} result`, `Board ${b + 1}: ${resFor(res, home)}`, pill('ok', 'Done'), href('team'), 'ic-ok')); return; }
+    if (!oid) { if (!n) out.push(todo('⏱', 'Give your time windows', `${rl(r)}, board ${b + 1}: ${n} of 3 saved`, pill('warn', 'Open'), href('team'), 'ic-info')); return; }
+    if (ag.ok) out.push(todo('♞', `Play ${S.pm[oid]?.name}`, `${rl(r)}, board ${b + 1}: agreed ${dayLabel(r, ag.day)} at ${ag.at}`, pill('ok', 'Agreed'), href('team'), 'ic-ok'));
+    else out.push(todo('⏱', 'Agree a start time', `${rl(r)}, board ${b + 1} v ${S.pm[oid]?.name}: ${n} of 3 windows saved. ${ag.t}`, pill('warn', 'Open'), href('team'), 'ic-info'));
+    if (R.resultsOpen(S, r) && R.roundStatus(S, r) === 'active') out.push(todo('✎', `Record the ${rl(r)} result`, `Board ${b + 1} v ${S.pm[oid]?.name}. Results close at 23:00 IST on playing day 2.`, pill('vio', 'Open'), href('team'), 'ic-vio'));
   });
   // Hosts: missing lineups, missing results, round to close.
   if (me.isAdmin && active()) {
@@ -227,9 +228,9 @@ export function todoCard(mine) {
       const noL = S.fixtures[r].flatMap(f => [f.h, f.a]).filter(t => !S.submitted.has(t + '|' + r));
       const missing = S.fixtures[r].reduce((a, f, i) => { const Lh = S.lineups[f.h + '|' + r], La = S.lineups[f.a + '|' + r], res = S.results[r + '|' + i] || [];
         return a + (Lh && La ? S.season.bp.filter((_, b) => Lh.b[b] && La.b[b] && !res[b]).length : 0); }, 0);
-      if (noL.length && R.revealed(S, r)) out.push(todo('!', `${noL.length} team${noL.length === 1 ? '' : 's'} without a ${rl(r)} lineup`, noL.map(t => S.teams[t].name).join(', '), pill('bad', 'Host'), href('fixtures')));
-      out.push(missing ? todo('✎', `${rl(r)}: ${missing} result${missing === 1 ? '' : 's'} missing`, 'Check the Fixtures page.', pill('', 'Host'), href('fixtures'))
-        : todo('✓', `Close ${rl(r)}`, 'All results are in.', pill('ok', 'Host'), href('fixtures')));
+      if (noL.length && R.revealed(S, r)) out.push(todo('!', `${noL.length} team${noL.length === 1 ? '' : 's'} without a ${rl(r)} lineup`, noL.map(t => S.teams[t].name).join(', '), pill('bad', 'Host'), href('fixtures'), 'ic-bad'));
+      out.push(missing ? todo('✎', `${rl(r)}: ${missing} result${missing === 1 ? '' : 's'} missing`, 'Check the Fixtures page.', pill('vio', 'Host'), href('fixtures'), 'ic-vio')
+        : todo('✓', `Close ${rl(r)}`, 'All results are in.', pill('ok', 'Host'), href('fixtures'), 'ic-ok'));
     }
   }
   const list = [...out, ...done.slice(-1)];
@@ -239,21 +240,25 @@ export function todoCard(mine) {
 // The matches of one round, short.
 export function roundList(r) {
   return `<div class="card"><div class="row sp"><h3>${rl(r)} matches</h3><a href="${href('fixtures')}" class="more">All fixtures</a></div>${S.fixtures[r].map((f, i) => { const s = R.matchScore(S, r, i);
-    return `<div class="mrow"><span>${esc(S.teams[f.h].name)}</span><b>${R.fmt(s.h)} – ${R.fmt(s.a)}</b><span>${esc(S.teams[f.a].name)}</span></div>`; }).join('')}${restsNote(S, r)}</div>`;
+    return `<div class="mrow"><span>${teamDot(f.h)}${esc(S.teams[f.h].name)}</span><b>${R.fmt(s.h)} – ${R.fmt(s.a)}</b><span>${esc(S.teams[f.a].name)}${teamDot(f.a, true)}</span></div>`; }).join('')}${restsNote(S, r)}</div>`;
 }
 
 // The top of the league table; the person's own team is always shown.
 export function miniTable(mine) {
   const rows = R.standings(S), k = rows.findIndex(x => x.name === S.teams[mine]?.name), show = rows.map((x, n) => ({ x, n })).filter(({ n }) => n < 5 || n === k);
-  return `<div class="card"><div class="row sp"><h3>League table</h3><a href="${href('table')}" class="more">Full table</a></div><table class="mini"><thead><tr><th>#</th><th>Team</th><th>P</th><th>Pts</th></tr></thead><tbody>${show.map(({ x, n }) => `<tr${n === k ? ' class="mine"' : ''}><td>${n + 1}</td><td>${esc(x.name)}</td><td>${x.P}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`).join('')}</tbody></table></div>`;
+  const po = S.season.poFormat !== 'none' ? S.season.poTeams : 0;
+  return `<div class="card"><div class="row sp"><h3>League table</h3><a href="${href('table')}" class="more">Full table</a></div><table class="mini lt"><thead><tr><th>#</th><th>Team</th><th>P</th><th>Pts</th></tr></thead><tbody>${show.map(({ x, n }) => {
+    const cls = [n < po && 'q', po > 0 && n === po - 1 && 'q-cut', n === k && 'mine'].filter(Boolean).join(' ');
+    return `<tr${cls ? ` class="${cls}"` : ''}><td>${rankBadge(n + 1)}</td><td>${teamDot(x.i)}${esc(x.name)}</td><td>${x.P}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 export function vMore() {
   const live = auStatus() === 'live';
-  const items = [['rules', 'Rules', 'Tournament rules and this season’s settings.'], ['guide', 'Guide', 'How the app works for players, captains and hosts.'],
-    ['boards', 'Board coverage', 'Games per board for every player of a team.'], ['players', 'Player leaderboard', 'Board points of every player.'],
-    ['seasons', 'Seasons', 'Every season, past and upcoming.'], ...(AU.st ? [['auction', 'Auction', 'Live board: lot, teams, pots and the public log.']] : []), ...(me?.isAdmin ? [['setup', 'Setup', 'Hosts: season rules, roster, captains, fixtures, hosts.']] : [])];
-  return `<section class="band"><div class="menu">${items.map(([v, t, d]) => `<a class="card" href="${href(v)}"><b>${t}${v === 'auction' && live ? ` ${auPill('live')}` : ''}</b><span>${d}</span></a>`).join('')}</div></section>`;
+  const items = [['rules', '§', 'Rules', 'Tournament rules and this season’s settings.'], ['guide', '✦', 'Guide', 'How the app works for players, captains and hosts.'],
+    ['boards', '▦', 'Board coverage', 'Games per board for every player of a team.'], ['players', '★', 'Player leaderboard', 'Board points of every player.'],
+    ['seasons', '◷', 'Seasons', 'Every season, past and upcoming.'], ...(AU.st ? [['auction', '⚖', 'Auction', 'Live board: lot, teams, pots and the public log.']] : []), ...(me?.isAdmin ? [['setup', '⚙', 'Setup', 'Hosts: season rules, roster, captains, fixtures, hosts.']] : [])];
+  return `<section class="band"><div class="menu">${items.map(([v, ic, t, d]) => `<a class="card mc-${v}" href="${href(v)}"><span class="m-ic" aria-hidden="true">${ic}</span><span class="m-tx"><b>${t}${v === 'auction' && live ? ` ${auPill('live')}` : ''}</b><span>${d}</span></span></a>`).join('')}</div></section>`;
 }
 
 // The standard tournament rules, with this season's settings filled in. Lines: "## heading", "- rule".
@@ -277,10 +282,10 @@ export function defaultRules() {
     'After the deadline, a team sees the other lineups of the round only after it has sent its own.',
     'A lineup is shown to other teams only when both lineups of that match are in. If your opponent is late, your lineup stays hidden from every other team until the opponent sends theirs.',
     'Once every lineup of the round is in, everyone can see all of them.',
-    `A late lineup costs the team ${R.fmt(s.latePenalty)} team point${pl(s.latePenalty)}. The hosts can waive the penalty for a genuine reason.`,
+    `Late submissions (23:30 IST to 13:00 IST on playing day 1): captains can still submit a lineup after the 23:30 IST deadline, with a clear disclaimer that submitting late deducts ${R.fmt(s.latePenalty)} team point${pl(s.latePenalty)} (as configured for this season at season setup). Until the team submits, it cannot see any other lineup of the round. A host or organizer can waive the late-lineup penalty for a genuine reason.`,
     'After the deadline, a lineup changes only by substitution.',
     'Only the team captain or a host can send or change a team’s lineup.',
-    `A team with no lineup at 13:00 IST on playing day 1 forfeits the match. The opponent scores every board point (${R.fmt(bp.reduce((a, b) => a + b, 0))}), minus its own late penalty if its lineup was late. The forfeiting team scores 0. If neither team has a lineup, both score 0. A host can undo a forfeit for a genuine reason.`])}
+    `Forfeit cutoff (13:00 IST on playing day 1): a team that still has no lineup at 13:00 IST on playing day 1 automatically forfeits the match. The opponent scores every board point (${R.fmt(bp.reduce((a, b) => a + b, 0))}), minus its own late penalty if its lineup was late. The forfeiting team scores 0. If neither team has a lineup, both score 0. A host or organizer can undo a forfeit for a genuine reason.`])}
   ${sec('Joker and 3 C/D option', noJk ? [four ? 'This season has 4 players per team, so the Joker and the 3 C/D option are off.' : `This season uses ${B} boards for ${size}-player teams, so every player plays and the Joker and 3 C/D option are off.`, coverageRule(s.boardMin ?? 1, B)] : [
     `Joker: field ${h + 1} A/B + ${h - 1} C/D. The very next match must then be ${h - 1} A/B + ${h + 1} C/D. ${c.jokers} Joker${pl(c.jokers)} per team.`,
     N % 2 ? `The Joker must be used by match ${M - 1} of the team's ${M} league matches (the second-last match), so that the ${h - 1} A/B + ${h + 1} C/D match fits.`
@@ -550,7 +555,7 @@ export function render(fkIn) {
   const body = !S
     ? (ui.view === 'seasons' ? vSeasons()
       : ui.view === 'guide' ? vGuide()
-      : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card" href="${href('guide')}"><b>Guide</b><span>How the app works.</span></a>${me?.isAdmin ? `<a class="card" href="${href('seasons')}"><b>Seasons</b><span>Create the first season.</span></a>` : ''}</div></section>`
+      : ui.view === 'more' ? `<section class="band"><div class="menu"><a class="card mc-guide" href="${href('guide')}"><span class="m-ic" aria-hidden="true">✦</span><span class="m-tx"><b>Guide</b><span>How the app works.</span></span></a>${me?.isAdmin ? `<a class="card mc-seasons" href="${href('seasons')}"><span class="m-ic" aria-hidden="true">◷</span><span class="m-tx"><b>Seasons</b><span>Create the first season.</span></span></a>` : ''}</div></section>`
       : emptyHome())
     : ({ home: vHome, more: vMore, fixtures: vFixtures, team: vTeam, boards: vBoards, table: vTable, players: vPlayers, playoffs: vPlayoffs, mock: vMock, rules: vRules, guide: vGuide, seasons: vSeasons, auction: vAuction, setup: vSetup }[ui.view] || vFixtures)();
   $('#app').innerHTML = screenHead() + (S ? groupSwitch() : '') + body;

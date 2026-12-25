@@ -310,7 +310,7 @@ export const potPill = (r, sTier = null) => {
   const pot = typeof r === 'string' ? r : r?.pot;
   const isS = pot === 'A' && (sTier ?? !!r?.s_tier);
   if (!pot) return '–';
-  return `<span class="pill">${esc(pot)}</span>${isS ? ' <span class="pill stier" title="S tier">S</span>' : ''}`;
+  return `<span class="pill p${esc(pot)}">${esc(pot)}</span>${isS ? ' <span class="pill stier" title="S tier">S</span>' : ''}`;
 };
 export const capCell = r => (r.captain_pick === 'yes' ? '<span class="pill ok">Captain</span>' : r.captain_pick === 'asked' ? '<span class="pill warn">Asked</span>'
   : r.captain_pick === 'no' ? '<span class="pill bad">Declined</span>' : r.captain_volunteer ? '<small>Volunteer</small>' : '');
