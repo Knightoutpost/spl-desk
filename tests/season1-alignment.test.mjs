@@ -231,7 +231,7 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
     ui.forgotPw = true;
     header();
     ok('ui: Forgot password toggle switches bar to reset email form',
-      document.getElementById('top').innerHTML.includes('data-form="forgotpw"') && document.getElementById('top').innerHTML.includes('Send password reset link'));
+      document.getElementById('top').innerHTML.includes('data-form="forgotpw"') && document.getElementById('top').innerHTML.includes('Send password reset link') && document.getElementById('top').innerHTML.includes('register first'));
     st.demo = true; ui.signinOpen = false; ui.forgotPw = false;
 
     // About SPL & Registration closed card on Home when no season open for registration

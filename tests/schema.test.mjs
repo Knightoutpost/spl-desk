@@ -446,6 +446,20 @@ await as('claim@x.com');
 await expectOk('player claims a roster entry without email', "select register_me('Roster Only','rosteronly','rostercc')");
 await su();
 ok('claimed entry keeps one people row', (await q("select count(*)::int c from people where lichess='rosteronly'"))[0].c === 1);
+// optional Chess.com ID (migration 030): blank is stored as null and never merges two players
+await as('nocc1@x.com');
+await expectOk('register_me without a Chess.com ID', "select register_me('No CC One','nocc1','')");
+await as('nocc2@x.com');
+await expectOk('second player without a Chess.com ID', "select register_me('No CC Two','nocc2',null)");
+await su();
+{ const r = await q("select lichess, chesscom from people where lichess in ('nocc1','nocc2') order by lichess");
+  ok('blank Chess.com IDs stored as null, two separate players', r.length === 2 && r.every(x => x.chesscom === null)); }
+await as(NEW);
+await expectOk('blank Chess.com ID keeps the saved ID', "select register_me('New One','newli','')");
+await su();
+ok('saved Chess.com ID kept', (await q("select chesscom from people where lichess='newli'"))[0].chesscom === 'newcc');
+await as('badcc@x.com');
+await expectErr('invalid Chess.com ID still fails', "select register_me('Bad','badccli','x')", [], /valid Chess\.com ID, or leave it empty/);
 await anon();
 await expectErr('anon cannot call register_me', "select register_me('X','xli','xcc')", [], /permission denied/);
 // hosts

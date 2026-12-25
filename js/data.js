@@ -699,14 +699,14 @@ export function demoStore() {
   };
 
   const conflictsOf = (email, lichess, chesscom) => {
-    const em = email.trim().toLowerCase(), li = lichess.trim().toLowerCase(), cc = chesscom.trim().toLowerCase(), m = [];
+    const em = email.trim().toLowerCase(), li = lichess.trim().toLowerCase(), cc = String(chesscom ?? '').trim().toLowerCase() || null, m = [];
     const owner = p => p && db.contacts.find(c => c.person_id === p.id)?.email;
-    const pl = db.people.find(p => p.lichess === li), pc = db.people.find(p => p.chesscom === cc);
+    const pl = db.people.find(p => p.lichess === li), pc = cc ? db.people.find(p => p.chesscom === cc) : null;
     if (owner(pl) && owner(pl) !== em) m.push(`The Lichess ID "${li}" is already registered with another email address.`);
     if (owner(pc) && owner(pc) !== em) m.push(`The Chess.com ID "${cc}" is already registered with another email address.`);
     if (!m.length && pl && pc && pl !== pc) m.push(`The Chess.com ID "${cc}" is already registered to a different player than the Lichess ID "${li}".`);
     const mine = db.people.find(p => owner(p) === em);
-    if (mine && (mine.lichess !== li || (mine.chesscom && mine.chesscom !== cc))) m.push('This email address is already registered with a different Lichess or Chess.com ID.');
+    if (mine && (mine.lichess !== li || (cc && mine.chesscom && mine.chesscom !== cc))) m.push('This email address is already registered with a different Lichess or Chess.com ID.');
     return m;
   };
 
@@ -737,9 +737,9 @@ export function demoStore() {
       const c = await this.registrationConflicts(r.email, r.lichess, r.chesscom);
       if (c.length) fail(c.join(' '));
       if ('password' in r && r.password != null && String(r.password).length < 8) fail('Choose a password of at least 8 characters.');
-      const em = r.email.trim().toLowerCase(), li = r.lichess.trim().toLowerCase(), cc = r.chesscom.trim().toLowerCase();
-      let p = db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em) || db.people.find(x => x.lichess === li) || db.people.find(x => x.chesscom === cc);
-      if (!p) { p = { id: uid(), name: r.name.trim(), lichess: li, chesscom: cc }; db.people.push(p); } else Object.assign(p, { name: r.name.trim(), lichess: li, chesscom: cc });
+      const em = r.email.trim().toLowerCase(), li = r.lichess.trim().toLowerCase(), cc = String(r.chesscom ?? '').trim().toLowerCase() || null;
+      let p = db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em) || db.people.find(x => x.lichess === li) || (cc && db.people.find(x => x.chesscom === cc));
+      if (!p) { p = { id: uid(), name: r.name.trim(), lichess: li, chesscom: cc }; db.people.push(p); } else Object.assign(p, { name: r.name.trim(), lichess: li, chesscom: cc || p.chesscom || null });
       let k = db.contacts.find(x => x.person_id === p.id);
       if (!k) { k = { person_id: p.id }; db.contacts.push(k); }
       k.email = em; if (r.telegram) k.telegram = r.telegram.replace(/^@/, '');
@@ -1596,20 +1596,20 @@ export function demoStore() {
             const nm = String(p.name ?? '').trim();
             const em = String(p.email ?? '').trim().toLowerCase();
             const li = String(p.lichess ?? '').trim().toLowerCase();
-            const cc = String(p.chesscom ?? '').trim().toLowerCase();
+            const cc = String(p.chesscom ?? '').trim().toLowerCase() || null;
             const tg = String(p.telegram ?? '').trim().replace(/^@/, '') || null;
             if (!nm) fail("Enter the player's name.");
             if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) fail('Enter a valid email address.');
             if (!/^[a-z0-9_-]{2,30}$/.test(li)) fail('Enter a valid Lichess ID.');
-            if (!/^[a-z0-9_-]{3,25}$/.test(cc)) fail('Enter a valid Chess.com ID.');
+            if (cc && !/^[a-z0-9_-]{3,25}$/.test(cc)) fail('Enter a valid Chess.com ID, or leave it empty.');
             if (tg && !/^[A-Za-z0-9_]{3,32}$/.test(tg)) fail('Enter a valid Telegram username, or leave it empty.');
             const msgs = conflictsOf(em, li, cc);
             if (msgs.length) fail(msgs.join(' '));
             pers = db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em)
               || db.people.find(x => x.lichess === li)
-              || db.people.find(x => x.chesscom === cc);
+              || (cc && db.people.find(x => x.chesscom === cc));
             if (!pers) { pers = { id: uid(), name: nm, lichess: li, chesscom: cc }; db.people.push(pers); }
-            else Object.assign(pers, { name: nm, lichess: li, chesscom: cc });
+            else Object.assign(pers, { name: nm, lichess: li, chesscom: cc || pers.chesscom || null });
             let k = db.contacts.find(x => x.person_id === pers.id);
             if (!k) { k = { person_id: pers.id }; db.contacts.push(k); }
             k.email = em; if (tg) k.telegram = tg;

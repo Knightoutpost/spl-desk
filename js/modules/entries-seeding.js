@@ -214,7 +214,7 @@ export function entriesBox() {
     <label class="fld">Name<input name="name" required autocomplete="off"></label>
     <label class="fld">Email<input name="email" type="email" required autocomplete="off" autocapitalize="none"></label>
     <label class="fld">Lichess ID<input name="lichess" required pattern="[A-Za-z0-9_\\-]{2,30}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-    <label class="fld">Chess.com ID<input name="chesscom" required pattern="[A-Za-z0-9_\\-]{3,25}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="fld">Chess.com ID (optional)<input name="chesscom" pattern="[A-Za-z0-9_\\-]{3,25}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label class="fld">Telegram username (optional)<input name="telegram" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@username"></label>`}
     <label class="fld chk"><input type="checkbox" name="captain" data-act="tick"> Volunteer as captain</label>
     <label class="fld chk"><input type="checkbox" name="host" data-act="tick"> Volunteer as host</label>
