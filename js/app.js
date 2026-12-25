@@ -66,6 +66,12 @@ document.addEventListener('input', e => {
   if (sf && sf.querySelector('[data-pbpnote]') && /^pbp\d+$/.test(e.target.name || '')) {
     sf.querySelector('[data-pbpnote]').outerHTML = poPointsNote(poPointsOf(sf));
   }
+  // Seeding wallets: wallet C/D = purse − wallet A/B, so the two wallets always add up to the purse.
+  const wf = e.target.closest?.('form[data-form="seedset"]');
+  if (wf && /^(purse|wab)$/.test(e.target.name || '')) {
+    const p = parseFloat(wf.elements.purse.value), a = parseFloat(wf.elements.wab.value);
+    wf.elements.wcd.value = Number.isFinite(p) && Number.isFinite(a) ? +(p - a).toFixed(2) : '';
+  }
   // New season: the short name follows the name until the host edits the short name.
   if (e.target.id === 'newslug') e.target.dataset.edited = '1';
   if (e.target.id === 'newname') { const sl = $('#newslug'); if (sl && !sl.dataset.edited) sl.value = e.target.value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }

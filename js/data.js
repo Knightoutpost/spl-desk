@@ -416,6 +416,7 @@ export async function supabaseStore(url, key) {
     async auctionUndoTeams(sid, reason) { ok(await sb.rpc('auction_undo_teams', { p_season: sid, p_reason: reason })); },
     async auctionStart(sid) { ok(await sb.rpc('auction_start', { p_season: sid })); },
     async auctionPause(sid, on) { ok(await sb.rpc('auction_pause', { p_season: sid, p_on: !!on })); },
+    async auctionNext(sid, afterLot) { ok(await sb.rpc('auction_next', { p_season: sid, p_after_lot: afterLot })); },
     async auctionUndo(sid, reason) { ok(await sb.rpc('auction_undo', { p_season: sid, p_reason: reason })); },
     async auctionBid(sid, teamId, amount) { ok(await sb.rpc('auction_bid', { p_season: sid, p_team: teamId, p_amount: amount })); },
     async auctionPick(sid, teamId, personId) { ok(await sb.rpc('auction_pick', { p_season: sid, p_team: teamId, p_person: personId })); },
@@ -1695,7 +1696,7 @@ function auctionEngine(ctx) {
   };
   const takers = (sn, ap) => sn.teams.filter(t => { const m = maxBid(sn, t.idx, ap); return m != null && m >= ap.base_price; }).map(t => t.idx);
   const note = (sid, kind, detail, o = {}) => {
-    const a = A(sid), host = ['teams', 'start', 'pause', 'resume', 'undo', 'teamsundo'].includes(kind) || (kind === 'pick' && o.reason === 'host');
+    const a = A(sid), host = ['teams', 'start', 'next', 'pause', 'resume', 'undo', 'teamsundo'].includes(kind) || (kind === 'pick' && o.reason === 'host');
     const id = db().auction_log.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     db().auction_log.push({ id, season_id: sid, at: iso(Date.now()), kind, lot_no: o.lot_no ?? null, phase: a?.phase ?? null, pot: o.pot ?? null, person_id: o.person_id ?? null,
       team_id: o.team_id ?? null, price: o.price ?? null, n: o.n ?? null, idx: o.ix ?? null, prev_ms: o.prev_ms ?? null, close_ms: o.close_ms ?? null, detail, reason: o.reason ?? null,
@@ -1719,7 +1720,7 @@ function auctionEngine(ctx) {
   };
   const close = (sid, result) => {
     const a = A(sid), t = Date.now(), nm = name(a.lot_person);
-    Object.assign(a, { lot_state: 'closed', lot_result: result, lot_closed_at: t, lot_ends_at: null, next_at: t + 5000 });
+    Object.assign(a, { lot_state: 'closed', lot_result: result, lot_closed_at: t, lot_ends_at: null, next_at: null });   // waits for Next player (migration 031)
     note(sid, 'close', `Lot ${a.lot_no} closed: ${nm}` + (result === 'sold' ? ' sold.' : result === 'auto' ? ' auto-sold.' : a.phase === 'r1' ? ' no bid; Round 2.' : ' no bid; pick round.'),
       { lot_no: a.lot_no, pot: a.lot_pot, person_id: a.lot_person, team_id: result === 'sold' ? a.lot_leader : null, price: result === 'sold' ? a.lot_price : null, close_ms: t });
   };
@@ -1787,7 +1788,7 @@ function auctionEngine(ctx) {
     if (tk.length === 1) { sell(sid, tk[0], ap.person_id, ap.base_price, 'auto'); close(sid, 'auto'); }
     else if (!tk.length) close(sid, 'nobid');
   };
-  // Advance the clock: close a lot whose clock ended, draw the next lot, or time out a pick. Anyone may call it.
+  // Advance the clock: close a lot whose clock ended, or time out a pick. Anyone may call it. A host opens the next lot (auctionNext).
   const tick = async sid => {
     const a = A(sid);
     if (!a) return;
@@ -1796,8 +1797,7 @@ function auctionEngine(ctx) {
       const now = Date.now();
       if (a.phase !== 'pick' && a.lot_state === 'bidding' && now >= a.lot_ends_at) {
         if (a.lot_leader) { sell(sid, tm(sid).find(t => t.team_id === a.lot_leader).idx, a.lot_person, a.lot_price, 'bid'); close(sid, 'sold'); } else close(sid, 'nobid');
-      } else if (a.phase !== 'pick' && a.lot_state === 'closed' && now >= a.next_at) await draw(sid);
-      else if (a.phase === 'pick' && a.pick_turn != null && now >= a.pick_ends_at) {
+      } else if (a.phase === 'pick' && a.pick_turn != null && now >= a.pick_ends_at) {
         const t = tm(sid).find(x => x.team_id === a.pick_order[a.pick_turn - 1]), sn = snap(sid);
         const ok = sn.players.filter(x => !x.team_id && (maxBid(sn, t.idx, x) ?? -1) >= x.base_price);
         const low = Math.min(...ok.map(x => x.base_price)), tied = ok.filter(x => x.base_price === low).sort((x, y) => x.rank - y.rank);
@@ -1902,6 +1902,21 @@ function auctionEngine(ctx) {
         const t = Date.now();
         Object.assign(a, { status: 'live', started_at: t });
         note(sid, 'start', `Auction started. Seed hash: ${a.seed_hash}.`, { close_ms: t });
+        a.version++; save();
+      });
+    },
+    // Next player (migration 031): a host opens the next lot. afterLot = the lot on the host's screen, so two clicks open one lot.
+    async auctionNext(sid, afterLot) {
+      return locked(async () => {
+        needHost(sid);
+        await tick(sid);
+        const a = A(sid);
+        if (a.status === 'paused') fail('The auction is paused. Resume it first.');
+        if (a.status !== 'live') fail('The auction is not running.');
+        if (a.phase === 'pick') fail('The pick round runs by itself.');
+        if (a.lot_no !== afterLot) fail(`Lot ${a.lot_no} is already open. The screen updates now.`);
+        if (a.lot_state === 'bidding') fail(`Lot ${a.lot_no} is still open.`);
+        note(sid, 'next', a.lot_no === 0 ? 'Host opens lot 1.' : `Host opens the lot after lot ${a.lot_no}.`, { lot_no: a.lot_no });
         await draw(sid); a.version++; save();
       });
     },
