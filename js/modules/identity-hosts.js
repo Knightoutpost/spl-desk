@@ -1,7 +1,8 @@
 // Module identity-hosts (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import { store, me, seasons, LG, S, hosts, VV, setMe, setHosts, setVV } from './state.js';
 import { $, esc, ui, say } from './core.js';
-import { act, href, leavePend, render, confirmTwice } from './ui-shell.js';
+import { act, href, leavePend, render, confirmTwice, toast } from './ui-shell.js';
+import { lichessProblem } from '../import.js';
 
 export async function loadVice() {
   setVV({});
@@ -95,6 +96,13 @@ export async function click(a, el, e) {
 export function submit(k, form, v, e) {
   if (k === 'register') {
     const r = { name: v.name.trim(), email: (v.email || me?.email || '').trim().toLowerCase(), lichess: v.lichess.trim(), chesscom: (v.chesscom || '').trim(), telegram: (v.telegram || '').trim() };
+    // The Lichess ID must be an open Lichess account (not in demo mode, which uses made-up IDs).
+    if (!store.demo && !e?.lichessOk) {
+      return lichessProblem(r.lichess).then(p => {
+        if (p) { say(p, true); toast(); return; }   // toast only: a render would clear the typed form
+        submit(k, form, v, Object.assign(e || {}, { lichessOk: true }));
+      });
+    }
     if (me) return act(async () => { await store.registerMe(r); setMe(await store.me()); ui.reg = false; }, 'Registration saved.');
     if ((v.password || '').length < 8) { say('Choose a password of at least 8 characters.', true); return; }
     if (v.password !== v.confirm) { say('Passwords do not match.', true); return; }

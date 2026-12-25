@@ -1,9 +1,10 @@
 // Module entries-seeding (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
 import { fetchSeedRatings } from '../data.js';
+import { parseTable, readPlayers, sheetCsvUrl, lichessStatus, lichessProblem, priceInversions } from '../import.js';
 import { store, me, seasons, LG, S, hosts, EN, SD, setS, setEN, setSD } from './state.js';
 import { $, esc, ui, pick, say } from './core.js';
-import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice } from './ui-shell.js';
+import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice, toast } from './ui-shell.js';
 import { auctionMd, auctionHtml, auctionSetup, readBands } from './auction.js';
 
 // The season rules text the player sees: the host's own rules (HTML) or the standard rules of this season.
@@ -237,12 +238,36 @@ export function entriesBox() {
   <div class="row">
     ${open ? `<button class="ghost" data-act="entclose"${dis}>Close entries</button>` : `<button data-act="entopen"${dis}${t ? '' : ' disabled'}>${closed ? 'Open entries again' : 'Open entries'}</button>`}
     ${!set ? `<button type="button" class="ghost" data-act="hostaddtoggle"${shapeDis}>${ui.hostAdd ? 'Hide add player' : '+ Add player (host)'}</button>` : ''}
+    ${!set ? `<button type="button" class="ghost" data-act="imptoggle"${shapeDis}>${ui.imp ? 'Hide import' : 'Import players (CSV or sheet)'}</button>` : ''}
     ${n && !fr && !set ? `<button type="button" class="ghost" data-act="seedfetch">Fetch ratings (all entrants)</button>` : ''}
     ${anyOverride && !fr && !set ? `<button type="button" class="ghost" data-act="entreset">Reset checkboxes to first ${plan.cap}</button>` : ''}
     <button class="ghost" data-act="entexport">Download entries (TSV)</button>
   </div>
   ${addFormHtml}
+  ${ui.imp && !set ? importHtml(shapeDis) : ''}
   ${pool.length ? hostPoolTableHtml(pool) : entrantList()}`;
+}
+
+// Bulk import of players (host). Paste, file or Google Sheet -> Check rows (format, duplicates, Lichess) -> Import.
+// Each valid row goes through host_add_entry, the same server check as the single Add player form.
+export function importHtml(dis) {
+  const rows = ui.impRows, good = rows ? rows.filter(p => !p.errors.length && !p.result) : [];
+  const st = p => p.result ? (p.result === 'Added' ? '<span class="ok">Added</span>' : `<span class="bad">${esc(p.result)}</span>`)
+    : p.errors.length ? `<span class="bad">${p.errors.map(esc).join(' ')}</span>` : '<span class="ok">Ready</span>';
+  const prev = rows ? `<div class="stats"><span>${rows.length} rows</span><span>${good.length} ready</span><span>${rows.filter(p => p.errors.length).length} with errors</span>${rows.some(p => p.result) ? `<span>${rows.filter(p => p.result === 'Added').length} added</span>` : ''}</div>
+    ${ui.impLiErr ? `<p class="notice warn">Lichess did not answer (${esc(ui.impLiErr)}). The Lichess IDs are not checked.</p>` : ''}
+    ${ui.impStale ? '<p class="notice warn">The rows changed. Select Check rows again.</p>' : ''}
+    <div class="scroll"><table class="tg"><thead><tr><th>Line</th><th>Name</th><th>Email</th><th>Lichess</th><th>Chess.com</th><th>Volunteer</th><th>Check</th></tr></thead><tbody>${rows.map(p =>
+      `<tr><td>${p.line}</td><td class="wrap">${esc(p.name)}</td><td class="wrap">${esc(p.email)}</td><td>${esc(p.lichess)}</td><td>${esc(p.chesscom || '–')}</td><td>${p.captain ? 'Captain' : p.host ? 'Host' : '–'}</td><td class="wrap">${st(p)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">Rows with errors are left out. Fix them in the source and select Check rows again.</p>
+    <div class="row"><button type="button" data-act="impgo"${dis}${good.length && !ui.impStale ? '' : ' disabled'}>Import ${good.length} player${good.length === 1 ? '' : 's'}</button></div>` : '';
+  return `<div class="card cfg imp"><h4>Import players</h4>
+    <p class="sub">Paste rows from a sheet, pick a CSV or TSV file, or load a Google Sheet. Columns: Name, Email, Lichess, Chess.com, Telegram, Captain, Host. With a header row that uses these names, the columns can be in any order. Without a header row, use this order. Captain and Host take yes or stay empty. The entries download (TSV) imports as it is.</p>
+    <form class="row" data-form="impsheet"><label class="fld">Google Sheet link (share it as Anyone with the link can view)<input name="url" type="url" value="${esc(ui.impUrl || '')}" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><button class="ghost">Load sheet</button></form>
+    <label class="fld">CSV or TSV file<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values" data-act="impfile"></label>
+    <form data-form="impcheck"><label class="fld">Rows<textarea id="imptext" name="text" rows="8" spellcheck="false" placeholder="Name, Email, Lichess, Chess.com, Telegram, Captain, Host">${esc(ui.impText || '')}</textarea></label>
+      <div class="row"><button>Check rows</button><button type="button" class="ghost" data-act="impx">Cancel</button></div></form>
+    ${prev}</div>`;
 }
 
 // Waitlisted entrants of the loaded season, in entry order, who are not on a team yet. n = place on the waitlist.
@@ -373,12 +398,22 @@ export function seedBox() {
     <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Current</th><th>New rating (100–3500)</th><th>Reason (optional if shared given)</th></tr></thead><tbody>${SD.table.map(r =>
       `<tr><td>${r.rank}</td><td class="wrap">${esc(r.name)}</td><td>${r.rating ?? '–'}</td><td><input name="rat:${esc(r.person_id)}" type="number" min="100" max="3500" step="1" inputmode="numeric" placeholder="${r.override ?? ''}" aria-label="Rating for ${esc(r.name)}"></td><td><input name="rsn:${esc(r.person_id)}" maxlength="200" autocomplete="off" placeholder="Optional reason" aria-label="Reason for ${esc(r.name)}"></td></tr>`).join('')}</tbody></table></div>
     <div class="row"><button>Apply bulk overrides</button><button type="button" class="ghost" data-act="seedbulkovx">Cancel</button></div></form>` : '';
+  const bv = ui.bpVals || {}, warn = ui.bpWarn;
+  const bpHtml = !set && ui.bpBulk && n ? `<form class="card bulk-ov" data-form="seedbulkbp"><h4>Bulk base price</h4>
+    <p class="sub">Type a new base price in lakh for each player you want to change (4.5 = 4,50,000). Leave a row empty to keep its price. Tick Band to go back to the rank band. Rank and pot come from the seeding, with the rating overrides.</p>
+    <label class="fld">Reason for all changes (optional, public in the seeding log)<input name="reason" maxlength="200" autocomplete="off" value="${esc(ui.bpReason || '')}"></label>
+    <div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Pot</th><th>Band</th><th>Now</th><th>New (lakh)</th><th>Band</th></tr></thead><tbody>${SD.table.map(r =>
+      `<tr><td>${r.rank}</td><td class="wrap">${esc(r.name)}</td><td>${esc(r.pot || '–')}</td><td>${lakh(r.band_price)}</td><td>${lakh(r.base_price)}${r.base_price_override != null ? ' *' : ''}</td><td><input name="bp:${esc(r.person_id)}" type="number" min="0.05" step="0.05" inputmode="decimal" value="${esc(bv[r.person_id]?.v ?? '')}" aria-label="New base price for ${esc(r.name)}"></td><td><input type="checkbox" name="bb:${esc(r.person_id)}"${bv[r.person_id]?.band ? ' checked' : ''}${r.base_price_override == null ? ' disabled' : ''} aria-label="Band price for ${esc(r.name)}"></td></tr>`).join('')}</tbody></table></div>
+    <p class="note">* = an override is set now.</p>
+    ${warn ? `<div class="notice warn" role="alert"><p><b>A lower seed costs more than a higher seed.</b> Check these prices:</p><ul>${warn.map(x =>
+      `<li>Rank ${x.rank} ${esc(x.name)} (${lakh(x.price)}) costs more than rank ${x.above.rank} ${esc(x.above.name)} (${lakh(x.above.price)}).</li>`).join('')}</ul><p>Select Apply anyway to keep these prices, or change them.</p></div>` : ''}
+    <div class="row"><button>${warn ? 'Check again' : 'Apply base prices'}</button>${warn ? '<button data-do="anyway">Apply anyway</button>' : ''}<button type="button" class="ghost" data-act="seedbulkbpx">Cancel</button></div></form>` : '';
   return `<h3 id="su-seeding">Seeding</h3>
   <p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Host rating actions are logged in the public seeding log.</p>
   ${set ? '<p class="notice info">The teams are set. Seeding is fixed.</p>' : ''}
   <div class="stats"><span>${n} players in</span><span>Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span>Entries: ${closed ? 'closed' : 'not closed'}</span></div>
-  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button>` : ''}</div>
-  ${bulkHtml}
+  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button><button type="button" class="ghost" data-act="seedbulkbp">${ui.bpBulk ? 'Hide bulk base price' : 'Bulk base price'}</button>` : ''}</div>
+  ${bulkHtml}${bpHtml}
   ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="notice info">${esc(ui.seedMsg)}</p>` : ''}
   ${fr ? `<form class="row" data-form="seedunfreeze"><label class="fld">Reason to unfreeze (public)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><button class="ghost"${dis}>Unfreeze</button></form>` : ''}
   ${offsetsLine()}${seedTableHtml(true)}
@@ -425,6 +460,21 @@ export async function click(a, el, e) {
   }
   if (a === 'seedov' || a === 'seedovx') { ui.seedOv = a === 'seedov' ? el.dataset.id : null; render(); return; }
   if (a === 'seedbulkov' || a === 'seedbulkovx') { ui.seedBulk = a === 'seedbulkov' ? !ui.seedBulk : false; render(); return; }
+  if (a === 'seedbulkbp' || a === 'seedbulkbpx') { ui.bpBulk = a === 'seedbulkbp' ? !ui.bpBulk : false; ui.bpVals = null; ui.bpWarn = null; ui.bpReason = ''; render(); return; }
+  if (a === 'imptoggle' || a === 'impx') { ui.imp = a === 'imptoggle' ? !ui.imp : false; if (!ui.imp) { ui.impText = ''; ui.impRows = null; ui.impUrl = ''; } render(); return; }
+  if (a === 'impgo') {
+    const rows = (ui.impRows || []).filter(p => !p.errors.length && !p.result);
+    if (ui.impStale) { say('The rows changed. Select Check rows again.', true); render(); return; }
+    if (!rows.length || !confirmTwice(el, `Adds ${rows.length} player${rows.length === 1 ? '' : 's'} to the season entries.`)) return;
+    return act(async () => {
+      for (const p of rows) {
+        try { await store.hostAddEntry(LG.season.id, { ...p, rulesHash: EN.hash }); p.result = 'Added'; }
+        catch (x) { p.result = x.message || String(x); }
+      }
+      const ok = rows.filter(p => p.result === 'Added').length;
+      say(ok === rows.length ? `${ok} player${ok === 1 ? '' : 's'} added.` : `${ok} of ${rows.length} players added. See the Check column for the others.`, ok !== rows.length);
+    });
+  }
   if (a === 'seedcap') return act(() => store.seedPickCaptain(LG.season.id, el.dataset.id, el.dataset.pick === '1'), el.dataset.pick === '1' ? 'Captain picked.' : 'Captain removed.');
   if (a === 'capyes' || a === 'capno') return act(() => store.seedAnswerCaptain(LG.season.id, a === 'capyes'), a === 'capyes' ? 'You are a captain.' : 'You declined the captaincy.');
   if (a === 'seedbandadd' || a === 'seedbanddel') {
@@ -464,6 +514,12 @@ export function change(a, el) {
     ui.hostAddPid = el.value || '';
     render();
   }
+  if (a === 'impfile') {
+    const f = el.files?.[0];
+    if (!f) return;
+    if (f.size > 1e6) { say('The file is larger than 1 MB. Import at most a few hundred rows at a time.', true); render(); return; }
+    return f.text().then(t => { ui.impText = t; ui.impRows = null; ui.impStale = false; say(`Read ${f.name}. Select Check rows.`); render(); });
+  }
 }
 
 // Form submits of this module (one "if" per data-form).
@@ -498,6 +554,55 @@ export function submit(k, form, v, e) {
     if (!rows.length) { say('Enter at least one rating to override.', true); return render(); }
     return act(async () => { const n = await store.seedOverrideBulk(LG.season.id, rows); ui.seedBulk = false; say(`${n} player override${n === 1 ? '' : 's'} saved.`); });
   }
+  if (k === 'impsheet') {
+    ui.impUrl = (v.url || '').trim();
+    const url = sheetCsvUrl(ui.impUrl);
+    if (!url) { say('Paste the link of a Google Sheet (https://docs.google.com/spreadsheets/d/…).', true); return render(); }
+    return act(async () => {
+      let t;
+      try { const res = await fetch(url); if (!res.ok) throw new Error(); t = await res.text(); } catch { t = null; }
+      if (t == null || /^\s*</.test(t)) throw new Error('Could not read the sheet. Share it as Anyone with the link can view, or download it as CSV and pick the file.');
+      ui.impText = t; ui.impRows = null; ui.impStale = false;
+    }, 'Sheet loaded. Select Check rows.');
+  }
+  if (k === 'impcheck') {
+    ui.impText = v.text || '';
+    const known = { emails: new Set((EN.pool || []).map(r => (r.email || '').toLowerCase()).filter(Boolean)), lichess: new Set((EN.pool || []).map(r => (r.lichess || '').toLowerCase()).filter(Boolean)) };
+    const rows = readPlayers(parseTable(ui.impText), known);
+    if (!rows.length) { say('Paste at least one row, pick a file or load a sheet.', true); return render(); }
+    ui.impRows = rows; ui.impStale = false; ui.impLiErr = '';
+    return act(async () => {
+      try {
+        const { missing, closed } = await lichessStatus(rows.filter(p => !p.errors.length).map(p => p.lichess));
+        rows.forEach(p => {
+          if (missing.has(p.lichess)) p.errors.push('Lichess has no account with this ID.');
+          else if (closed.has(p.lichess)) p.errors.push('This Lichess account is closed.');
+        });
+      } catch (x) { ui.impLiErr = x.message || String(x); }
+    }, `${rows.filter(p => !p.errors.length).length} of ${rows.length} rows are ready.`);
+  }
+  if (k === 'seedbulkbp') {
+    const vals = {}, changes = [];
+    for (const r of SD.table) {
+      const raw = (v['bp:' + r.person_id] || '').trim(), band = !!v['bb:' + r.person_id];
+      if (raw || band) vals[r.person_id] = { v: raw, band };
+      if (band) { if (r.base_price_override != null) changes.push({ r, price: null }); continue; }
+      if (!raw) continue;
+      const price = Math.round(+raw * 1e5);
+      if (!(price > 0)) { say(`${r.name}: a base price must be above 0.`, true); return render(); }
+      if (price !== r.base_price || r.base_price_override == null) changes.push({ r, price });
+    }
+    ui.bpVals = vals; ui.bpReason = (v.reason || '').trim();
+    if (!changes.length) { ui.bpWarn = null; say('No base price changes to save.', true); return render(); }
+    const ch = new Map(changes.map(c => [c.r.person_id, c.price ?? c.r.band_price]));
+    const inv = priceInversions(SD.table.map(r => ({ rank: r.rank, name: r.name, price: ch.has(r.person_id) ? ch.get(r.person_id) : r.base_price })));
+    const same = JSON.stringify(inv) === JSON.stringify(ui.bpWarn);
+    if (inv.length && !(e?.submitter?.dataset.do === 'anyway' && same)) { ui.bpWarn = inv; say('Check the seed order of the prices.', true); return render(); }
+    return act(async () => {
+      for (const c of changes) await store.seedBasePriceOverride(LG.season.id, c.r.person_id, c.price, ui.bpReason || null, true);
+      ui.bpBulk = false; ui.bpVals = null; ui.bpWarn = null; ui.bpReason = '';
+    }, `${changes.length} base price${changes.length === 1 ? '' : 's'} saved.`);
+  }
   if (k === 'entdeadline') {
     const iso = istToIso(v.close_date, v.close_time || '23:59');
     if (!iso) { say('Pick a closing date.', true); return render(); }
@@ -507,6 +612,9 @@ export function submit(k, form, v, e) {
   }
   if (k === 'hostaddentry') {
     const pid = (v.existing_person || ui.hostAddPid || '').trim();
+    if (!pid && !store.demo && !e?.lichessOk) {   // a new player: the Lichess ID must be an open account
+      return lichessProblem(v.lichess).then(p => { if (p) { say(p, true); toast(); return; } submit(k, form, v, Object.assign(e || {}, { lichessOk: true })); });
+    }
     return act(async () => {
       await store.hostAddEntry(LG.season.id, pid
         ? { personId: pid, captain: !!v.captain, host: !!v.host, rulesHash: EN.hash }
