@@ -420,6 +420,8 @@ export async function supabaseStore(url, key) {
     async auctionUndo(sid, reason) { ok(await sb.rpc('auction_undo', { p_season: sid, p_reason: reason })); },
     async auctionBid(sid, teamId, amount) { ok(await sb.rpc('auction_bid', { p_season: sid, p_team: teamId, p_amount: amount })); },
     async auctionPick(sid, teamId, personId) { ok(await sb.rpc('auction_pick', { p_season: sid, p_team: teamId, p_person: personId })); },
+    async auctionResolveStuck(sid, teamId, personId, reason) { ok(await sb.rpc('auction_resolve_stuck', { p_season: sid, p_team: teamId, p_person: personId, p_reason: reason })); },
+    async auctionReset(sid, reason) { ok(await sb.rpc('auction_reset', { p_season: sid, p_reason: reason })); },
     // Realtime: fn() runs on every change of the season's auctions row. Returns an unsubscribe function.
     auctionListen(sid, fn) {
       const ch = sb.channel('auction-' + sid).on('postgres_changes', { event: '*', schema: 'public', table: 'auctions', filter: `season_id=eq.${sid}` }, () => fn()).subscribe();
@@ -1692,15 +1694,15 @@ function auctionEngine(ctx) {
     return { teams, players, cnt: teams.map(t => [...P].map(c => spOf(t.team_id).filter(x => x.pot === c).length)), half: half(sid),
       bases: [...P].map(c => players.filter(x => x.pot === c && !x.team_id).map(x => x.base_price).sort((a, b) => a - b)) };
   };
-  const maxBid = (sn, idx, ap) => {
+  const maxBid = (sn, idx, ap, addStep = true) => {
     const t = sn.teams.find(x => x.idx === idx);
     if (!t || !ap || ap.team_id) return null;
     const p = P.indexOf(ap.pot);
-    return R.auctionMaxBid(sn.cnt, idx - 1, p, sn.half, sn.bases, p < 2 ? t.wallet_ab : t.wallet_cd, ap.base_price);
+    return R.auctionMaxBid(sn.cnt, idx - 1, p, sn.half, sn.bases, p < 2 ? t.wallet_ab : t.wallet_cd, ap.base_price, addStep);
   };
-  const takers = (sn, ap) => sn.teams.filter(t => { const m = maxBid(sn, t.idx, ap); return m != null && m >= ap.base_price; }).map(t => t.idx);
+  const takers = (sn, ap, addStep = true) => sn.teams.filter(t => { const m = maxBid(sn, t.idx, ap, addStep); return m != null && m >= ap.base_price; }).map(t => t.idx);
   const note = (sid, kind, detail, o = {}) => {
-    const a = A(sid), host = ['teams', 'start', 'next', 'pause', 'resume', 'undo', 'teamsundo'].includes(kind) || (kind === 'pick' && o.reason === 'host');
+    const a = A(sid), host = ['teams', 'start', 'next', 'pause', 'resume', 'undo', 'teamsundo', 'recover'].includes(kind) || (kind === 'pick' && o.reason === 'host');
     const id = db().auction_log.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     db().auction_log.push({ id, season_id: sid, at: iso(Date.now()), kind, lot_no: o.lot_no ?? null, phase: a?.phase ?? null, pot: o.pot ?? null, person_id: o.person_id ?? null,
       team_id: o.team_id ?? null, price: o.price ?? null, n: o.n ?? null, idx: o.ix ?? null, prev_ms: o.prev_ms ?? null, close_ms: o.close_ms ?? null, detail, reason: o.reason ?? null,
@@ -1740,7 +1742,7 @@ function auctionEngine(ctx) {
     for (let moved = true; moved;) {
       moved = false;
       for (const p of pl(sid).filter(x => !x.team_id).sort((x, y) => x.rank - y.rank)) {
-        const tk = takers(snap(sid), p);
+        const tk = takers(snap(sid), p, false);
         if (tk.length === 1) { sell(sid, tk[0], p.person_id, p.base_price, 'auto'); moved = true; }
       }
     }
@@ -1748,7 +1750,7 @@ function auctionEngine(ctx) {
     const nord = a.pick_order.length;
     for (let k = 1; k <= nord; k++) {
       const ti = (((a.pick_turn || 0) + k - 1) % nord) + 1, t = tm(sid).find(x => x.team_id === a.pick_order[ti - 1]), sn = snap(sid);
-      if (sn.players.some(x => !x.team_id && (maxBid(sn, t.idx, x) ?? -1) >= x.base_price)) {
+      if (sn.players.some(x => !x.team_id && (maxBid(sn, t.idx, x, false) ?? -1) >= x.base_price)) {
         Object.assign(a, { pick_turn: ti, pick_no: a.pick_no + 1, pick_ends_at: Date.now() + 60000 });
         return;
       }
@@ -1803,7 +1805,7 @@ function auctionEngine(ctx) {
         if (a.lot_leader) { sell(sid, tm(sid).find(t => t.team_id === a.lot_leader).idx, a.lot_person, a.lot_price, 'bid'); close(sid, 'sold'); } else close(sid, 'nobid');
       } else if (a.phase === 'pick' && a.pick_turn != null && now >= a.pick_ends_at) {
         const t = tm(sid).find(x => x.team_id === a.pick_order[a.pick_turn - 1]), sn = snap(sid);
-        const ok = sn.players.filter(x => !x.team_id && (maxBid(sn, t.idx, x) ?? -1) >= x.base_price);
+        const ok = sn.players.filter(x => !x.team_id && (maxBid(sn, t.idx, x, false) ?? -1) >= x.base_price);
         const low = Math.min(...ok.map(x => x.base_price)), tied = ok.filter(x => x.base_price === low).sort((x, y) => x.rank - y.rank);
         const ix = (await R.auctionHash(`${secret(sid)}:pick:${a.pick_no}`)) % Math.max(tied.length, 1), pk = tied[ix];
         note(sid, 'timeout', `Pick ${a.pick_no}: ${tname(t.idx)} ran out of time. Cheapest legal player: ${name(pk.person_id)}${tied.length > 1 ? ` (drawn ${ix + 1} of ${tied.length} at the same price).` : '.'}`,
@@ -1833,7 +1835,7 @@ function auctionEngine(ctx) {
         const sn = snap(sid), D = db(), lotAp = a.lot_person ? sn.players.find(x => x.person_id === a.lot_person) : null, pk = a.phase === 'pick';
         const sp = sn.players.filter(x => !x.team_id);
         const teams = sn.teams.map((t, k) => {
-          const tr = D.teams.find(x => x.id === t.team_id), rs = g => { const v = R.safeReserve(sn.cnt, k, g, sn.half, sn.bases); return v === Infinity ? null : v; };
+          const tr = D.teams.find(x => x.id === t.team_id), rs = g => { const v = R.safeReserve(sn.cnt, k, g, sn.half, sn.bases, !pk); return v === Infinity ? null : v; };
           const rated = spOf(t.team_id).filter(x => x.rating != null);
           return { team_id: t.team_id, idx: t.idx, name: tr.name, captain_id: tr.captain_id, captain: name(tr.captain_id), wallet_ab: t.wallet_ab, wallet_cd: t.wallet_cd, start_ab: t.start_ab, start_cd: t.start_cd,
             cnt: sn.cnt[k], reserve_ab: rs(1), reserve_cd: rs(2), max_bid: a.lot_state === 'bidding' && !pk && lotAp ? maxBid(sn, t.idx, lotAp) : null,
@@ -1853,7 +1855,7 @@ function auctionEngine(ctx) {
           pots: [0, 1, 2, 3].map(i => { const need = sn.cnt.filter(c => c[i] === 0).length, lft = sp.filter(x => x.pot === P[i]).length;
             return { pot: P[i], left: lft, need, spare: lft - need, bases: sn.bases[i] }; }),
           unsold: sp.sort((x, y) => x.rank - y.rank).map(x => ({ person_id: x.person_id, name: name(x.person_id), pot: x.pot, rank: x.rank, rating: x.rating, base: x.base_price, r1_drawn: x.r1_drawn,
-            r2_eligible: x.r2_eligible, r2_drawn: x.r2_drawn, takers: pk ? takers(sn, x) : null })) }));
+            r2_eligible: x.r2_eligible, r2_drawn: x.r2_drawn, takers: pk ? takers(sn, x, false) : null })) }));
       });
     },
     async auctionLog(sid) { return db().auction_log.filter(x => x.season_id === sid).sort((a, b) => a.id - b.id).map(x => ({ ...x })); },
@@ -1990,9 +1992,44 @@ function auctionEngine(ctx) {
         if (a.pick_order[a.pick_turn - 1] !== teamId) fail(`It is not the turn of ${t.name}.`);
         const sn = snap(sid), ap = sn.players.find(x => x.person_id === personId && !x.team_id) || fail('This player is not available.');
         const atm = sn.teams.find(x => x.team_id === teamId);
-        if ((maxBid(sn, atm.idx, ap) ?? -1) < ap.base_price) fail(`${t.name} cannot take this player (team shape, pot guard or wallet).`);
+        if ((maxBid(sn, atm.idx, ap, false) ?? -1) < ap.base_price) fail(`${t.name} cannot take this player (team shape, pot guard or wallet).`);
         sell(sid, atm.idx, personId, ap.base_price, 'pick');
         pickNext(sid); a.version++; save();
+      });
+    },
+    async auctionResolveStuck(sid, teamId, personId, reason) {
+      return locked(async () => {
+        const a = needHost(sid), D = db();
+        reasonOk(reason);
+        if (a.status !== 'paused' || a.phase !== 'pick' || a.pick_turn != null) fail('Recovery is only available when the auction is paused and stuck in the pick round.');
+        const t = D.teams.find(x => x.id === teamId && x.season_id === sid) || fail('Team not found.');
+        const sn = snap(sid), atm = sn.teams.find(x => x.team_id === teamId) || fail('Team not found in this auction.');
+        const ap = sn.players.find(x => x.person_id === personId && !x.team_id) || fail('This player is not available.');
+        const pi = P.indexOf(ap.pot), g = pi < 2 ? 1 : 2;
+        if (!R.auctionCanTakeShape(sn.cnt, atm.idx - 1, pi, sn.half, sn.bases[pi].length)) fail(`${t.name} cannot legally take this player (team shape or pot guard).`);
+        const pay = Math.min(ap.base_price, g === 1 ? atm.wallet_ab : atm.wallet_cd);
+        note(sid, 'recover', `Host recovery: ${name(personId)} (${ap.pot}) assigned to ${tname(atm.idx)} for ${pay} (base ${ap.base_price}).`,
+          { person_id: personId, team_id: teamId, price: pay, reason: reason.trim() });
+        sell(sid, atm.idx, personId, pay, 'pick');
+        Object.assign(a, { status: 'live', paused_at: null });
+        pickNext(sid); a.version++; save();
+      });
+    },
+    async auctionReset(sid, reason) {
+      return locked(async () => {
+        if (!isAdmin()) fail('Only a host of this season can do this.');
+        const s = seasonOf(sid);
+        if (s.status !== 'setup') fail('This season has started. Entries are fixed.');
+        const a = A(sid);
+        if (!a) fail('There is no auction to reset.');
+        const D = db();
+        if (D.fixtures.some(x => x.season_id === sid)) fail('Delete the fixtures and mock rounds first before resetting the auction.');
+        reasonOk(reason);
+        const st = a.status, lots = a.lot_no || 0, sh = (a.seed_hash || '').slice(0, 12);
+        ['auction_bids', 'auction_log', 'auctions', 'auction_secrets', 'auction_players', 'auction_teams', 'teams', 'season_players', 'team_renames', 'vice_volunteers', 'replacements', 'bonus']
+          .forEach(tb => { if (D[tb]) D[tb] = D[tb].filter(x => x.season_id !== sid); });
+        seedNote(sid, null, 'auction_reset', `Auction (${st}, ${lots} lots, seed hash ${sh}…) deleted and reset. Teams cleared; seeding is open again.`, reason.trim());
+        save();
       });
     },
   };

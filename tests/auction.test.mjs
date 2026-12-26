@@ -30,8 +30,8 @@ grant usage on schema auth to anon, authenticated;
 grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
-for (const m of ['016_seeding', '017_auction', '017_auction', '031_auction_host_next', '031_auction_host_next']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
-ok('migration 017 runs twice', true);
+for (const m of ['016_seeding', '017_auction', '017_auction', '031_auction_host_next', '031_auction_host_next', '034_auction_reserve_recovery_reset', '034_auction_reserve_recovery_reset']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
+ok('migrations 017, 031, 034 run twice', true);
 
 // ---- draw order rule: SQL = JS, and the §60 example (A 8, B 11)
 {
@@ -274,6 +274,93 @@ await as(SH);
 await expectOk('after the auction a host can rename a team', "update teams set name='Knights' where id=$1", [T[0].id]);
 await expectErr('after the auction teams cannot be deleted (roster import)', 'select import_roster($1,$2)', [sid, '[]'], /come from the auction/);
 await expectErr('undo teams after the auction: refused', 'select auction_undo_teams($1,$2)', [sid, 'too late for this'], /has started/);
+
+// ---- migration 034: reset/delete auction (done -> fresh auction, guards for fixtures & active season)
+await as(em(5));
+await expectErr('non-host cannot reset auction', 'select auction_reset($1,$2)', [sid, 'non-host attempt'], /Only a host/);
+await as(SH);
+await expectErr('reset auction without reason: refused', 'select auction_reset($1,$2)', [sid, 'no'], /reason/);
+await db.query("insert into fixtures (season_id, round, slot, home_team, away_team, colour) values ($1, 0, 0, $2, $3, 1)", [sid, T[0].id, T[1].id]);
+await expectErr('reset auction refused when fixtures exist', 'select auction_reset($1,$2)', [sid, 'mock auction finished'], /Delete the fixtures/);
+await db.query('delete from fixtures where season_id=$1', [sid]);
+await expectOk('reset done auction succeeds when no fixtures exist', 'select auction_reset($1,$2)', [sid, 'discard mock auction']);
+await anon();
+ok('reset auction cleared auction tables, teams, season_players and logged to seed_log',
+  await one('select count(*)::int from auctions where season_id=$1', [sid]) === 0
+  && await one('select count(*)::int from auction_players where season_id=$1', [sid]) === 0
+  && await one('select count(*)::int from auction_bids where season_id=$1', [sid]) === 0
+  && await one('select count(*)::int from teams where season_id=$1', [sid]) === 0
+  && await one('select count(*)::int from season_players where season_id=$1', [sid]) === 0
+  && (await q("select 1 from seed_log where season_id=$1 and action='auction_reset' and reason='discard mock auction'", [sid])).length === 1);
+await as(SH);
+await expectOk('fresh auction_create_teams succeeds after reset', 'select auction_create_teams($1)', [sid]);
+const A_fresh = (await q('select * from auctions where season_id=$1', [sid]))[0];
+ok('fresh auction has a new seed hash', A_fresh.status === 'ready' && A_fresh.seed_hash !== A9.seed_hash);
+await expectOk('fresh auction can start and be reset while live', 'select auction_start($1)', [sid]);
+await expectOk('reset live auction succeeds', 'select auction_reset($1,$2)', [sid, 'restart live mock']);
+ok('after live reset, auction is gone', await one('select count(*)::int from auctions where season_id=$1', [sid]) === 0);
+
+// ---- migration 034: stuck-auction host recovery + pick-round no-BID_STEP check
+await as(SH);
+await db.query('select auction_create_teams($1)', [sid]);
+await db.query('select auction_start($1)', [sid]);
+await su();
+// Fast-forward to a stuck pick round: leave 2 unsold Pot B players, 2 teams each needing 1 Pot B, trim one team's wallet below base_price.
+const T3 = await q('select t.id, a.idx from teams t join auction_teams a on a.team_id = t.id where t.season_id=$1 order by a.idx', [sid]);
+const remP = await q("select person_id, pot, base_price from auction_players where season_id=$1 order by rank", [sid]);
+// Fill all teams to 6 players except Team 1 and Team 2 each missing 1 Pot B player (we leave 2 unsold Pot B players)
+{
+  const potB = remP.filter(x => x.pot === 'B');
+  const keep2 = new Set([potB[0].person_id, potB[1].person_id]);
+  // Assign remaining 38 players cleanly via direct SQL to reach end-state, then force stuck state on the last 2
+  await db.query("select set_config('spl.auction', '1', false)");
+  const capRows = await q('select team_id, pot from season_players where season_id=$1', [sid]);
+  const needByTeam = T3.map(t => {
+    const mine = capRows.filter(c => c.team_id === t.id).map(c => c.pot);
+    const has = p => mine.filter(x => x === p).length;
+    return { id: t.id, idx: t.idx, a: has('A'), b: has('B'), c: has('C'), d: has('D') };
+  });
+  // Reserve 1 B slot on Team 1 and Team 2
+  const toPlace = remP.filter(x => !keep2.has(x.person_id));
+  for (const p of toPlace) {
+    const ab = p.pot === 'A' || p.pot === 'B';
+    const target = needByTeam.find(t => {
+      const capB = (t.idx === 1 || t.idx === 2) ? 1 : 0;
+      if (ab) return (t.a + t.b) < (3 - capB) && (p.pot === 'A' ? t.a === 0 || (t.b > 0 || (3 - capB - t.a - t.b) > 1) : true);
+      return (t.c + t.d) < 3 && (p.pot === 'C' ? t.c === 0 || (t.d > 0 || (3 - t.c - t.d) > 1) : true);
+    }) || needByTeam.find(t => ab ? (t.a + t.b) < (3 - ((t.idx === 1 || t.idx === 2) ? 1 : 0)) : (t.c + t.d) < 3);
+    target[p.pot.toLowerCase()]++;
+    await db.query('insert into season_players (season_id, person_id, team_id, pot) values ($1,$2,$3,$4)', [sid, p.person_id, target.id, p.pot]);
+    await db.query("update auction_players set team_id=$1, price=base_price, how='bid' where season_id=$2 and person_id=$3", [target.id, sid, p.person_id]);
+  }
+  await db.query("select set_config('spl.auction', '0', false)");
+  const base0 = Number(potB[0].base_price), base1 = Number(potB[1].base_price);
+  // Test pick-round no-BID_STEP: give Team 1 exact base0 (no +25000 headroom), Team 2 below min(base0, base1)
+  await db.query('update auction_teams set wallet_ab=$1 where team_id=$2', [base0, T3[0].id]);
+  await db.query('update auction_teams set wallet_ab=$1 where team_id=$2', [Math.min(base0, base1) - 100000, T3[1].id]);
+  await db.query("update auctions set status='live', phase='pick', pick_order=$1, pick_turn=1, pick_no=1, pick_ends_at=clock_timestamp() + interval '60 seconds' where season_id=$2",
+    [T3.map(t => t.id), sid]);
+  ok('pick round drops BID_STEP: Team 1 with exact base_price can take player',
+    await one('select auction_can_take($1, 1, $2)', [sid, potB[0].person_id]) === true);
+  // Now trim Team 1 below base too and trigger stuck via auction_pick_next
+  await db.query('update auction_teams set wallet_ab=$1 where team_id=$2', [base0 - 50000, T3[0].id]);
+  await db.query("update auctions set pick_turn=null where season_id=$1", [sid]);
+  await db.query('select auction_pick_next($1)', [sid]);
+  const Astuck = (await q('select * from auctions where season_id=$1', [sid]))[0];
+  ok('auction pauses in stuck state when no team can afford remaining base prices', Astuck.status === 'paused' && Astuck.phase === 'pick' && Astuck.pick_turn === null);
+  await as(em(5));
+  await expectErr('non-host cannot recover stuck auction', 'select auction_resolve_stuck($1,$2,$3,$4)', [sid, T3[0].id, potB[0].person_id, 'host recovery'], /Only a host/);
+  await as(SH);
+  await expectErr('stuck recovery refuses short reason', 'select auction_resolve_stuck($1,$2,$3,$4)', [sid, T3[0].id, potB[0].person_id, 'bad'], /reason/);
+  await expectErr('stuck recovery refuses full/illegal team', 'select auction_resolve_stuck($1,$2,$3,$4)', [sid, T3[2].id, potB[0].person_id, 'wrong team test'], /cannot legally take/);
+  await expectOk('stuck recovery assigns player 1 at remaining wallet', 'select auction_resolve_stuck($1,$2,$3,$4)', [sid, T3[0].id, potB[0].person_id, 'recover team 1 shortfall']);
+  await expectOk('stuck recovery assigns player 2 and finishes auction', 'select auction_resolve_stuck($1,$2,$3,$4)', [sid, T3[1].id, potB[1].person_id, 'recover team 2 shortfall']);
+  const Arec = (await q('select * from auctions where season_id=$1', [sid]))[0];
+  ok('stuck auction recovered to done with recover log entries',
+    Arec.status === 'done'
+    && await one("select count(*)::int from auction_log where season_id=$1 and kind='recover'", [sid]) === 2
+    && await one('select count(*)::int from auction_teams where season_id=$1 and (wallet_ab < 0 or wallet_cd < 0)', [sid]) === 0);
+}
 await as(ORG); await expectOk('an organizer can still delete the whole season', 'delete from seasons where id=$1', [sid]);
 
 // ---- 20 more auctions with different seeds and bid styles: never stuck, always legal, Check draw passes
@@ -289,7 +376,7 @@ for (let run = 0; run < 20; run++) {
   await as(SH);
   await db.query('select seed_save_ratings($1,$2)', [s2, JSON.stringify(Array.from({ length: 48 }, (_, k) => ({ person_id: pid[k + 1], li_rapid: 2200 - k * 15 + (run * 7 + k * 13) % 40 })))]);
   await db.query('select set_entries($1,false)', [s2]); await db.query('select seed_freeze($1,true)', [s2]);
-  await db.query('select seed_settings($1,null,$2,$3,$4)', [s2, JSON.stringify(R.DEFAULT_BANDS), run % 2 ? 6500000 : 3000000, run % 2 ? 3500000 : 1400000]);
+  await db.query('select seed_settings($1,null,$2,$3,$4)', [s2, JSON.stringify(R.DEFAULT_BANDS), run % 3 === 0 ? 2600000 : run % 2 ? 6500000 : 3000000, run % 3 === 0 ? 1400000 : run % 2 ? 3500000 : 1400000]);
   for (const c of CAPS) await db.query('select seed_pick_captain($1,$2,true)', [s2, pid[c]]);
   const chkRows = await q('select ok from seed_start_check($1)', [s2]);
   if (!chkRows.every(r => r.ok)) { await as(ORG); await db.query('delete from seasons where id=$1', [s2]); continue; }

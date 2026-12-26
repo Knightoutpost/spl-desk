@@ -29,7 +29,8 @@ grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
 await db.exec(fs.readFileSync(new URL('../supabase/migrations/016_seeding.sql', import.meta.url), 'utf8'));
-ok('migration 016 runs twice', true);
+await db.exec(fs.readFileSync(new URL('../supabase/migrations/034_auction_reserve_recovery_reset.sql', import.meta.url), 'utf8'));
+ok('migration 016 + 034 run cleanly', true);
 
 // ---- safe reserve: the §60 example, then SQL = JS on random states
 {

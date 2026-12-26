@@ -882,32 +882,37 @@ export const hostPoolTable = (allRows, season) => {
   });
 };
 
-// Safe reserve (part 16 §60, mock auction mode "final"). cnt[t] = [A, B, C, D] players of team t (0-based);
-// bases = [A[], B[], C[], D[]] unsold base prices, sorted low to high. Infinity = the slots cannot be filled.
-const canTake = (cnt, u, p, half, left) => {
+// Safe reserve (migration 034): reserves the k dearest unsold base prices in each pot (+ one bid step during bidding;
+// +0 in the pick round). Checks every feasible (nx + a_extra, ny + fr - a_extra) split so all team sizes work cleanly.
+// cnt[t] = [A, B, C, D] players of team t (0-based); bases = [A[], B[], C[], D[]] unsold base prices, sorted low to high.
+// Infinity = the slots cannot be filled.
+export const auctionCanTakeShape = (cnt, u, p, half, left) => {
   const x = p < 2 ? 0 : 2, oth = p === x ? x + 1 : x, op = half - cnt[u][x] - cnt[u][x + 1];
   if (op < 1 || op - 1 < (cnt[u][oth] === 0 ? 1 : 0)) return false;
   if (cnt[u][p] >= 1 && left - 1 < cnt.filter(c => c[p] === 0).length) return false;
   return true;
 };
-const potReserve = (cnt, t, p, k, half, bases) => {
+const canTake = auctionCanTakeShape;
+const potReserve = (p, k, bases, addStep = true) => {
   if (k <= 0) return 0;
   const b = bases[p], len = b.length;
-  if (!len) return Infinity;
-  const n = cnt.filter((_, u) => u !== t && canTake(cnt, u, p, half, len)).length;
+  if (len < k) return Infinity;
+  const step = addStep ? (p < 2 ? BID_STEP.AB : BID_STEP.CD) : 0;
   let tot = 0;
-  for (let j = 1; j <= k; j++) tot += b[Math.min(n + j, len) - 1] + (p < 2 ? BID_STEP.AB : BID_STEP.CD);
+  for (let j = 1; j <= k; j++) tot += b[len - j] + step;
   return tot;
 };
-export const safeReserve = (cnt, t, grp, half, bases) => {
+export const safeReserve = (cnt, t, grp, half, bases, addStep = true) => {
   const x = grp === 1 ? 0 : 2, cx = cnt[t][x], cy = cnt[t][x + 1], op = half - cx - cy;
   if (op <= 0) return 0;
   const nx = cx === 0 ? 1 : 0, ny = cy === 0 ? 1 : 0, fr = op - nx - ny;
-  const fx = potReserve(cnt, t, x, nx + fr, half, bases) + potReserve(cnt, t, x + 1, ny, half, bases);
-  if (fr === 0) return fx;
-  const fy = potReserve(cnt, t, x, nx, half, bases) + potReserve(cnt, t, x + 1, ny + fr, half, bases);
-  const ok = [fx, fy].filter(v => v !== Infinity);
-  return ok.length ? Math.max(...ok) : Infinity;
+  if (fr < 0) return Infinity;
+  let best = -1;
+  for (let a = 0; a <= fr; a++) {
+    const rx = potReserve(x, nx + a, bases, addStep), ry = potReserve(x + 1, ny + (fr - a), bases, addStep);
+    if (rx !== Infinity && ry !== Infinity && rx + ry > best) best = rx + ry;
+  }
+  return best < 0 ? Infinity : best;
 };
 
 // Teams at the auction start: one per accepted captain, in captain rank order.
@@ -1032,11 +1037,11 @@ export const checkDraw = async ({ seed, seedHash, players, log, teams = [] }) =>
 // Max bid of team t (0-based) on a lot of pot p (0-based): wallet minus the safe reserve after the purchase. Null = the team cannot
 // take him (team guard, league pot guard, or its slots cannot be filled). cnt = [A, B, C, D] per team; bases = unsold base prices
 // per pot, sorted, including this lot; base = his base price; wallet = the wallet of his group. SQL: auction_max_bid.
-export const auctionMaxBid = (cnt, t, p, half, bases, wallet, base) => {
+export const auctionMaxBid = (cnt, t, p, half, bases, wallet, base, addStep = true) => {
   if (!canTake(cnt, t, p, half, bases[p].length)) return null;
   const c2 = cnt.map((c, u) => (u === t ? c.map((x, i) => x + (i === p ? 1 : 0)) : c));
   const b2 = bases.map((b, i) => { const k = i === p ? b.indexOf(base) : -1; return k < 0 ? b : [...b.slice(0, k), ...b.slice(k + 1)]; });
-  const res = safeReserve(c2, t, p < 2 ? 1 : 2, half, b2);
+  const res = safeReserve(c2, t, p < 2 ? 1 : 2, half, b2, addStep);
   return res === Infinity ? null : wallet - res;
 };
 

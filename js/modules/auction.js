@@ -2,7 +2,7 @@
 import * as R from '../rules.js';
 import { store, me, LG, S, hosts, SD, AU, setAU } from './state.js';
 import { $, esc, ui, pick, say, teamColorIdx } from './core.js';
-import { act, reload, href, until, pill, rulesHtml, render } from './ui-shell.js';
+import { act, reload, href, until, pill, rulesHtml, render, askConfirm } from './ui-shell.js';
 import { lakh, seedLocked, potPill } from './entries-seeding.js';
 
 // Auction rules for players (user decisions 13 Dec 2026). A player reads them, with the season rules, before he joins.
@@ -76,6 +76,7 @@ export async function auctionLoad() {
   try { st = await store.auctionState(LG.season.id); AU.fail = false; AU.okAt = Date.now(); } catch (e) { AU.fail = true; if (AU.st) throw e; }
   const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
   const prevA = AU.st?.auction;
+  if (!st || st.auction.seed_hash !== prevA?.seed_hash) { AU.check = null; AU.log = []; AU.logV = -1; }
   AU.sig = sig; AU.st = st;
   auSpeak(prevA, st?.auction);
   if (st) AU.offset = Date.parse(st.now) - Date.now();
@@ -170,8 +171,10 @@ export function auDone() {
   const a = AU.st.auction;
   if (a.status !== 'done') return '';
   const c = AU.check;
+  const canReset = !!me?.isAdmin && LG.season.status === 'setup' && !LG.fixtures.length && !LG.mock.fixtures.length;
   return `<div class="card"><h3>Auction complete</h3><p class="sub">The seed is revealed. Anyone can recompute every lot from it.</p><div class="row"><button data-act="auccheck">Check draw</button></div>
-    ${c ? `<div class="notice ${c.ok ? 'ok' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}</div>`;
+    ${c ? `<div class="notice ${c.ok ? 'ok' : 'bad'}"><b>${c.ok ? 'Draw check OK' : `Draw check failed: ${c.bad} line${c.bad === 1 ? '' : 's'}`}</b><div class="chkbox"><ul>${c.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>` : ''}
+    ${canReset ? `<form class="cfg" data-form="aucreset"><label class="fld">Delete this auction and start fresh (for example after a mock auction): reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><div class="row"><button class="ghost danger">Delete auction and reset</button></div></form>` : ''}</div>`;
 }
 
 // A host can open the next lot: live, not the pick round, and no lot open (migration 031).
@@ -236,7 +239,30 @@ export const auSTier = p => p?.pot === 'A' && (
 export function auPickBox(a) {
   const st = AU.st, tid = a.pick_order?.[a.pick_turn - 1], team = auTeam(tid);
   const order = (a.pick_order || []).map(id => (id === tid ? `<b>${esc(auName(id))}</b>` : esc(auName(id)))).join(', ');
-  if (!team) return `<div class="card"><div class="k">Pick round</div><p class="sub">No team can pick now.${a.status === 'paused' ? ' The auction is paused. A host checks the pots and the wallets.' : ''}</p><p class="note">Order: ${order}</p></div>`;
+  if (!team) {
+    const stuck = a.status === 'paused' && st.unsold.length > 0;
+    let rec = '';
+    if (stuck && me?.isAdmin) {
+      const half = Math.max(1, Math.floor((LG.season.teamSize || 6) / 2));
+      const cnt = st.teams.map(t => t.cnt || [0, 0, 0, 0]);
+      const leftByPot = [0, 1, 2, 3].map(i => st.unsold.filter(u => u.pot === 'ABCD'[i]).length);
+      const pairs = st.unsold.flatMap(u => {
+        const pi = 'ABCD'.indexOf(u.pot);
+        return st.teams.filter((t, k) => R.auctionCanTakeShape(cnt, k, pi, half, leftByPot[pi])).map(t => ({
+          u, t, pay: Math.min(u.base, pi < 2 ? t.wallet_ab : t.wallet_cd),
+        }));
+      });
+      rec = pairs.length
+        ? `<div class="notice warn"><b>Host recovery</b><p class="sub">Assign an unsold player to a team with a legal slot at min(base price, remaining wallet). This is logged publicly and resumes the pick round.</p>
+          <form class="cfg" data-form="aucresolve">
+            <label class="fld">Assignment<select name="pair">${pairs.map(x => `<option value="${esc(x.t.team_id)}|${esc(x.u.person_id)}">${esc(x.u.name)} (Pot ${esc(x.u.pot)}, base ${lakh(x.u.base)}) → ${esc(x.t.name)} for ${lakh(x.pay)}</option>`).join('')}</select></label>
+            <label class="fld">Reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label>
+            <div class="row"><button class="danger">Assign player (recovery)</button></div>
+          </form></div>`
+        : '<p class="notice bad">No team has a shape-legal slot for the remaining players. Reset the auction from Setup.</p>';
+    }
+    return `<div class="card"><div class="k">Pick round</div><p class="sub">No team can pick now.${a.status === 'paused' ? ' The auction is paused. A host checks the pots and the wallets.' : ''}</p>${rec}<p class="note">Order: ${order}</p></div>`;
+  }
   const legal = st.unsold.filter(u => (u.takers || []).includes(team.idx));
   const can = a.status === 'live' && !!me && (me.isAdmin || me.captainOf.includes(tid));
   return `<div class="card"><div class="k">Pick round · pick ${a.pick_no}</div><div class="big">${esc(team.name)} picks</div>
@@ -311,7 +337,7 @@ export function auPots() {
   return `<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Bases left</th></tr></thead><tbody>${st.pots.map(p =>
     `<tr><td>${esc(p.pot)}</td><td>${p.left}</td><td>${p.need}</td><td class="${p.spare < 0 ? 'bad' : ''}">${p.spare}</td><td class="wrap">${auBases(p.bases)}</td></tr>`).join('')}</tbody></table></div>
   ${auPlayers()}
-  <details class="note"><summary>What these columns mean</summary>Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the base price after the cheaper players that other teams may still take, plus one bid step.</details>`;
+  <details class="note"><summary>What these columns mean</summary>Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the highest unsold base prices left in that pot, plus one bid step during bidding.</details>`;
 }
 // Base prices left, grouped: 4×4L, 2×3.5L.
 const auBases = b => { if (!b.length) return '–'; const m = new Map(); b.forEach(v => m.set(v, (m.get(v) || 0) + 1)); return [...m].map(([v, n]) => (n > 1 ? `${n}×${lakh(v)}` : lakh(v))).join(', '); };
@@ -372,10 +398,12 @@ export function auctionSetup() {
       <div class="row"><button data-act="auccreate"${ok ? '' : ' disabled'}>Create teams</button></div>
       ${ok ? '' : `<p class="note">${seedLocked() ? 'Teams already exist from a roster import, so the auction cannot create teams.' : bad.length ? `Not yet. ${bad.map(c => `${c.label}: ${c.detail}`).join(' ')}` : 'The start check has no result yet.'}</p>`}`;
   }
+  const canReset = LG.season.status === 'setup' && !LG.fixtures.length && !LG.mock.fixtures.length;
   return `<h4>Auction</h4><p class="sub">Teams created. Status: ${esc(a.status)}. Seed hash <code>${esc(a.seed_hash)}</code></p>
     <div class="row">${a.status === 'ready' ? '<button data-act="aucstart">Start auction</button>' : ''}<a class="more" href="${href('auction')}">Open the auction</a></div>
     ${a.status === 'ready' ? `<form class="cfg" data-form="aucundoteams"><label class="fld">Reason to undo the teams (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label>
-      <div class="row"><button class="ghost danger">Undo teams</button></div></form>` : ''}`;
+      <div class="row"><button class="ghost danger">Undo teams</button></div></form>` : canReset ? `<form class="cfg" data-form="aucreset"><label class="fld">Delete this auction and start fresh (discards all bids and squads): reason (public, at least 5 characters)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label>
+      <div class="row"><button class="ghost danger">Delete auction and reset</button></div></form>` : ''}`;
 }
 
 // Bands from the form: [[to, lakh], ..., [null, lakh]]. The last row has no rank field.
@@ -443,4 +471,15 @@ export function submit(k, form, v, e) {
       const i = S.teams.findIndex(x => x.id === id); if (i >= 0) ui.t = i; }, 'Team renamed.');
   }
   if (k === 'aucundoteams') return act(() => store.auctionUndoTeams(LG.season.id, v.reason), 'Teams undone. Seeding is open again.');
+  if (k === 'aucresolve') {
+    const [tid, pid] = (v.pair || '').split('|');
+    if (!tid || !pid) return;
+    return aact(() => store.auctionResolveStuck(LG.season.id, tid, pid, v.reason), 'Player assigned via host recovery.');
+  }
+  if (k === 'aucreset') {
+    const sid = LG.season.id, reason = v.reason;
+    return askConfirm('Deletes the auction, its log and all auction teams so you can run a fresh auction.').then(yes => {
+      if (yes) return act(() => store.auctionReset(sid, reason), 'Auction deleted and reset. Seeding is open again.');
+    });
+  }
 }
