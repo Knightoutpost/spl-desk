@@ -234,11 +234,17 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
       document.getElementById('top').innerHTML.includes('data-form="forgotpw"') && document.getElementById('top').innerHTML.includes('Send password reset link') && document.getElementById('top').innerHTML.includes('register first'));
     st.demo = true; ui.signinOpen = false; ui.forgotPw = false;
 
-    // About SPL & Registration closed card on Home when no season open for registration
+    // Signed-out visitor sees ONLY About SPL + Register/Sign in (no season status or closed registration leaked)
+    const homeVisitor = vHome();
+    ok('ui: Home renders About SPL story mentioning WhatsApp', homeVisitor.includes('About SPL') && homeVisitor.includes('WhatsApp'));
+    ok('ui: Signed-out visitor Home hides season status and invites registration',
+      !homeVisitor.includes(L2.season.name) && homeVisitor.includes('Register as a player') && !homeVisitor.includes('Registration closed'));
+    // Signed-in admin (not on a team, no personId) sees disabled Registration closed card when no season is open
+    st.setActAs('admin'); setMe(await st.me());
     const homeClosed = vHome();
-    ok('ui: Home renders About SPL story mentioning WhatsApp', homeClosed.includes('About SPL') && homeClosed.includes('WhatsApp'));
-    ok('ui: Home shows disabled Registration closed card when no season is open',
+    ok('ui: Signed-in Home shows disabled Registration closed card when no season is open',
       homeClosed.includes('Registration closed') && homeClosed.includes('Keep checking periodically') && homeClosed.includes('disabled aria-disabled="true"'));
+    st.setActAs('guest'); setMe(null);
 
     // Signed-out entrantList is hidden; signed-in non-host sees ONLY name + Registered (IST); host sees full columns
     const pDemo1 = st.people().find(p => p.name === 'Demo Player 1');

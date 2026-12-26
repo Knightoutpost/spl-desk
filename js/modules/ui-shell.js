@@ -6,7 +6,7 @@ import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, s
 import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural, teamDot, rankBadge } from './core.js';
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
-import { loadEntries, entriesCard, captainCard } from './entries-seeding.js';
+import { loadEntries, entriesCard, benchCard, captainCard } from './entries-seeding.js';
 import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auOpen, auPill } from './auction.js';
 import { statusNote, restsNote, penaltyText, vFixtures, vMock, slotTimes } from './fixtures-rounds.js';
 import { resFor, vTeam, whiteBoards, legsText, coverageRule, vBoards } from './lineups-jokers.js';
@@ -35,8 +35,22 @@ export async function act(fn, okMsg) {
 }
 
 export async function reload() {
+  if (!me) {
+    if (ui.slug) ui.wantedSlug = ui.slug;
+    setSeasons([]);
+    ui.slug = '';
+    setLG(null);
+    setS(null);
+    setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
+    setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
+    setVV({});
+    setAU({ st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null });
+    return;
+  }
   setSeasons(await store.listSeasons());
-  let s = seasons.find(x => x.slug === ui.slug) || seasons.find(x => x.status === 'active') || seasons[0];
+  const targetSlug = ui.slug || ui.wantedSlug || '';
+  if (ui.wantedSlug) ui.wantedSlug = '';
+  let s = seasons.find(x => x.slug === targetSlug) || seasons.find(x => x.status === 'active') || seasons[0];
   if (!s) {
     ui.slug = '';
     setLG(null);
@@ -87,7 +101,7 @@ export function setDemoBarOpen(on) {
 
 export function header() {
   if (me) ui.signinOpen = false;
-  const live = auStatus() === 'live';
+  const live = !!me && auStatus() === 'live';
   const open = store.demo && isDemoBarOpen();
   const authBtn = store.demo
     ? `<button type="button" class="ghost sm hd-btn" data-act="demotoggle" aria-expanded="${open}" aria-controls="demo-bar">Demo ${open ? '▴' : '▾'}</button>`
@@ -106,7 +120,7 @@ export function header() {
   const liveBar = live && ui.view !== 'auction'   // the auction page itself needs no live link (mobile review: space above the lot)
     ? `<div class="hd-sub-wrap"><div class="band hd-live-bar"><a class="hd-live" href="${href('auction')}"${ui.view === 'auction' ? ' aria-current="page"' : ''}><span class="hd-dot" aria-hidden="true"></span>Live auction</a></div></div>`
     : '';
-  const sel = seasons.length
+  const sel = me && seasons.length
     ? `<select class="hd-sel" data-act="season" aria-label="Season">${seasons.map(s => `<option value="${esc(s.slug)}"${s.slug === ui.slug ? ' selected' : ''}>${esc(s.name)}${s.status === 'completed' ? ' (completed)' : s.status === 'setup' ? ' (upcoming)' : ' (in progress)'}</option>`).join('')}</select>`
     : '';
   // Compact app bar (UI-8, UI-9): brand + role, season select, auth/demo toggle on one line; demo act-as bar collapses.
@@ -114,7 +128,20 @@ export function header() {
   const role = !me ? 'Visitor' : me.allSeasons ? 'Organizer' : me.isAdmin ? 'Host' : capT ? (capT.captainId === me.personId ? 'Captain' : 'Vice-captain') : me.personId ? 'Player' : '';
   const subParts = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name].filter(Boolean).map(esc);
   const sub = [...subParts, role ? `<span class="role-pill">${esc(role)}</span>` : ''].filter(Boolean).join(' · ');
-  $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">SPL Desk</a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
+  const brandLogo = `<span class="hd-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 20.5h-13v-2h13v2Z" fill="currentColor" stroke="none"/><path d="M7.2 18.5l1.4-4.8C7.2 12.4 6.5 10.9 6.5 9.2 6.5 6.4 8.7 4 12 4c1.7 0 3.2.7 4.2 1.8L18 7.6l-1.6 2.4-2.4-.5c-.4 1.3.2 2.7 1.3 3.9l1.5 5.1"/><circle cx="11.8" cy="7.6" r=".8" fill="currentColor" stroke="none"/></svg></span>`;
+  $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">${brandLogo}<span>SPL Desk</span></a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
+  if (!me) {
+    const pubTabs = [
+      ['home', 'Home', '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>'],
+      ['rules', 'Rules', MORE_SVG.rules],
+    ];
+    $('#nav').innerHTML = pubTabs.map(([v, label, svg]) => {
+      const on = ui.view === v && !ui.reg && !ui.resetPw;
+      return `<a href="#/${v}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svg}</svg><span>${label}</span></a>`;
+    }).join('');
+    closeMoreMenu(false);
+    return;
+  }
   $('#nav').innerHTML = GROUPS.map(g => {
     const on = g.views.includes(ui.view);
     const dot = g.k === 'more' && live ? '<span class="nav-live" aria-hidden="true"></span><span class="vh"> (Live auction)</span>' : '';
@@ -189,13 +216,14 @@ export const GROUPS = [
 export const SHORT = { fixtures: 'League', mock: 'Mock rounds', playoffs: 'Playoffs', table: 'Teams', players: 'Players', boards: 'Board coverage', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', auction: 'Auction', setup: 'Setup' };
 export const groupOf = v => GROUPS.find(g => g.views.includes(v)) || GROUPS[0];
 export const viewShown = v => (v !== 'setup' || !!me?.isAdmin) && (v !== 'mock' || hasMock()) && (v !== 'auction' || !!AU.st);
-export const href = v => `#/${esc(ui.slug)}/${v}`;
+export const href = v => (!me ? `#/${v}` : `#/${esc(ui.slug)}/${v}`);
 export function screenTitle(view = ui.view) {
+  if (!me) return view === 'rules' ? 'Rules' : 'Home';
   const g = groupOf(view);
   return view === g.views[0] ? g.label : `${g.label} › ${SHORT[view] || VIEWS[view]}`;
 }
 export function screenHead(view = ui.view) {
-  const g = groupOf(view), back = g.k === 'more' && view !== 'more';
+  const g = groupOf(view), back = !!me && g.k === 'more' && view !== 'more';
   return `<div class="band scr-head">${back ? `<a class="back" href="${href('more')}">← Back to More</a>` : ''}<h1 id="screen-title" tabindex="-1">${esc(screenTitle(view))}</h1></div>`;
 }
 export function groupSwitch() {
@@ -210,7 +238,77 @@ export const todo = (ic, title, sub, p, to, icCls = '') => `<a class="todo" href
 // The league round a person should look at: the first round that is not completed.
 export const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.roundStatus(LG, r) !== 'done'); return k < 0 ? LG.fixtures.length - 1 : k; };
 
-export const aboutCard = () => `<div class="card about"><h3>About SPL</h3><p class="sub">SPL started during the pandemic when a few friends began playing chess together over WhatsApp. As more players joined from different cities, we moved to team matches with weighted board points, and finally built this web app so everyone can track games, points, team standings and scheduling in one place.</p></div>`;
+// Authored, consistent-stroke chess piece SVG paths (24x24 viewBox) for the site logo, hero banner, and decorative side rails.
+const CHESS_SVG = {
+  king: '<path d="M12 2.5v3.5M10.2 4.2h3.6M8 19.5h8M7 21h10M8.5 19.5l-1-6.5c-.3-2 1-3.5 2.7-3.5h3.6c1.7 0 3 1.5 2.7 3.5l-1 6.5M9.5 9.5C9.5 7.6 10.6 6 12 6s2.5 1.6 2.5 3.5"/>',
+  queen: '<path d="M6.5 19.5h11M6 21h12M7.5 19.5L5 9l4 3 3-5.5L15 12l4-3-2.5 10.5"/><circle cx="5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.1" fill="currentColor" stroke="none"/><circle cx="19" cy="7.5" r="1" fill="currentColor" stroke="none"/>',
+  rook: '<path d="M7 19.5h10M6 21h12M8.2 19.5l.8-9.5h6l.8 9.5M7.5 10V5.5h2.2V7.5h1.8V5.5h1V7.5h1.8V5.5h2.2V10z"/>',
+  bishop: '<path d="M7.5 19.5h9M6.5 21h11M9 19.5c0-3.2-1.2-5.4-1.2-7.8 0-2.6 1.8-4.7 4.2-5.7 2.4 1 4.2 3.1 4.2 5.7 0 2.4-1.2 4.6-1.2 7.8M10.2 10.2l3.6 3.6"/><circle cx="12" cy="4.2" r="1.2" fill="currentColor" stroke="none"/>',
+  knight: '<path d="M7 19.5h10M6 21h12M7.8 19.5l1.3-4.8C7.6 13.4 6.8 11.7 6.8 9.8c0-2.9 2.2-5.3 5.4-5.3 1.7 0 3.2.7 4.2 1.8l1.6 1.8-1.5 2.4-2.4-.5c-.4 1.3.2 2.7 1.3 3.9l1.4 5.6"/><circle cx="11.8" cy="7.8" r=".8" fill="currentColor" stroke="none"/>',
+  pawn: '<path d="M7.5 19.5h9M6.5 21h11M8.8 19.5c.3-2.8 1.2-4.8 1.7-6.5h3c.5 1.7 1.4 3.7 1.7 6.5M9.5 13h5"/><circle cx="12" cy="8.2" r="2.8"/>',
+};
+const chessSvg = (k, cls = 'ch-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CHESS_SVG[k]}</svg>`;
+
+export const aboutCard = () => `<article class="card about" aria-labelledby="about-spl-title">
+  <div class="about-banner">
+    <div class="about-parade" aria-hidden="true">
+      ${chessSvg('rook', 'ch-b ch-wood')}${chessSvg('knight', 'ch-b ch-gold')}${chessSvg('bishop', 'ch-b ch-mint')}
+      ${chessSvg('queen', 'ch-b ch-gold ch-lg')}${chessSvg('king', 'ch-b ch-ivory ch-lg')}
+      ${chessSvg('bishop', 'ch-b ch-mint')}${chessSvg('knight', 'ch-b ch-gold')}${chessSvg('rook', 'ch-b ch-wood')}
+    </div>
+    <div class="about-hd">
+      <span class="about-ic" aria-hidden="true">${chessSvg('knight', 'ch-emblem')}</span>
+      <h3 id="about-spl-title">About SPL</h3>
+    </div>
+  </div>
+  <div class="checker checker-card" aria-hidden="true"></div>
+  <div class="about-body">
+    <div class="about-rail about-rail-l" aria-hidden="true">
+      ${chessSvg('king', 'ch-rail ch-r-gold')}
+      ${chessSvg('rook', 'ch-rail ch-r-wood')}
+      ${chessSvg('pawn', 'ch-rail ch-r-green')}
+    </div>
+    <div class="about-story">
+      <p>During the pandemic lockdowns, a group of friends in Mumbai started playing online chess and staying connected over a WhatsApp group. Word spread quickly and more players joined in — but chess is a game of skill, and before long individual results began to feel predictable.</p>
+      <p>To spark fresh excitement, <strong>Krishna Kumar Parthasarthy</strong> proposed turning chess into a team event. Borrowing the spirit of the Indian Premier League (IPL), the tournament became the <strong>Shatranj Premier League (SPL)</strong>. Every new player brought friends along, and the community soon crossed 50 players — growing into full seasons with auctions and team matches fought over variable board points.</p>
+      <p>Inspired by the Netflix series <em>The Queen&#39;s Gambit</em>, players began diving deeper into openings, tactics, and strategy. With every season, the games grew sharper and more fiercely contested — yet never lost the warmth, camaraderie, and friendship that started it all.</p>
+      <p>Today, SPL brings together players of all age groups from cities across India and Sri Lanka, including a talented contingent from the <strong>Bangalore Chess Club</strong> who play regularly. As multi-team seasons outgrew what a WhatsApp group could comfortably host, we built <strong>SPL Desk</strong> to give the league a dedicated home on the web.</p>
+    </div>
+    <div class="about-rail about-rail-r" aria-hidden="true">
+      ${chessSvg('queen', 'ch-rail ch-r-gold')}
+      ${chessSvg('bishop', 'ch-rail ch-r-green')}
+      ${chessSvg('knight', 'ch-rail ch-r-wood')}
+    </div>
+  </div>
+</article>`;
+
+export const visitorJoinCard = () => `<section class="card visitor-cta" aria-labelledby="visitor-join-title">
+  <div class="vcta-top">
+    <span class="vcta-ic" aria-hidden="true">${chessSvg('pawn', 'ch-emblem')}</span>
+    <div class="vcta-body">
+      <h3 id="visitor-join-title">Join the league or sign in</h3>
+      <p class="vcta-copy">Sign in to view seasons, teams, fixtures and standings. New to SPL? Register to create your player account — you will get email and Telegram alerts when a new season opens, and if an ongoing season has closed registration you can join the replacement bench.</p>
+    </div>
+  </div>
+  <div class="row vcta-actions">
+    <button type="button" data-act="register">Register as a player</button>
+    ${store.demo ? '' : '<button type="button" class="ghost" data-act="signintoggle">Sign in</button>'}
+    <a class="more" href="#/rules">Read tournament &amp; auction rules</a>
+  </div>
+</section>`;
+
+export const vVisitorGate = () => `<section class="band home">
+  <section class="card visitor-gate" aria-labelledby="visitor-gate-title">
+    <h2 id="visitor-gate-title">Sign in to view league details</h2>
+    <p class="sub">Season schedules, teams, standings and live auctions are visible only to registered members. Before signing in, you can read the SPL story and the tournament &amp; auction rules.</p>
+    <div class="row">
+      <button type="button" data-act="register">Register as a player</button>
+      ${store.demo ? '' : '<button type="button" class="ghost" data-act="signintoggle">Sign in</button>'}
+      <a class="more" href="#/home">Back to Home</a>
+      <a class="more" href="#/rules">Read rules</a>
+    </div>
+  </section>
+</section>`;
 
 export const anyEntriesOpen = () => seasons.some(x => R.entriesOpenNow(x));
 export const regClosedCard = (hasEntryCard = false) => (!hasEntryCard && !anyEntriesOpen()
@@ -231,11 +329,12 @@ export const otherEntriesCard = () => seasons.filter(x => x.slug !== ui.slug && 
   .map(x => `<a class="card entry" href="#/${esc(x.slug)}/home"><h3>Entries are open for ${esc(x.name)}</h3><p class="sub">Read the rules and join.</p></a>`).join('');
 
 export function vHome() {
-  const ec = entriesCard();
-  if (!LG.fixtures.length) return `<section class="band home">${aboutCard()}${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${regClosedCard(!!ec)}${auctionCard()}${ec}${captainCard()}${postAuctionHomeCards()}${S.teams.length ? miniTable(null) : ''}</section>`;
+  if (!me) return `<section class="band home">${aboutCard()}${visitorJoinCard()}</section>`;
+  const ec = entriesCard(), bc = benchCard();
+  if (!LG.fixtures.length) return `<section class="band home">${aboutCard()}${statusNote()}<h2>${esc(LG.season.name)}</h2><p class="sub">No league fixtures yet.${hasMock() ? ' Mock rounds are open: see Fixtures.' : ''}</p>${otherEntriesCard()}${regClosedCard(!!ec || !!bc)}${bc}${auctionCard()}${ec}${captainCard()}${postAuctionHomeCards()}${S.teams.length ? miniTable(null) : ''}</section>`;
   const t = myTeam() ?? (me ? S.teams.findIndex(T => me.captainOf.includes(T.id)) : -1), mine = t != null && t >= 0 ? t : null;
   const r = homeRound();
-  return `<section class="band home">${aboutCard()}${statusNote()}${otherEntriesCard()}${regClosedCard(!!ec)}${auctionCard()}${ec}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with your account email and password. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
+  return `<section class="band home">${aboutCard()}${statusNote()}${otherEntriesCard()}${regClosedCard(!!ec || !!bc)}${bc}${auctionCard()}${ec}${captainCard()}${mine != null ? nextMatch(mine, r) : ''}${me ? todoCard(mine) : `<div class="card"><h3>Your tasks</h3><p class="sub">Sign in with your account email and password. Then this page lists your lineup, time windows and results, with deadlines.</p></div>`}
   ${roundList(r)}${miniTable(mine)}</section>`;
 }
 
@@ -315,9 +414,28 @@ export function vMore() {
   return `<section class="band"><div class="menu">${items.map(([v, ic, t, d]) => `<a class="card mc-${v}" href="${href(v)}"><span class="m-ic" aria-hidden="true">${ic}</span><span class="m-tx"><b>${t}${v === 'auction' && live ? ` ${auPill('live')}` : ''}</b><span>${d}</span></span></a>`).join('')}</div></section>`;
 }
 
+// Default template used for the public (signed-out) Rules page so no active season details leak.
+const PUBLIC_RULES_TEMPLATE = {
+  timeControl: '10+5',
+  cfg: { jokers: 1, cdSwaps: 1, subs: 2 },
+  nTeams: 8,
+  bp: [5, 4, 2.5, 1.5],
+  pbp: [6, 5, 4, 3, 2, 1],
+  legs: 1,
+  teamSize: 6,
+  leagueBoards: 4,
+  latePenalty: 1,
+  boardMin: 1,
+  scoringMode: 'match',
+  bonusPlaces: [8, 8, 6, 6, 4, 4, 2, 2],
+  poFormat: 'page',
+  poTeams: 4,
+  destinySwaps: 2,
+};
+
 // The standard tournament rules, with this season's settings filled in. Lines: "## heading", "- rule".
-export function defaultRules() {
-  const s = S.season, c = s.cfg, N = S.teams.length || s.nTeams || 8, bp = s.bp, pl = n => (n === 1 ? '' : 's'), M = R.leagueMatches(N, s.legs), size = s.teamSize,
+export function defaultRules(seasonOverride) {
+  const s = seasonOverride || S?.season || PUBLIC_RULES_TEMPLATE, c = s.cfg, N = (!seasonOverride && S?.teams?.length) || s.nTeams || 8, bp = s.bp, pl = n => (n === 1 ? '' : 's'), M = R.leagueMatches(N, s.legs), size = s.teamSize,
     RN = R.leagueRounds(N, s.legs), B = s.leagueBoards, h = B / 2, four = size === 4, noJk = B >= size;
   const sec = (h, items) => `## ${h}\n${items.map(x => '- ' + x).join('\n')}\n\n`;
   return `  ${sec('Format', [
@@ -384,7 +502,7 @@ export function defaultRules() {
     `A team may field 1 to ${B} players from any pots. A board with no player on either side has no game. With an odd number of teams, one team rests in each mock round.`,
     'The lineup deadline, reveal, time slots, results cutoff and round close work as in the league, so everyone can practise them.',
     'Mock results have their own table on Fixtures → Mock rounds. They never count in the league table, board coverage, the Joker and 3 C/D sequence, late penalties or substitutions.'])}
-  ${playoffRules()}
+  ${playoffRules(s)}
 `;
 }
 
@@ -404,8 +522,12 @@ export function rulesHtml(md) {
 
 // ------------------------------------------------------------------ season entries (migration 014, auction phase 1)
 
-// Everyone reads the rules. Only hosts edit them (the database allows season writes to hosts only).
+// Everyone reads the rules. Signed-out visitors see standard tournament & auction rules without active-season details.
 export function vRules() {
+  if (!me || !S) {
+    const md = defaultRules(PUBLIC_RULES_TEMPLATE);
+    return `<section class="band rulesdoc"><h2>Tournament &amp; auction rules</h2><p class="sub">Standard Shatranj Premier League format and auction rules. Individual seasons may configure board points, team sizes, or time controls — sign in or register to see the active season&#39;s exact settings.</p><div class="rulesbody">${rulesHtml(md)}</div><div class="rulesbody">${auctionHtml()}</div></section>`;
+  }
   const s = S.season, custom = !!(s.rules && s.rules.trim()), md = custom ? s.rules : defaultRules(), host = !!me?.isAdmin;
   if (host && ui.editRules) {
     const html = ui.rulesDraft ?? rulesHtml(md);
@@ -611,6 +733,17 @@ export function render(fkIn) {
     document.title = `${me ? 'Complete your registration' : 'Register as a player'} · SPL Desk`;
     restoreFocus(fk); toast(); return;
   }
+  if (!me) {
+    const pubView = ui.view === 'rules' ? 'rules' : ui.view === 'home' ? 'home' : 'gate';
+    const body = pubView === 'rules' ? vRules() : pubView === 'home' ? vHome() : vVisitorGate();
+    $('#app').innerHTML = screenHead(pubView === 'gate' ? 'home' : pubView) + body;
+    document.title = `${screenTitle(pubView === 'gate' ? 'home' : pubView)} · SPL Desk`;
+    restoreFocus(fk);
+    toast();
+    auctionRun();
+    syncHash();
+    return;
+  }
   const emptyHome = () => `<section class="band home">${aboutCard()}${regClosedCard()}<h2>No seasons yet</h2><p class="sub">${me?.isAdmin ? `Create the first season on <a href="${href('seasons')}">More → Seasons</a>.` : 'A host has not created a season yet.'}</p></section>`;
   const body = !S
     ? (ui.view === 'seasons' ? vSeasons()
@@ -629,7 +762,15 @@ export function render(fkIn) {
 
 // Keeps the selected round, team and auction tab in the URL, so a reload or Back returns to the same screen.
 export function syncHash() {
-  if (!ui.slug || !S || ui.resetPw) return;
+  if (ui.resetPw) return;
+  if (!me) {
+    const h = ui.view === 'rules' ? '#/rules' : '#/home';
+    if (ui.view === 'home' || ui.view === 'rules') {
+      if (h !== location.hash) history.replaceState(null, '', h);
+    }
+    return;
+  }
+  if (!ui.slug || !S) return;
   const sel = ui.view === 'auction' ? { tab: ui.atab } : ROUND_VIEWS.includes(ui.view) ? { r: ui.r, mock: ui.mock, t: ui.view === 'fixtures' ? null : ui.t } : {};
   const h = `#/${encodeURIComponent(ui.slug)}/${ui.view}${R.buildSel(sel)}`;
   if (h !== location.hash) history.replaceState(null, '', h);

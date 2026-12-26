@@ -26,6 +26,31 @@ const prettyDate = s => {
 
 export const scoreText = o => ({ H: '1–0', A: '0–1', D: '½–½', X: 'void' })[o] || o;
 
+// Announce newly opened season registrations to the Telegram group once per season.
+export function announceOpenEntries({ seasons = [], sent = [], now = Date.now(), appUrl = 'https://knightoutpost.github.io/spl-desk/' }) {
+  const seen = new Set(sent);
+  const base = String(appUrl || 'https://knightoutpost.github.io/spl-desk/').replace(/\/?$/, '/');
+  const actions = [];
+  for (const s of seasons) {
+    if (s.status !== 'setup' || !s.entries_open || s.entries_closed_at) continue;
+    if (s.entries_close_at && Date.parse(s.entries_close_at) <= now) continue;
+    const key = `entries_open_tg:${s.id}`;
+    if (seen.has(key)) continue;
+    const closeStr = s.entries_close_at
+      ? `${prettyDate(ist(Date.parse(s.entries_close_at)).date)} ${new Date(Date.parse(s.entries_close_at) + IST_MS).toISOString().slice(11, 16)} IST`
+      : '';
+    const link = s.slug ? `${base}#/${encodeURIComponent(s.slug)}/home` : base;
+    const lines = [
+      `Registration is now open for ${s.name}!`,
+      `Format: ${s.time_control || '10+5'}, ${s.team_size || 6} players per team.`,
+      ...(closeStr ? [`Closes: ${closeStr}.`] : []),
+      `Sign in to SPL Desk to read the rules and join: ${link}`,
+    ];
+    actions.push({ type: 'send', text: lines.join('\n'), logKeys: [key] });
+  }
+  return actions;
+}
+
 // First open round. A season in progress: any round (mock rounds are closed when it starts).
 // An upcoming season ('setup'): mock rounds only (round < 0).
 export function activeRound(rounds, status = 'active') {
@@ -418,6 +443,33 @@ async function main() {
     if (dry || newOffset === undefined || newOffset === stored) return;
     await rest('bot_state?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates', body: { key: 'telegram_offset', value: { offset: newOffset } } });
   };
+
+  // Announce newly opened season registrations even when no round is active yet.
+  try {
+    const openSeasons = await rest('seasons?status=eq.setup&entries_open=is.true&entries_closed_at=is.null&select=id,name,slug,status,entries_open,entries_closed_at,entries_close_at,time_control,team_size,n_teams');
+    if (openSeasons.length) {
+      const sentOpen = await rest(`bot_log?key=like.${encodeURIComponent('entries_open_tg:')}*&select=key`);
+      const openActions = announceOpenEntries({ seasons: openSeasons, sent: sentOpen.map(r => r.key), now, appUrl: env.APP_URL });
+      for (const a of openActions) {
+        if (dry) console.log('[dry] send:\n' + a.text + '\n');
+        else {
+          // Claim key before sending so a concurrent Edge Function call cannot double-post.
+          const key = a.logKeys[0];
+          const claimed = await rest('bot_log', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: [{ key }] });
+          if (!Array.isArray(claimed) || !claimed.length) continue;
+          try {
+            await tg('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text: a.text });
+          } catch (sendErr) {
+            await rest(`bot_log?key=eq.${encodeURIComponent(key)}`, { method: 'DELETE' }).catch(() => {});
+            throw sendErr;
+          }
+        }
+      }
+    }
+  } catch (e) {
+    failed = true;
+    console.error('Season-open announcement check failed:', e.message);
+  }
 
   // The season in progress first; otherwise an upcoming season that is playing a mock round (only when bot is enabled).
   let season = null, round = null;

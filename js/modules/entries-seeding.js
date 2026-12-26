@@ -3,7 +3,7 @@ import * as R from '../rules.js';
 import { fetchSeedRatings } from '../data.js';
 import { parseTable, readPlayers, sheetCsvUrl, lichessStatus, lichessProblem, priceInversions } from '../import.js';
 import { store, me, seasons, LG, S, hosts, EN, SD, setS, setEN, setSD } from './state.js';
-import { $, esc, ui, pick, say } from './core.js';
+import { $, esc, ui, pick, say, myTeam } from './core.js';
 import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice, toast } from './ui-shell.js';
 import { suSection, suCard } from './seasons-setup.js';
 import { auctionMd, auctionHtml, auctionSetup, readBands } from './auction.js';
@@ -33,7 +33,7 @@ export async function loadEntries() {
   try {
     EN.hash = await rulesHash();
     if (me) EN.list = await store.entryList(s.id);
-    if (me?.personId && s.status === 'setup') EN.mine = await store.myEntry(s.id);
+    if (me?.personId && s.status !== 'completed') EN.mine = await store.myEntry(s.id);
   } catch { /* migration 014 is not applied yet: no entries to show */ }
   if (s.status !== 'setup') return;
   try {
@@ -89,7 +89,7 @@ export function entriesCard() {
   if (!LG) return '';
   const s = LG.season;
   if (s.status !== 'setup') return '';
-  const open = entriesOpen(), closed = entriesClosedNow(), mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
+  const open = entriesOpen(), closed = entriesClosedNow(), mine = EN.mine && !EN.mine.withdrawn && (open || !EN.mine.is_bench) ? EN.mine : null;
   const dl = s.entriesCloseAt ? istTime(s.entriesCloseAt) : '';
   const left = open && s.entriesCloseAt ? until(new Date(s.entriesCloseAt).getTime()) : null;
   if (!open && !mine) return closed
@@ -109,6 +109,43 @@ export function entriesCard() {
   } else if (ui.joining) body = entryForm(null);
   else body = `<p class="sub">Entries are open. Read the rules, accept them and join.</p><div class="row"><button data-act="joinopen">Join ${esc(s.name)}</button></div>`;
   return `<div class="card entry"><h3>${esc(s.name)} entries</h3>${dlNote}${body}${link}</div>`;
+}
+
+// Bench / replacement pool card for signed-in players when main registration is closed on an ongoing or closed-entry season.
+export function benchCard() {
+  if (!me || !LG) return '';
+  const s = LG.season;
+  if (s.status === 'completed') return '';
+  // Main registration is currently open for this season — entriesCard() handles it.
+  if (entriesOpen()) return '';
+  // In setup, only offer the replacement bench once entries have closed or teams are set (not before registration has ever opened).
+  if (s.status === 'setup' && !entriesClosedNow() && !teamsSet()) return '';
+  // Already playing on a team in this season.
+  if (myTeam() != null) return '';
+  const mine = EN.mine && !EN.mine.withdrawn ? EN.mine : null;
+  // Already selected / in the main pool for this season.
+  if (mine && !mine.is_bench && mine.status === 'in') return '';
+  if (!me.personId) return '';
+  if (mine && mine.is_bench) {
+    return `<div class="card bench-card">
+      <div class="row sp"><h3>Replacement bench · ${esc(s.name)}</h3>${pill('info', 'On bench')}</div>
+      <p class="sub">You are registered as a bench / replacement player for ${esc(s.name)}. If a player has to withdraw due to an emergency, a host can bring you into a team from this pool.</p>
+      <div class="row"><button type="button" class="ghost danger" data-act="benchwithdraw">Leave replacement bench</button></div>
+    </div>`;
+  }
+  const formHtml = ui.benchJoining
+    ? `<form data-form="benchjoin" class="cfg entform">
+        <details class="entrules"><summary><b>Season rules</b></summary><div class="rulesbody">${rulesHtml(seasonRulesMd())}</div></details>
+        <details class="entrules"><summary><b>Auction rules</b></summary><div class="rulesbody">${auctionHtml()}</div></details>
+        <label class="fld chk"><input type="checkbox" name="accept" required> I have read and accept the rules</label>
+        <div class="row"><button>Join replacement bench</button><button type="button" class="ghost" data-act="benchcancel">Cancel</button></div>
+      </form>`
+    : `<div class="row"><button type="button" data-act="benchopen">Register as bench / replacement player</button></div>`;
+  return `<div class="card bench-card">
+    <div class="row sp"><h3>Replacement bench · ${esc(s.name)}</h3>${pill('warn', 'Registration closed')}</div>
+    <p class="sub">Main registration for ${esc(s.name)} is closed, but you can still sign up as a bench / replacement player. Players on the bench often get a chance to step in if someone has to withdraw due to an emergency.</p>
+    ${formHtml}
+  </div>`;
 }
 
 // Entrant list: hidden when signed out. Signed-in non-hosts see Name and registration date/time (IST) only; hosts see all columns.
@@ -503,7 +540,25 @@ export async function click(a, el, e) {
     f.elements.wab.value = +(sg.wallet_ab / 1e5).toFixed(2); f.elements.wcd.value = +(sg.wallet_cd / 1e5).toFixed(2);
     return;
   }
-  if (a === 'entopen') return act(() => store.setEntries(LG.season.id, true), 'Entries are open.');
+  if (a === 'benchopen' || a === 'benchcancel') { ui.benchJoining = a === 'benchopen'; render(); return; }
+  if (a === 'benchwithdraw') {
+    if (!confirmTwice(el, `Leave the replacement bench for ${LG.season.name}?`)) return;
+    return act(() => store.withdrawBench(LG.season.id), `You left the replacement bench for ${LG.season.name}.`);
+  }
+  if (a === 'entopen') return act(async () => {
+    await store.setEntries(LG.season.id, true);
+    const note = store.notifySeasonOpen ? await store.notifySeasonOpen(LG.season.id) : null;
+    if (note?.ok) {
+      const parts = [];
+      if (note.emailsSent > 0) parts.push(`${note.emailsSent} email${note.emailsSent === 1 ? '' : 's'}`);
+      if (note.telegramSent) parts.push('Telegram');
+      say(parts.length ? `Entries are open. Notification sent (${parts.join(' + ')}).` : 'Entries are open.');
+    } else if (note?.reason) {
+      say(`Entries are open. (Notification not sent: ${note.reason})`);
+    } else {
+      say('Entries are open.');
+    }
+  });
   if (a === 'entclose') {
     if (!confirmTwice(el, 'Closing fixes the team count and the players.')) return;
     return act(() => store.setEntries(LG.season.id, false), 'Entries are closed. Pending entrants now wait.');
@@ -617,12 +672,30 @@ export function submit(k, form, v, e) {
       ui.bpBulk = false; ui.bpVals = null; ui.bpWarn = null; ui.bpReason = '';
     }, `${changes.length} base price${changes.length === 1 ? '' : 's'} saved.`);
   }
+  if (k === 'benchjoin') {
+    if (form.elements.accept && !v.accept) { say('Tick "I have read and accept the rules" first.', true); return render(); }
+    return act(async () => { await store.joinBench(LG.season.id, EN.hash); ui.benchJoining = false; },
+      `You are now on the replacement bench for ${LG.season.name}.`);
+  }
   if (k === 'entdeadline') {
     const iso = istToIso(v.close_date, v.close_time || '23:59');
     if (!iso) { say('Pick a closing date.', true); return render(); }
-    const openNow = new Date(iso).getTime() > Date.now();
-    return act(() => store.setEntriesDeadline(LG.season.id, iso, openNow),
-      openNow ? 'Closing date saved and entries opened.' : 'Closing date saved.');
+    const wasOpen = entriesOpen(), openNow = new Date(iso).getTime() > Date.now();
+    return act(async () => {
+      await store.setEntriesDeadline(LG.season.id, iso, openNow);
+      if (openNow && !wasOpen && store.notifySeasonOpen) {
+        const note = await store.notifySeasonOpen(LG.season.id);
+        if (note?.ok) {
+          const parts = [];
+          if (note.emailsSent > 0) parts.push(`${note.emailsSent} email${note.emailsSent === 1 ? '' : 's'}`);
+          if (note.telegramSent) parts.push('Telegram');
+          say(parts.length ? `Closing date saved and entries opened. Notification sent (${parts.join(' + ')}).` : 'Closing date saved and entries opened.');
+          return;
+        }
+        if (note?.reason) { say(`Closing date saved and entries opened. (Notification not sent: ${note.reason})`); return; }
+      }
+      say(openNow ? 'Closing date saved and entries opened.' : 'Closing date saved.');
+    });
   }
   if (k === 'hostaddentry') {
     const pid = (v.existing_person || ui.hostAddPid || '').trim();

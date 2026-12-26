@@ -42,7 +42,7 @@ export function vRegister() {
   const done = !!me, d = me?.pending || {};
   return `<section class="band"><h1 id="screen-title" tabindex="-1">${done ? 'Complete your registration' : 'Register as a player'}</h1>
   <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Create your player account with an email address and password. We check that your Lichess and Chess.com IDs are free and send a verification email if confirmation is enabled.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
-  <p class="note">Registering creates your player account only. You read and accept the season rules and the auction rules when you join a season. ${S ? `<a href="${href('rules')}">Read the rules now</a>.` : ''}</p>
+  <p class="note">Registering creates your player account so you can view seasons, join open registration, or sign up for the replacement bench during an ongoing season. All registered players receive an email and Telegram group alert when a new season opens. <a href="${href('rules')}">Read the tournament &amp; auction rules</a>.</p>
   <form class="cfg" data-form="register">
     <label class="fld">Your name<input name="name" required maxlength="60" value="${esc(d.name || '')}"></label>
     ${done ? `<label class="fld">Email<input value="${esc(me.email)}" disabled></label>` : '<label class="fld">Email<input name="email" type="email" required autocomplete="email"></label>'}

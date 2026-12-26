@@ -325,9 +325,25 @@ export async function supabaseStore(url, key) {
     },
     // Season entries (migration 014 / 027). entryList requires sign-in and masks non-host columns.
     async entryList(seasonId) { return ok(await sb.rpc('entry_list', { p_season: seasonId })) || []; },
-    async myEntry(seasonId) { return (ok(await sb.rpc('my_entry', { p_season: seasonId })) || [])[0] || null; },
+    async myEntry(seasonId) {
+      const [rowRes, benchRes] = await Promise.all([
+        sb.rpc('my_entry', { p_season: seasonId }),
+        Promise.resolve(sb.rpc('my_bench', { p_season: seasonId })).then(r => r, () => ({ data: false })),
+      ]);
+      const row = (ok(rowRes) || [])[0] || null;
+      return row ? { ...row, is_bench: !!benchRes?.data } : null;
+    },
     async joinSeason(seasonId, captain, host, hash) { ok(await sb.rpc('join_season', { p_season: seasonId, p_captain: !!captain, p_host: !!host, p_rules_hash: hash })); },
     async leaveSeason(seasonId) { ok(await sb.rpc('leave_season', { p_season: seasonId })); },
+    async joinBench(seasonId, hash) { ok(await sb.rpc('join_bench', { p_season: seasonId, p_rules_hash: hash })); },
+    async withdrawBench(seasonId) { ok(await sb.rpc('withdraw_bench', { p_season: seasonId })); },
+    async notifySeasonOpen(seasonId) {
+      try {
+        const { data, error } = await sb.functions.invoke('notify-season-open', { body: { seasonId } });
+        if (error) return { ok: false, reason: error.message || 'Notification function unavailable.' };
+        return data || { ok: true };
+      } catch (e) { return { ok: false, reason: e.message || String(e) }; }
+    },
     async setEntries(seasonId, open) { ok(await sb.rpc('set_entries', { p_season: seasonId, p_open: !!open })); },
     async setTeamCount(seasonId, n) { ok(await sb.rpc('set_team_count', { p_season: seasonId, p_n: n })); },
     async declineTeam(seasonId) { ok(await sb.rpc('decline_team', { p_season: seasonId })); },
@@ -672,12 +688,14 @@ export function demoStore() {
   const activeEntries = sid => db.entries.map((e, i) => ({ e, i })).filter(x => x.e.season_id === sid && !x.e.withdrawn_at)
     .sort((a, b) => a.e.entered_at.localeCompare(b.e.entered_at) || a.i - b.i).map(x => x.e);
   const entryRows = sid => {
-    const s = db.seasons.find(x => x.id === sid), list = activeEntries(sid);
+    const s = db.seasons.find(x => x.id === sid);
     if (!s) return [];
-    const st = entryStatus(list.length, s.n_teams ?? 0, s.team_size ?? 6, s.declined_teams, R.entriesClosed(s));
+    const list = [...activeEntries(sid)].sort((a, b) => (a.is_bench ? 1 : 0) - (b.is_bench ? 1 : 0));
+    const mainCount = list.filter(x => !x.is_bench).length;
+    const st = entryStatus(mainCount, s.n_teams ?? 0, s.team_size ?? 6, s.declined_teams, R.entriesClosed(s));
     return list.map((e, k) => {
       const pos = k + 1;
-      const status = e.selected === true ? 'in' : e.selected === false ? 'waiting' : st.status(pos);
+      const status = e.is_bench ? 'waiting' : e.selected === true ? 'in' : e.selected === false ? 'waiting' : st.status(pos);
       return { e, p: db.people.find(x => x.id === e.person_id), pos, status };
     });
   };
@@ -1351,7 +1369,38 @@ export function demoStore() {
       const e = db.entries.find(x => x.season_id === sid && x.person_id === meId());
       if (!e) return null;
       const r = entryRows(sid).find(x => x.e === e);
-      return { pos: r?.pos ?? null, status: r?.status ?? 'withdrawn', captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, rules_hash: e.rules_hash, rules_at: e.rules_at, withdrawn: !!e.withdrawn_at };
+      return { pos: r?.pos ?? null, status: r?.status ?? 'withdrawn', captain_volunteer: e.captain_volunteer, host_volunteer: e.host_volunteer, rules_hash: e.rules_hash, rules_at: e.rules_at, withdrawn: !!e.withdrawn_at, is_bench: !!e.is_bench };
+    },
+    async joinBench(sid, hash) {
+      const me = meId(), s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
+      if (!me) fail('Register as a player first.');
+      if (s.status === 'completed') fail(`${s.name} is already completed.`);
+      if (s.status === 'setup' && s.entries_open && !R.entriesClosed(s)) fail(`Main registration for ${s.name} is open. Join the season directly.`);
+      const teamsExist = db.season_players.some(x => x.season_id === sid);
+      if (s.status === 'setup' && !R.entriesClosed(s) && !teamsExist) fail(`Registration for ${s.name} has not opened yet.`);
+      if (db.season_players.some(x => x.season_id === sid && x.person_id === me)) fail(`You are already playing in ${s.name}.`);
+      const cur = entryRows(sid).find(x => x.p?.id === me);
+      if (cur?.status === 'in') fail(`You are already entered in ${s.name}.`);
+      if (!hash || !/^[0-9a-f]{8,64}$/.test(hash)) fail('Read and accept the rules first.');
+      const e = db.entries.find(x => x.season_id === sid && x.person_id === me), now = new Date().toISOString();
+      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: false, host_volunteer: false, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: false, is_bench: true });
+      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, selected: false, is_bench: true, rules_hash: hash, rules_at: now });
+      else Object.assign(e, { is_bench: true, selected: false, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
+      save();
+    },
+    async withdrawBench(sid) {
+      const me = meId();
+      if (!me) fail('Sign in first.');
+      if (db.season_players.some(x => x.season_id === sid && x.person_id === me)) fail('You are already on a team in this season. Ask a host if you need to withdraw.');
+      const cur = entryRows(sid).find(x => x.p?.id === me);
+      if (cur?.status === 'in') fail('You are already in the main pool for this season.');
+      const e = db.entries.find(x => x.season_id === sid && x.person_id === me && !x.withdrawn_at);
+      if (!e || !e.is_bench) fail('You are not on the replacement bench for this season.');
+      e.withdrawn_at = new Date().toISOString(); e.is_bench = false; save();
+    },
+    async notifySeasonOpen(sid) {
+      const recipients = new Set((db.contacts || []).map(c => (c.email || '').trim().toLowerCase()).filter(Boolean)).size;
+      return { ok: true, demo: true, emailsSent: recipients, telegramSent: true };
     },
     async joinSeason(sid, captain, host, hash) {
       const me = meId(), s = db.seasons.find(x => x.id === sid) || fail('Season not found.');
@@ -1361,8 +1410,8 @@ export function demoStore() {
       if (captain && personHosts(sid, me)) fail('You are a host of this season. A host or organizer cannot be a captain.');
       if (!hash || !/^[0-9a-f]{8,64}$/.test(hash)) fail('Read and accept the rules first.');
       const e = db.entries.find(x => x.season_id === sid && x.person_id === me), now = new Date().toISOString();
-      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: null });
-      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, selected: null, captain_pick: null, captain_pick_at: null, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now });
+      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: null, is_bench: false });
+      else if (e.withdrawn_at || e.is_bench) Object.assign(e, { entered_at: now, withdrawn_at: null, selected: null, is_bench: false, captain_pick: null, captain_pick_at: null, captain_volunteer: !!captain, host_volunteer: !!host, rules_hash: hash, rules_at: now });
       else Object.assign(e, { captain_volunteer: !!captain, host_volunteer: !!host, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
       save();
     },
@@ -1371,7 +1420,7 @@ export function demoStore() {
       if (!meId()) fail('Sign in first.');
       if (!e) fail('You have not entered this season.');
       if (db.seasons.find(x => x.id === sid).status !== 'setup' || db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Ask a host: a player who leaves now is replaced.');
-      e.withdrawn_at = new Date().toISOString(); save();
+      e.withdrawn_at = new Date().toISOString(); e.is_bench = false; save();
     },
     async setEntries(sid, open) {
       const s = entryHost(sid);
@@ -1384,7 +1433,7 @@ export function demoStore() {
       save();
     },
     async setTeamCount(sid, n) {
-      const s = entryHost(sid), have = activeEntries(sid).length;
+      const s = entryHost(sid), have = activeEntries(sid).filter(x => !x.is_bench).length;
       if (!Number.isInteger(n) || n < 4) fail('A season needs at least 4 teams.');
       if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. The number of teams is fixed.');
       if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
@@ -1392,7 +1441,7 @@ export function demoStore() {
       s.n_teams = n; save();
     },
     async declineTeam(sid) {
-      const s = entryHost(sid), have = activeEntries(sid).length, t = s.n_teams ?? 0;
+      const s = entryHost(sid), have = activeEntries(sid).filter(x => !x.is_bench).length, t = s.n_teams ?? 0;
       s.declined_teams = t + Math.max(Math.floor((have - t * s.team_size) / s.team_size), 0); save();
     },
     async entryExport(sid) {
@@ -1578,6 +1627,7 @@ export function demoStore() {
           const e = entry(sid, pid);
           if (!e) fail('This player has not entered the season.');
           e.selected = selected === true ? true : selected === false ? false : null;
+          if (selected === true) e.is_bench = false;
           const r = entryRows(sid).find(x => x.p.id === pid);
           if (r?.status !== 'in' && e.captain_pick != null) { e.captain_pick = null; e.captain_pick_at = null; }
           note(sid, pid, 'select', `${nameOf(pid)}: ${e.selected === true ? 'checked in pool.' : e.selected === false ? 'unchecked (waitlist).' : 'reset to default order.'}`);
@@ -1627,8 +1677,8 @@ export function demoStore() {
           const h = p.rulesHash && /^[0-9a-f]{8,64}$/.test(p.rulesHash) ? p.rulesHash : '00000000';
           const now = new Date().toISOString();
           const ex = db.entries.find(x => x.season_id === sid && x.person_id === pers.id);
-          if (!ex) db.entries.push({ season_id: sid, person_id: pers.id, entered_at: now, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now, withdrawn_at: null, selected: null });
-          else if (ex.withdrawn_at) Object.assign(ex, { entered_at: now, withdrawn_at: null, selected: null, captain_pick: null, captain_pick_at: null, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now });
+          if (!ex) db.entries.push({ season_id: sid, person_id: pers.id, entered_at: now, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now, withdrawn_at: null, selected: null, is_bench: false });
+          else if (ex.withdrawn_at || ex.is_bench) Object.assign(ex, { entered_at: now, withdrawn_at: null, selected: null, is_bench: false, captain_pick: null, captain_pick_at: null, captain_volunteer: !!p.captain, host_volunteer: !!p.host, rules_hash: h, rules_at: now });
           else fail('This player has already entered this season.');
           note(sid, pers.id, 'add_entry', `${pers.name} added by host.`);
           save();

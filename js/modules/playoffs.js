@@ -123,8 +123,8 @@ export function poSlots(r, i, f) {
 }
 
 // Playoff rules from this season's settings.
-export function playoffRules() {
-  const s = S.season, pl = n => (n === 1 ? '' : 's'), plan = R.playoffPlan(s.poFormat, s.poTeams);
+export function playoffRules(s = S.season) {
+  const pl = n => (n === 1 ? '' : 's'), plan = R.playoffPlan(s.poFormat, s.poTeams);
   const sec = (h, items) => `## ${h}\n${items.map(x => '- ' + x).join('\n')}\n\n`;
   if (!plan.length) return sec('Playoffs', ['This season has no playoffs.']);
   const src = x => (x.seed ? `${x.seed}${['st', 'nd', 'rd'][x.seed - 1] || 'th'}` : `${x.win ? 'winner' : 'loser'} of ${plan.find(m => m.key === (x.win || x.lose)).name}`);
