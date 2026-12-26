@@ -11,7 +11,7 @@ export function buildState(rows) {
   const season = {
     id: s.id, name: s.name, slug: s.slug, status: s.status, notes: s.notes || '', rules: s.rules ?? null,
     cfg: { jokers: s.jokers, cdSwaps: s.cd_swaps, subs: s.subs }, latePenalty: Number(s.late_penalty ?? 2), boardMin: Number(s.board_min ?? 1),
-    bp: s.board_points.map(Number), bonusPlaces: s.bonus_places.map(Number),
+    bp: s.board_points.map(Number), bonusPlaces: s.bonus_places.map(Number), scoringMode: s.scoring_mode || 'board',
     poFormat: s.playoff_format || 'none', poTeams: Number(s.playoff_teams ?? 0), destinySwaps: Number(s.destiny_swaps ?? 2),
     teamSize: Number(s.team_size ?? 6), legs: Number(s.legs ?? 1), leagueBoards: Number(s.league_boards ?? 4), nTeams: s.n_teams == null ? null : Number(s.n_teams),
     timeControl: s.time_control || '10+5', entriesOpen: !!s.entries_open, entriesClosedAt: s.entries_closed_at || null, entriesCloseAt: s.entries_close_at || null, declinedTeams: s.declined_teams == null ? null : Number(s.declined_teams),
@@ -974,7 +974,7 @@ export function demoStore() {
       if (db.seasons.some(s => s.slug === row.slug)) fail('A season with that short name already exists.');
       const ts = row.team_size ?? 6;
       const lb = row.league_boards ?? defaultLeagueBoards(ts);
-      const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: defaultLeaguePoints(lb), bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], notes: '', created_at: new Date().toISOString(),
+      const s = { id: uid(), status: 'setup', late_penalty: 2, board_min: 1, board_points: defaultLeaguePoints(lb), bonus_places: [4, 4, 2, 2, 1, 1, 0, 0], scoring_mode: 'board', notes: '', created_at: new Date().toISOString(),
         playoff_format: 'page', playoff_teams: 4, destiny_swaps: 2, n_teams: null, team_size: ts, legs: 1, league_boards: lb, entries_open: false, entries_closed_at: null, entries_close_at: null, declined_teams: null, time_control: '10+5',
         seed_frozen_at: null, seed_offsets: null, pot_sizes: null, price_bands: R.DEFAULT_BANDS.map(b => [...b]), wallet_ab: null, wallet_cd: null, s_tier_count: 0, bot_enabled: false, ...row };
       // As the insert trigger in the database: no points of its own gets the default points of the size.
@@ -991,6 +991,7 @@ export function demoStore() {
       const shape = ['n_teams', 'team_size', 'legs', 'league_boards'].some(k => k in patch && (patch[k] ?? null) !== (s0[k] ?? dflt[k] ?? null));
       if (shape && s0.status !== 'setup') fail('The number of teams, the players per team, the league boards and the league legs are fixed once the season starts.');
       if ('board_points' in patch && JSON.stringify(patch.board_points) !== JSON.stringify(s0.board_points) && s0.status !== 'setup') fail('The season has started, so the league board points are fixed.');
+      if ('scoring_mode' in patch && patch.scoring_mode !== (s0.scoring_mode || 'board') && s0.status !== 'setup') fail('The season has started, so the scoring mode is fixed.');
       const next = { ...s0, ...patch };
       if (next.status === 'completed' && s0.status !== 'completed') next.bot_enabled = false;
       // Migration 020: the playoff board points lock when the first playoff match of the season exists.

@@ -91,7 +91,10 @@ export function vTable() {
       }).filter(Boolean).join('')}</ul>`
     : '';
   const po = S.season.poFormat !== 'none' ? S.season.poTeams : 0;
-  return `<section class="band">${statusNote()}<h2>${esc(S.season.name)}</h2><p class="sub">Team points = board points + team-battle bonus − late-lineup penalties. Tiebreaks: head-to-head board points, then matches won.</p>
+  const scoreDesc = S.season.scoringMode === 'match'
+    ? 'Team points = match points (4 win, 2 draw, 0 loss) + team-battle bonus − late-lineup penalties. Tiebreaks: board points, then head-to-head board points, then matches won.'
+    : 'Team points = board points + team-battle bonus − late-lineup penalties. Tiebreaks: head-to-head board points, then matches won.';
+  return `<section class="band">${statusNote()}<h2>${esc(S.season.name)}</h2><p class="sub">${scoreDesc}</p>
   <div class="scroll"><table class="lt"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>Board pts</th><th>Bonus</th><th>Late</th><th>Pts</th></tr></thead><tbody>${rows.map((x, k) => {
     const cls = [k < po && 'q', po > 0 && k === po - 1 && 'q-cut'].filter(Boolean).join(' ');
     return `<tr${cls ? ` class="${cls}"` : ''}><td>${rankBadge(k + 1)}</td><td>${teamDot(x.i)}${esc(x.name)}${x.tie ? ' <span class="pill bad">tiebreak match</span>' : ''}</td><td>${x.P}</td><td>${x.W}</td><td>${x.D}</td><td>${x.L}</td><td>${R.fmt(x.BP)}</td><td>${x.bonus}</td><td>${x.pen ? '−' + R.fmt(x.pen) : ''}</td><td><b>${R.fmt(x.Pts)}</b></td></tr>`;

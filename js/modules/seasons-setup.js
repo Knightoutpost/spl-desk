@@ -15,6 +15,10 @@ import { poMatches, playoffFields, poPatch, poPointsFields, poPointsPatch, poPoi
 export const TCS = ['10+5', '15+10'];
 export const tcText = tc => { const [m, s] = String(tc).split('+'); return `${m} minutes each, plus ${s} seconds a move`; };
 export const tcField = (v, dis = '') => `<label class="fld">Time control (fixed once the season starts)<select name="time_control"${dis}>${TCS.map(t => `<option value="${t}"${t === v ? ' selected' : ''}>${t} (${tcText(t)})</option>`).join('')}</select></label>`;
+export const scoringField = (v, dis = '') => `<label class="fld">Scoring mode (fixed once the season starts)<select name="scoring_mode"${dis}>
+  <option value="match"${v === 'match' ? ' selected' : ''}>Match points (4 win, 2 draw, 0 loss; team-battle bonus 8/6/4/2)</option>
+  <option value="board"${v !== 'match' ? ' selected' : ''}>Board points (legacy: board points + bonus − late)</option>
+</select></label>`;
 // Custom rules are saved text: warn the hosts when the text names another time control than the season's.
 export const tcMismatch = (md, tc) => TCS.filter(t => t !== tc && String(md).includes(t));
 
@@ -56,7 +60,8 @@ export function vSeasons() {
     <label class="fld">Jokers per team<input name="jokers" type="number" min="0" max="5" value="${seasons[0]?.jokers ?? 1}"></label>
     <label class="fld">3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${seasons[0]?.cd_swaps ?? 1}"></label>
     <label class="fld">Substitutions per team<input name="subs" type="number" min="0" max="10" value="${seasons[0]?.subs ?? 2}"></label>
-    <label class="fld">Team points lost per late lineup (after 23:30 IST; hosts/organizers can waive)<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${seasons[0]?.late_penalty ?? 2}"></label>
+    ${scoringField('match')}
+    <label class="fld">Team points lost per late lineup (after 23:30 IST; hosts/organizers can waive)<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="1"></label>
     ${shapeFields({ n_teams: seasons[0]?.n_teams ?? 8, team_size: seasons[0]?.team_size ?? 6, league_boards: seasons[0]?.league_boards ?? R.defaultLeagueBoards(seasons[0]?.team_size ?? 6), legs: seasons[0]?.legs ?? 1 }, '', false, true)}
     ${tcField(seasons[0]?.time_control ?? '10+5')}
     <label class="fld">Season host email (optional; the host gets host rights in this season)<input name="host_email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="host@example.com"></label>
@@ -97,6 +102,7 @@ export function vSetup() {
     <label class="fld"${noJk ? ' hidden' : ''}>3 C/D options per team<input name="cd_swaps" type="number" min="0" max="5" value="${s.cfg.cdSwaps}"${done ? ' disabled' : ''}></label>
     <label class="fld"${noJk ? ' hidden' : ''}>Substitutions per team<input name="subs" type="number" min="0" max="10" value="${s.cfg.subs}"${done ? ' disabled' : ''}></label>
     ${tcField(s.timeControl, s.status !== 'setup' ? ' disabled' : '')}
+    ${scoringField(s.scoringMode, s.status !== 'setup' ? ' disabled' : '')}
     <label class="fld">Team points lost per late lineup<input name="late_penalty" type="number" min="0" max="5" step="0.5" value="${s.latePenalty}"${done ? ' disabled' : ''}></label>
     ${shapeFields({ n_teams: s.nTeams ?? '', team_size: s.teamSize, league_boards: s.leagueBoards, legs: s.legs }, s.status !== 'setup' ? ' disabled' : '', true)}
     <label class="fld">Minimum games on each board for every player (league phase; 0 = none)<input name="board_min" type="number" min="0" max="9" value="${s.boardMin}"${done || s.status !== 'setup' ? ' disabled' : ''}></label>
@@ -240,11 +246,15 @@ export function submit(k, form, v, e) {
   if (k === 'cfg' && (shapeRefuse(form) || poPointsRefuse(form, S.season.leagueBoards, 'league') || poPointsRefuse(form, S.season.teamSize))) return;
   if (k === 'newseason' && shapeRefuse(form)) return;
   if (k === 'cfg') return act(() => store.updateSeason(S.season.id, { name: v.name.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: +v.late_penalty, ...(v.board_min != null ? { board_min: +v.board_min } : {}), ...(v.time_control ? { time_control: v.time_control } : {}),
+    ...(v.scoring_mode ? { scoring_mode: v.scoring_mode, ...(v.scoring_mode !== S.season.scoringMode ? { bonus_places: v.scoring_mode === 'match' ? R.MATCH_BONUS_PLACES : R.BOARD_BONUS_PLACES } : {}) } : {}),
     ...(v.team_size != null ? { n_teams: v.n_teams ? +v.n_teams : null, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs } : {}),
     ...(v.playoff_format ? poPatch(v) : {}), ...poPointsPatch(v, S.season.leagueBoards, 'league'), ...poPointsPatch(v, S.season.teamSize) }), 'Rules saved.');
   if (k === 'newseason') return act(async () => {
     const closeAt = v.entries_close_date ? istToIso(v.entries_close_date, v.entries_close_time || '23:59') : null;
-    const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs, late_penalty: v.late_penalty != null && v.late_penalty !== '' ? +v.late_penalty : 2, board_min: +v.board_min,
+    const mode = v.scoring_mode === 'board' ? 'board' : 'match';
+    const s = await store.createSeason({ name: v.name.trim(), slug: v.slug.trim(), jokers: +v.jokers, cd_swaps: +v.cd_swaps, subs: +v.subs,
+      scoring_mode: mode, bonus_places: mode === 'match' ? R.MATCH_BONUS_PLACES : R.BOARD_BONUS_PLACES,
+      late_penalty: v.late_penalty != null && v.late_penalty !== '' ? +v.late_penalty : (mode === 'match' ? 1 : 2), board_min: +v.board_min,
       n_teams: +v.n_teams, team_size: +v.team_size, league_boards: +v.league_boards, legs: +v.legs, time_control: v.time_control || '10+5', board_points: R.defaultLeaguePoints(+v.league_boards),
       playoff_board_points: R.defaultPlayoffPoints(+v.team_size), ...(closeAt ? { entries_close_at: closeAt } : {}), ...poPatch(v) });
     // A season host is added after the season exists (organizers only, same store method as the Hosts screen).

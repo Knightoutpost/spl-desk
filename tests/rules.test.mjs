@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   roundRobin, homeWhite, validateLineup, checkSubstitution, matchScore,
-  safeGameUrl, standings, tiedAtCut, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
+  safeGameUrl, standings, tiedAtCut, MATCH_BONUS_PLACES, BOARD_BONUS_PLACES, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
 } from '../js/rules.js';
 
 const POT_OF = ['A', 'A', 'B', 'C', 'C', 'D'];
@@ -400,6 +400,39 @@ describe('standings', () => {
       { i: 5, Pts: 6.5, rank: 6 },
     ];
     assert.equal(tiedAtCut(fakeCutTie, 4), true);
+  });
+
+  test('match scoring mode: 4/2/0 + team-battle bonus (8/6/4/2) - late penalty, tiebreaks BP -> H2H -> W', () => {
+    const S = mkS({
+      n: 4,
+      fixtures: fx([[[0, 1], [2, 3]], [[0, 2], [1, 3]]]),
+      results: {
+        '0|0': ['H', 'H', 'H', 'H'], // 0 beats 1 (13-0): 0 gets 4 MP, 1 gets 0 MP
+        '0|1': ['D', 'D', 'D', 'D'], // 2 draws 3 (6.5-6.5): both get 2 MP
+        '1|0': ['H', 'H', 'A', 'A'], // 0 beats 2 (7.5-5.5): 0 gets 4 MP, 2 gets 0 MP
+        '1|1': ['H', 'H', 'H', 'H'], // 1 beats 3 (13-0): 1 gets 4 MP, 3 gets 0 MP
+      },
+      bonus: { 0: [4], 1: [2], 2: [3], 3: [1] }, // 0:+2, 1:+6, 2:+4, 3:+8
+    });
+    S.season.scoringMode = 'match';
+    S.season.latePenalty = 1;
+    S.season.bonusPlaces = MATCH_BONUS_PLACES;
+    S.late = new Set(['0|0', '2|0']); // 0 loses 1 pt, 2 loses 1 pt
+    const rows = standings(S);
+    const by = Object.fromEntries(rows.map(r => [r.i, r]));
+    // 0: 2W (8 MP) + 2 bonus - 1 late = 9 Pts, BP = 20.5
+    // 1: 1W 1L (4 MP) + 6 bonus - 0 late = 10 Pts, BP = 13
+    // 2: 0W 1D 1L (2 MP) + 4 bonus - 1 late = 5 Pts, BP = 12
+    // 3: 0W 1D 1L (2 MP) + 8 bonus - 0 late = 10 Pts, BP = 6.5
+    assert.equal(by[0].Pts, 9);
+    assert.equal(by[1].Pts, 10);
+    assert.equal(by[2].Pts, 5);
+    assert.equal(by[3].Pts, 10);
+    assert.equal(by[0].W, 2); // late penalty did not flip match result
+    // 1 and 3 both have 10 Pts; 1 has higher BP (13 > 6.5) so 1 ranks 1st, 3 ranks 2nd
+    assert.deepEqual(order(rows), [1, 3, 0, 2]);
+    assert.deepEqual(rows.map(r => r.rank), [1, 2, 3, 4]);
+    assert.equal(rows.every(r => !r.tie), true);
   });
 });
 

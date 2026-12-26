@@ -85,6 +85,8 @@ export function roundRobin(n, legs = 1) {
   return out;
 }
 
+export const BOARD_BONUS_PLACES = [4, 4, 2, 2, 1, 1, 0, 0];
+export const MATCH_BONUS_PLACES = [8, 6, 4, 2, 0, 0, 0, 0];
 export const bonusPts = (S, place) => (place ? S.season.bonusPlaces[place - 1] ?? 0 : 0);
 
 // Colour code 1: in league and mock matches, home team is White on boards 1 and 4, Black on 2 and 3,
@@ -308,9 +310,16 @@ export function standings(S, live = false) {
     else if (s.forfeit) { const x = s.forfeit === 'h' ? H : A; x.ff = (x.ff || 0) + 1; if (x === H) { A.W++; H.L++; } else { H.W++; A.L++; } }
     else if (s.h > s.a) { H.W++; A.L++; } else if (s.h < s.a) { A.W++; H.L++; } else { H.D++; A.D++; }
   }));
-  // Team points = board points + team-battle bonus − late penalties (user rule, 13 Dec 2026). W/D/L are shown, not scored.
+  // Team points:
+  //   'board' (legacy default): board points + team-battle bonus − late penalties.
+  //   'match' (migration 035): 4×W + 2×D + team-battle bonus − late penalties; tiebreaks add board points before H2H.
   const pen = S.season.latePenalty ?? 2;
-  rows.forEach(x => { x.pen = x.late * pen; x.Pts = x.BP + x.bonus - x.pen; });
+  const matchMode = S.season.scoringMode === 'match';
+  rows.forEach(x => {
+    x.pen = x.late * pen;
+    x.MP = x.W * 4 + x.D * 2;
+    x.Pts = (matchMode ? x.MP : x.BP) + x.bonus - x.pen;
+  });
   // Mini-table head-to-head net board points among a tied group G (transitive, order-independent).
   // Uses finished meetings strictly inside G when every team in G played the same number of matches in G (> 0).
   const miniH2h = group => {
@@ -347,14 +356,17 @@ export function standings(S, live = false) {
     }
     return splitBy(group, x => x.W);
   };
-  // Tiebreaks: head-to-head mini-table board points (recursive on subgroups), then matches won.
+  // Tiebreaks: in 'match' mode, board points first; then head-to-head mini-table board points (recursive), then matches won.
   const out = [];
   let rank = 1;
   for (const g of splitBy(rows, x => x.Pts)) {
-    for (const sub of resolveTie(g)) {
-      const tied = sub.length > 1 && sub[0].P > 0;
-      for (const x of sub) { x.rank = rank; if (tied) x.tie = true; out.push(x); }
-      rank += sub.length;
+    const bpGroups = matchMode ? splitBy(g, x => x.BP) : [g];
+    for (const bg of bpGroups) {
+      for (const sub of resolveTie(bg)) {
+        const tied = sub.length > 1 && sub[0].P > 0;
+        for (const x of sub) { x.rank = rank; if (tied) x.tie = true; out.push(x); }
+        rank += sub.length;
+      }
     }
   }
   return out;

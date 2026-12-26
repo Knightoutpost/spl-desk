@@ -312,7 +312,13 @@ export function defaultRules() {
     'Any signed-in league member can submit a finished game by pasting its Lichess game link in the app (My team or Fixtures) or in the league Telegram group. The app and bot verify the players, colours, time control and playing-day window on Lichess before saving. For forfeits, swapped colours, both absent, or disrupted games, a host records the result.',
     'Results close at 23:00 IST on the second playing day. After that only a host can record a result, for a genuine reason.',
     'When the hosts close the round, a board without a result is discarded: 0 points for both players, unless the hosts make an exception for a genuine reason.'])}
-  ${sec('Scoring', [
+  ${sec('Scoring', s.scoringMode === 'match' ? [
+    `Board points for a win: ${bp.map((x, k) => `Board ${k + 1} = ${x}`).join(', ')}. A draw earns half. A forfeit gives the opponent the sum of all board points (${R.fmt(bp.reduce((a, b) => a + b, 0))}) and a match win.`,
+    'The team with more board points wins the match.',
+    'Team points = match points (4 for a win, 2 for a draw, 0 for a loss) + team-battle bonus − late-lineup penalties.',
+    `Team-battle bonus points are added to team points. By place: ${s.bonusPlaces.map((p, k) => `${k + 1}: ${p}`).join(', ')}.`,
+    'Late-lineup penalties are taken off team points.',
+    'Standings order: team points, then board points, then head-to-head board points, then matches won. If still tied, the teams play a tiebreak match.'] : [
     `Board points for a win: ${bp.map((x, k) => `Board ${k + 1} = ${x}`).join(', ')}. A draw earns half. A forfeit gives the opponent the sum of all board points (${R.fmt(bp.reduce((a, b) => a + b, 0))}).`,
     'The team with more board points wins the match.',
     'Team points = the board points the team scores in its matches. Winning or drawing a match adds nothing extra.',
