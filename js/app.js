@@ -121,6 +121,17 @@ document.addEventListener('change', e => { if (e.target.closest?.('#app form')) 
 const MODS = [uiShell, identityHosts, seasonsSetup, entriesSeeding, auction, fixturesRounds, lineupsJokers, resultsStandings, playoffs];
 
 document.addEventListener('click', async e => {
+  // Desktop (>= 900px): More tab toggles the floating dropdown menu; mobile keeps the More hub page.
+  const moreLink = e.target.closest('#nav-more');
+  if (moreLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && window.matchMedia?.('(min-width: 900px)').matches) {
+    e.preventDefault();
+    uiShell.toggleMoreMenu();
+    return;
+  }
+  if (ui.moreOpen) {
+    if (e.target.closest('#more-menu a')) uiShell.closeMoreMenu(false);
+    else if (!e.target.closest('#more-menu')) uiShell.closeMoreMenu(false);
+  }
   // A link to the screen already open (the hash may add "?r=..."): no new history entry. It still leaves the register form.
   const ln = e.target.closest('a[href^="#"]');
   if (ln && ln.getAttribute('href') === location.hash.split('?')[0]) { e.preventDefault(); if (ui.reg) { ui.reg = false; render(); } }
@@ -150,6 +161,9 @@ document.addEventListener('submit', e => {
   if (/(?:^|[#&])type=recovery(?:&|$)/.test(location.hash)) ui.resetPw = true;
   store.onAuth(ev => { if (ev === 'PASSWORD_RECOVERY') ui.resetPw = true; boot(); });
   addEventListener('hashchange', route);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && ui.moreOpen) uiShell.closeMoreMenu(true); });
+  addEventListener('resize', () => { if (ui.moreOpen) uiShell.syncMoreMenu(); });
+  addEventListener('scroll', () => { if (ui.moreOpen) uiShell.syncMoreMenu(); }, { passive: true });
   // Refresh after 30 s away, but never while a host is editing the rules (it would move the cursor) or has unsaved changes.
   // Unsaved changes also block the refresh, so the saved values under them stay the ones on screen.
   addEventListener('beforeunload', e => { if (pendN()) { e.preventDefault(); e.returnValue = ''; } });

@@ -118,8 +118,62 @@ export function header() {
   $('#nav').innerHTML = GROUPS.map(g => {
     const on = g.views.includes(ui.view);
     const dot = g.k === 'more' && live ? '<span class="nav-live" aria-hidden="true"></span><span class="vh"> (Live auction)</span>' : '';
-    return `<a href="${href(g.views[0])}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}><i aria-hidden="true">${g.ic}</i><span>${g.label}</span>${dot}</a>`;
+    const moreAttr = g.k === 'more' ? ` id="nav-more" aria-haspopup="menu" aria-expanded="${!!ui.moreOpen}" aria-controls="more-menu"` : '';
+    const chev = g.k === 'more' ? '<svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' : '';
+    return `<a href="${href(g.views[0])}"${moreAttr} class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}><i aria-hidden="true">${g.ic}</i><span>${g.label}</span>${chev}${dot}</a>`;
   }).join('');
+  if (ui.moreOpen) syncMoreMenu(); else closeMoreMenu(false);
+}
+
+const MORE_SVG = {
+  rules: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+  guide: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  seasons: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  auction: '<path d="M12 3v18"/><path d="M5 7l7-4 7 4"/><path d="M5 7l-2 7h4l-2-7z"/><path d="M19 7l-2 7h4l-2-7z"/>',
+  setup: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  boards: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+  players: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+};
+const mmIcon = v => `<span class="mm-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${MORE_SVG[v] || MORE_SVG.rules}</svg></span>`;
+
+export function closeMoreMenu(refocus = false) {
+  ui.moreOpen = false;
+  document.getElementById('more-menu')?.remove();
+  const trig = document.getElementById('nav-more');
+  if (trig) { trig.setAttribute('aria-expanded', 'false'); if (refocus) trig.focus(); }
+}
+
+export function syncMoreMenu() {
+  if (typeof window === 'undefined' || !window.matchMedia?.('(min-width: 900px)').matches) return closeMoreMenu(false);
+  const trig = document.getElementById('nav-more');
+  if (!trig) return closeMoreMenu(false);
+  const live = auStatus() === 'live';
+  const moreItems = [
+    ['rules', 'Rules', 'Tournament rules and season settings'],
+    ['guide', 'Guide', 'How the app works for players and hosts'],
+    ['seasons', 'Seasons', 'Every season, past and upcoming'],
+    ...(AU.st ? [['auction', 'Auction', 'Live board, teams, pots and log']] : []),
+    ...(me?.isAdmin ? [['setup', 'Setup', 'Season rules, entries, seeding, fixtures']] : []),
+  ];
+  const tableItems = [
+    ['boards', 'Board coverage', 'Games per board for every player'],
+    ['players', 'Player leaderboard', 'Board points and Hot form'],
+  ];
+  const row = ([v, t, d]) => `<a role="menuitem" class="mm-item${v === ui.view ? ' on' : ''}" href="${href(v)}"${v === ui.view ? ' aria-current="page"' : ''}>${mmIcon(v)}<span class="mm-tx"><b>${t}${v === 'auction' && live ? ` ${auPill('live')}` : ''}</b><span>${d}</span></span></a>`;
+  let el = document.getElementById('more-menu');
+  if (!el) { el = document.createElement('div'); el.id = 'more-menu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'More menu'); document.body.append(el); }
+  el.innerHTML = `<div class="mm-grp">More</div>${moreItems.map(row).join('')}<div class="mm-sep" role="separator"></div><div class="mm-grp">Table</div>${tableItems.map(row).join('')}`;
+  const r = trig.getBoundingClientRect();
+  const w = Math.min(310, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12));
+  el.style.top = `${Math.round(r.bottom + 6)}px`;
+  el.style.left = `${Math.round(left)}px`;
+  trig.setAttribute('aria-expanded', 'true');
+}
+
+export function toggleMoreMenu() {
+  if (ui.moreOpen) closeMoreMenu(false);
+  else { ui.moreOpen = true; syncMoreMenu(); }
 }
 
 // ------------------------------------------------------------------ views
@@ -530,7 +584,7 @@ export const leavePend = async () => !pendN() || (await askConfirm(`You have ${p
 // A render rebuilds #top and #app, which drops focus. Remember the focused control by id, data- keys or name, and refocus it after.
 export function focusKey() {
   const el = document.activeElement;
-  if (!el || !el.closest('#top, #app')) return null;
+  if (!el || !el.closest('#top, #nav, #app')) return null;
   const q = el.id ? '#' + CSS.escape(el.id) : Object.keys(el.dataset).length ? selOf(el) : el.name ? `${el.tagName.toLowerCase()}[name="${el.name}"]` : '';
   return q ? { q, a: el.selectionStart, b: el.selectionEnd } : null;
 }
@@ -633,6 +687,7 @@ export async function route() {
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
   if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
+  closeMoreMenu(false);
   if (newView || changed) ui.formDirty = false;
   ui.view = h.view;
   ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
