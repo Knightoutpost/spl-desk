@@ -703,6 +703,13 @@ export async function click(a, el, e) {
     return act(async () => { await store.updateSeason(S.season.id, { rules: empty ? null : html }); ui.editRules = false; ui.rulesDraft = null; },
       empty ? 'The rules were empty, so the standard rules are shown.' : 'Rules saved. Players and captains see the new rules.');
   }
-  if (a === 'jump') { document.getElementById(el.dataset.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'jump') {
+    const target = document.getElementById(el.dataset.id);
+    if (!target) return;
+    const det = target.matches('details') ? target : target.closest('details');
+    if (det) { det.open = true; if (det.dataset.k) ui.open[det.dataset.k] = true; }
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   if (a === 'demoreset') { if (!await leavePend()) return; store.reset(); boot(); }
 }

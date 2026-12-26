@@ -5,6 +5,7 @@ import { parseTable, readPlayers, sheetCsvUrl, lichessStatus, lichessProblem, pr
 import { store, me, seasons, LG, S, hosts, EN, SD, setS, setEN, setSD } from './state.js';
 import { $, esc, ui, pick, say } from './core.js';
 import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice, toast } from './ui-shell.js';
+import { suSection, suCard } from './seasons-setup.js';
 import { auctionMd, auctionHtml, auctionSetup, readBands } from './auction.js';
 
 // The season rules text the player sees: the host's own rules (HTML) or the standard rules of this season.
@@ -179,14 +180,14 @@ export function entriesBox() {
   const statusLabel = open ? (s.entriesCloseAt ? `open until ${dlText}` : 'open')
     : closed ? (s.entriesCloseAt && !s.entriesClosedAt ? `closed automatically (${dlText})` : 'closed') : 'not open yet';
 
-  const capCls = t > 0 && checkedCount === plan.cap ? 'ok' : (plan.expandOptions.length || plan.matchCheckedTeams) ? 'warn' : (t > 0 && checkedCount !== plan.cap ? 'bad' : '');
+  const capCls = t > 0 && checkedCount === plan.cap ? 'st-ok' : (plan.expandOptions.length || plan.matchCheckedTeams) ? 'st-warn' : (t > 0 && checkedCount !== plan.cap ? 'st-bad' : 'st-info');
   const capBar = t > 0
     ? `<div class="stats capbar">
         <span class="${capCls}">Checked: ${checkedCount} / ${plan.cap} (${t} teams × ${k})</span>
-        <span>Registered: ${n}</span>
+        <span class="st-info">Registered: ${n}</span>
         <span>Waitlist: ${Math.max(n - checkedCount, 0)}</span>
       </div>`
-    : `<div class="stats capbar"><span>Registered: ${n}</span><span>Planned teams: not set</span></div>`;
+    : `<div class="stats capbar"><span class="st-info">Registered: ${n}</span><span>Planned teams: not set</span></div>`;
 
   let banner = '';
   if (!set && t > 0) {
@@ -221,9 +222,9 @@ export function entriesBox() {
     <label class="fld chk"><input type="checkbox" name="host" data-act="tick"> Volunteer as host</label>
     <div class="row"><button${shapeDis}>Add player</button><button type="button" class="ghost" data-act="hostaddtoggle">Cancel</button></div></form>` : '';
 
-  return `<h3 id="su-entries">Entries &amp; player pool</h3>
-  <p class="sub">Players self-register until the closing date (or manual close). Checked players (default: first ${t} × ${k} = ${t * k}) enter seeding and the auction; unchecked players stay on the waitlist.</p>
-  <div class="stats"><span>Entries: ${esc(statusLabel)}</span><span>Planned teams: ${t || 'not set'}</span><span>${k} players per team</span><span>Closing date: ${esc(dlText)}</span></div>
+  const entBadge = t > 0 ? [checkedCount === plan.cap ? 'ok' : 'warn', `${checkedCount} / ${plan.cap}`] : ['info', `${n} registered`];
+  const entBody = `<p class="sub">Players self-register until the closing date (or manual close). Checked players (default: first ${t} × ${k} = ${t * k}) enter seeding and the auction; unchecked players stay on the waitlist.</p>
+  <div class="stats"><span class="${open ? 'st-ok' : closed ? 'st-info' : 'st-warn'}">Entries: ${esc(statusLabel)}</span><span class="st-pri">Planned teams: ${t || 'not set'}</span><span>${k} players per team</span><span>Closing date: ${esc(dlText)}</span></div>
   ${capBar}
   ${fr && !set ? '<p class="notice warn">Ratings are frozen. Unfreeze ratings in Seeding before toggling player checkboxes, changing team count, or adding players.</p>' : ''}
   ${set ? '<p class="notice info">The teams are set. The number of teams and the entries are fixed.</p>' : ''}
@@ -246,6 +247,7 @@ export function entriesBox() {
   ${addFormHtml}
   ${ui.imp && !set ? importHtml(shapeDis) : ''}
   ${pool.length ? hostPoolTableHtml(pool) : entrantList()}`;
+  return suSection('su-entries', 'su-entries', 'su-entries', 'entries', 'Entries &amp; player pool', entBadge, !fr && !set, !!(ui.imp || ui.hostAdd), entBody);
 }
 
 // Bulk import of players (host). Paste, file or Google Sheet -> Check rows (format, duplicates, Lichess) -> Import.
@@ -413,31 +415,37 @@ export function seedBox() {
     ${warn ? `<div class="notice warn" role="alert"><p><b>A lower seed costs more than a higher seed.</b> Check these prices:</p><ul>${warn.map(x =>
       `<li>Rank ${x.rank} ${esc(x.name)} (${lakh(x.price)}) costs more than rank ${x.above.rank} ${esc(x.above.name)} (${lakh(x.above.price)}).</li>`).join('')}</ul><p>Select Apply anyway to keep these prices, or change them.</p></div>` : ''}
     <div class="row"><button>${warn ? 'Check again' : 'Apply base prices'}</button>${warn ? '<button data-do="anyway">Apply anyway</button>' : ''}<button type="button" class="ghost" data-act="seedbulkbpx">Cancel</button></div></form>` : '';
-  return `<h3 id="su-seeding">Seeding</h3>
-  <p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Host rating actions are logged in the public seeding log.</p>
+  const seedBadge = [fr ? 'ok' : 'warn', fr ? `Frozen · ${n}` : `${n} in`];
+  const seedBody = `<p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Host rating actions are logged in the public seeding log.</p>
   ${set ? '<p class="notice info">The teams are set. Seeding is fixed.</p>' : ''}
-  <div class="stats"><span>${n} players in</span><span>Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span>Entries: ${closed ? 'closed' : 'not closed'}</span></div>
+  <div class="stats"><span class="st-vio">${n} players in</span><span class="${fr ? 'st-ok' : 'st-warn'}">Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span class="${closed ? 'st-info' : 'st-warn'}">Entries: ${closed ? 'closed' : 'not closed'}</span></div>
   <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button><button type="button" class="ghost" data-act="seedbulkbp">${ui.bpBulk ? 'Hide bulk base price' : 'Bulk base price'}</button>` : ''}</div>
   ${bulkHtml}${bpHtml}
   ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="notice info">${esc(ui.seedMsg)}</p>` : ''}
   ${fr ? `<form class="row" data-form="seedunfreeze"><label class="fld">Reason to unfreeze (public)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><button class="ghost"${dis}>Unfreeze</button></form>` : ''}
-  ${offsetsLine()}${seedTableHtml(true)}
-  <h4>Pots, base prices and wallets</h4>
-  <form class="cfg" data-form="seedset">
+  ${offsetsLine()}${seedTableHtml(true)}`;
+  const walletsSet = s.walletAb != null && s.walletCd != null;
+  const walletBadge = walletsSet ? ['ok', `${w(s.walletAb + s.walletCd)}L · ${w(s.walletAb)}L/${w(s.walletCd)}L`] : ['warn', 'Not set'];
+  const walletsBody = `<form class="cfg" data-form="seedset">
     ${'ABCD'.split('').map((c, i) => `<label class="fld">Pot ${c} size (empty = ${def[i]})<input name="pot${c}" type="number" min="0" step="1" inputmode="numeric" value="${ps[i] ?? ''}" placeholder="${def[i]}"${dis}></label>`).join('')}
     <label class="fld">S-tier players in Pot A (count, 0 = none)<input name="stier" type="number" min="0" step="1" inputmode="numeric" value="${s.sTierCount ?? 0}"${dis}></label>
     <div class="bands"><p class="sub">Base price by rank. The last row covers every rank that is left. Prices in lakh (8 = 8,00,000).</p>${bandRows}
       <div class="row"><button type="button" class="ghost sm" data-act="seedbandadd"${dis}>Add band</button><button type="button" class="ghost sm" data-act="seedbanddel"${dis}${bands.length < 2 ? ' disabled' : ''}>Remove band</button></div></div>
-    <label class="fld">Purse per team (lakh)<input name="purse" type="number" min="0" step="0.25" inputmode="decimal" value="${s.walletAb == null || s.walletCd == null ? '' : w(s.walletAb + s.walletCd)}"${dis}></label>
+    <label class="fld">Purse per team (lakh)<input name="purse" type="number" min="0" step="0.25" inputmode="decimal" value="${!walletsSet ? '' : w(s.walletAb + s.walletCd)}"${dis}></label>
     <label class="fld">Wallet A/B (lakh)<input name="wab" type="number" min="0" step="0.25" inputmode="decimal" value="${w(s.walletAb)}"${dis}></label>
     <label class="fld">Wallet C/D (lakh) = purse − wallet A/B<input name="wcd" type="number" readonly tabindex="-1" value="${w(s.walletCd)}"></label>
     <div class="row"><button type="button" class="ghost sm" data-act="seedsuggest"${dis}>Suggest split</button></div>
     <p class="note">You choose the purse and the split. The two wallets always add up to the purse. Suggest split divides the purse in proportion to the base prices of each group.</p>
-    <div class="row"><button${dis}>Save pots, prices and wallets</button></div></form>
-  <h4>Teams at the auction start</h4>${seedTeamsHtml()}
-  <h4>Start check</h4>${seedCheckHtml()}
-  ${auctionSetup()}
-  <h4>Seeding log</h4>${seedLogHtml()}`;
+    <div class="row"><button${dis}>Save pots, prices and wallets</button></div></form>`;
+  const passN = SD.check.filter(c => c.ok).length, totN = SD.check.length;
+  const readyPill = totN ? `<span class="pill ${passN === totN ? 'ok' : 'warn'}">${passN}/${totN} Pass</span>` : '';
+  const readyCard = suCard('su-ready', 'su-ready', 'ready', 'Auction readiness', readyPill,
+    `<h4>Teams at the auction start</h4>${seedTeamsHtml()}<h4>Start check</h4>${seedCheckHtml()}${auctionSetup()}`);
+  const logBadge = ['', `${SD.log.length} ${SD.log.length === 1 ? 'entry' : 'entries'}`];
+  return suSection('su-seeding', 'su-seeding', 'su-seeding', 'seeding', 'Seedings', seedBadge, closed && !set, !!(ui.seedBulk || ui.bpBulk || ui.seedOv || ui.seedMsg), seedBody)
+    + suSection('su-wallets', 'su-wallets', 'su-wallets', 'wallets', 'Pot, base prices and wallets', walletBadge, fr && !set && !walletsSet, !!ui.bands, walletsBody)
+    + readyCard
+    + suSection('su-seedlog', 'su-seedlog', 'su-log', 'log', 'Seeding logs', logBadge, false, false, seedLogHtml());
 }
 
 // ------------------------------------------------------------------ auction (migration 017, phases 3 and 4)

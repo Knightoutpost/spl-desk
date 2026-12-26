@@ -104,7 +104,16 @@ document.addEventListener('paste', e => {
   ui.rulesDraft = ed.innerHTML;
 });
 
-document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details[data-k]')) ui.open[d.dataset.k] = d.open; }, true);
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d.matches || !d.matches('details[data-k]')) return;
+  if (d.dataset.init != null) {
+    const same = d.open === (d.dataset.init === '1');
+    delete d.dataset.init;
+    if (same) return;
+  }
+  ui.open[d.dataset.k] = d.open;
+}, true);
 document.addEventListener('input', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
 document.addEventListener('change', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
 
