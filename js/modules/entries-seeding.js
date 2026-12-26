@@ -250,18 +250,23 @@ export function entriesBox() {
 
 // Bulk import of players (host). Paste, file or Google Sheet -> Check rows (format, duplicates, Lichess) -> Import.
 // Each valid row goes through host_add_entry, the same server check as the single Add player form.
+const IMP_DUP = ['This email is in the season already.', 'This Lichess ID is in the season already.'];
 export function importHtml(dis) {
   const rows = ui.impRows, good = rows ? rows.filter(p => !p.errors.length && !p.result) : [];
   const st = p => p.result ? (p.result === 'Added' ? '<span class="ok">Added</span>' : `<span class="bad">${esc(p.result)}</span>`)
     : p.errors.length ? `<span class="bad">${p.errors.map(esc).join(' ')}</span>` : '<span class="ok">Ready</span>';
-  const prev = rows ? `<div class="stats"><span>${rows.length} rows</span><span>${good.length} ready</span><span>${rows.filter(p => p.errors.length).length} with errors</span>${rows.some(p => p.result) ? `<span>${rows.filter(p => p.result === 'Added').length} added</span>` : ''}</div>
+  const dup = p => p.errors.length > 0 && p.errors.every(x => IMP_DUP.includes(x)), already = rows ? rows.filter(dup) : [], bad = rows ? rows.filter(p => p.errors.length && !dup(p)) : [];
+  const why = {}; bad.forEach(p => p.errors.forEach(x => { why[x] = (why[x] || 0) + 1; }));
+  const prev = rows ? `<div class="stats"><span>${rows.length} rows</span><span>${good.length} ready</span>${already.length ? `<span>${already.length} already in the season</span>` : ''}<span>${bad.length} with errors</span>${rows.some(p => p.result) ? `<span>${rows.filter(p => p.result === 'Added').length} added</span>` : ''}</div>
+    ${rows.length && already.length === rows.length ? '<p class="notice info">All rows are in the season already. Nothing new to import.</p>' : ''}
+    ${bad.length ? `<p class="sub">Errors: ${Object.entries(why).map(([x, n]) => `${esc(x.replace(/\.$/, ''))} (${n})`).join(', ')}.</p>` : ''}
     ${ui.impLiErr ? `<p class="notice warn">Lichess did not answer (${esc(ui.impLiErr)}). The Lichess IDs are not checked.</p>` : ''}
     ${ui.impStale ? '<p class="notice warn">The rows changed. Select Check rows again.</p>' : ''}
     <div class="scroll"><table class="tg"><thead><tr><th>Line</th><th>Name</th><th>Email</th><th>Lichess</th><th>Chess.com</th><th>Volunteer</th><th>Check</th></tr></thead><tbody>${rows.map(p =>
       `<tr><td>${p.line}</td><td class="wrap">${esc(p.name)}</td><td class="wrap">${esc(p.email || '–')}</td><td>${esc(p.lichess)}</td><td>${esc(p.chesscom || '–')}</td><td>${p.captain ? 'Captain' : p.host ? 'Host' : '–'}</td><td class="wrap">${st(p)}</td></tr>`).join('')}</tbody></table></div>
     <p class="note">Rows with errors are left out. Fix them in the source and select Check rows again.</p>
     <div class="row"><button type="button" data-act="impgo"${dis}${good.length && !ui.impStale ? '' : ' disabled'}>Import ${good.length} player${good.length === 1 ? '' : 's'}</button></div>` : '';
-  return `<div class="card cfg imp"><h4>Import players</h4>
+  return `<div class="card imp"><h4>Import players</h4>
     <p class="sub">Paste rows from a sheet, pick a CSV or TSV file, or load a Google Sheet. Columns: Name, Email, Lichess, Chess.com, Telegram, Captain, Host. With a header row that uses these names, the columns can be in any order. Without a header row, use this order. Name and Lichess are required. Email is optional: a player without one registers later with the same Lichess ID, and the app links the account then. Captain and Host take yes or stay empty. The entries download (TSV) imports as it is.</p>
     <form class="row" data-form="impsheet"><label class="fld">Google Sheet link (share it as Anyone with the link can view)<input name="url" type="url" value="${esc(ui.impUrl || '')}" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><button class="ghost">Load sheet</button></form>
     <label class="fld">CSV or TSV file<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values" data-act="impfile"></label>
@@ -567,7 +572,8 @@ export function submit(k, form, v, e) {
   }
   if (k === 'impcheck') {
     ui.impText = v.text || '';
-    const known = { emails: new Set((EN.pool || []).map(r => (r.email || '').toLowerCase()).filter(Boolean)), lichess: new Set((EN.pool || []).map(r => (r.lichess || '').toLowerCase()).filter(Boolean)) };
+    const src = EN.pool?.length ? EN.pool : EN.list || [];
+    const known = { emails: new Set(src.map(r => (r.email || '').toLowerCase()).filter(Boolean)), lichess: new Set(src.map(r => (r.lichess || '').toLowerCase()).filter(Boolean)) };
     const rows = readPlayers(parseTable(ui.impText), known);
     if (!rows.length) { say('Paste at least one row, pick a file or load a sheet.', true); return render(); }
     ui.impRows = rows; ui.impStale = false; ui.impLiErr = '';
@@ -579,7 +585,7 @@ export function submit(k, form, v, e) {
           else if (closed.has(p.lichess)) p.errors.push('This Lichess account is closed.');
         });
       } catch (x) { ui.impLiErr = x.message || String(x); }
-    }, `${rows.filter(p => !p.errors.length).length} of ${rows.length} rows are ready.`);
+    }, `${rows.filter(p => !p.errors.length).length} of ${rows.length} rows are ready.${rows.some(p => p.errors.length && p.errors.every(x => IMP_DUP.includes(x))) ? ` ${rows.filter(p => p.errors.length && p.errors.every(x => IMP_DUP.includes(x))).length} already in the season.` : ''}`);
   }
   if (k === 'seedbulkbp') {
     const vals = {}, changes = [];

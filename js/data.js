@@ -988,6 +988,7 @@ export function demoStore() {
       const dflt = { team_size: 6, legs: 1, league_boards: 4 };
       const shape = ['n_teams', 'team_size', 'legs', 'league_boards'].some(k => k in patch && (patch[k] ?? null) !== (s0[k] ?? dflt[k] ?? null));
       if (shape && s0.status !== 'setup') fail('The number of teams, the players per team, the league boards and the league legs are fixed once the season starts.');
+      if ('board_points' in patch && JSON.stringify(patch.board_points) !== JSON.stringify(s0.board_points) && s0.status !== 'setup') fail('The season has started, so the league board points are fixed.');
       const next = { ...s0, ...patch };
       if (next.status === 'completed' && s0.status !== 'completed') next.bot_enabled = false;
       // Migration 020: the playoff board points lock when the first playoff match of the season exists.
@@ -1022,7 +1023,7 @@ export function demoStore() {
       if (db.rounds.some(x => x.season_id === id && x.round >= 0 && x.round < PLAYOFF_BASE && (!x.day1 || !x.day2))) fail('Set both playing days of every round first.');
       // Same checks as start_season() in the database: the roster fits the season, and the board minimum is possible.
       const teams = db.teams.filter(t => t.season_id === id);
-      const re = rosterShapeError(s, teams.map(t => db.season_players.filter(x => x.team_id === t.id)));
+      const re = rosterShapeError(s, teams.map(t => db.season_players.filter(x => x.team_id === t.id && x.left_round == null)));
       if (re) fail(re);
       const size = s.team_size ?? 6, legs = s.legs ?? 1, top = boardMinLimit(teams.length, size, legs);
       if ((s.board_min ?? 1) * size > legs * (teams.length - 1))
