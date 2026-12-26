@@ -41,13 +41,16 @@ const COLS = {
   name: ['name', 'player', 'player name', 'full name'],
   email: ['email', 'email address', 'e-mail', 'mail'],
   lichess: ['lichess', 'lichess id', 'lichess username', 'lichess user'],
-  chesscom: ['chess.com', 'chesscom', 'chess.com id', 'chess.com username', 'chesscom id'],
+  chesscom: ['chess.com', 'chesscom', 'chess.com id', 'chess.com username', 'chesscom id', 'chesscom username'],
   telegram: ['telegram', 'telegram username', 'telegram id'],
   captain: ['captain', 'captain volunteer', 'volunteer as captain'],
   host: ['host', 'host volunteer', 'volunteer as host'],
 };
 export const IMPORT_ORDER = ['name', 'email', 'lichess', 'chesscom', 'telegram', 'captain', 'host'];
-const key = h => String(h).toLowerCase().replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+// Underscores count as spaces: a sheet header "Lichess_username" is "lichess username".
+const key = h => String(h).toLowerCase().replace(/[*:]/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+// A cell with only a placeholder ("-", "NA", "n/a", "none") is empty.
+const blank = v => (/^(-+|—|na|n\/a|nil|none)$/i.test(v) ? '' : v);
 const yes = v => /^(y|yes|true|1|x|✓)$/i.test(String(v ?? '').trim());
 
 // Rows of cells to players. A first row with a known column name is the header. Without a header the order is IMPORT_ORDER.
@@ -61,7 +64,7 @@ export function readPlayers(rows, known = {}) {
   if (!header) IMPORT_ORDER.forEach((f, i) => { idx[f] = i; });
   const seenE = new Map(), seenL = new Map(), out = [];
   rows.slice(header ? 1 : 0).forEach((r, j) => {
-    const g = f => (idx[f] == null ? '' : String(r[idx[f]] ?? '').trim());
+    const g = f => (idx[f] == null ? '' : blank(String(r[idx[f]] ?? '').trim()));
     const p = {
       line: j + (header ? 2 : 1), name: g('name').replace(/\s+/g, ' '), email: g('email').toLowerCase(),
       lichess: g('lichess').toLowerCase().replace(/^https?:\/\/(www\.)?lichess\.org\/@\//, ''),
