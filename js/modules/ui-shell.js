@@ -128,7 +128,7 @@ export function header() {
   const role = !me ? 'Visitor' : me.allSeasons ? 'Organizer' : me.isAdmin ? 'Host' : capT ? (capT.captainId === me.personId ? 'Captain' : 'Vice-captain') : me.personId ? 'Player' : '';
   const subParts = [me ? me.name || me.email : null, mt != null ? S.teams[mt].name : capT?.name].filter(Boolean).map(esc);
   const sub = [...subParts, role ? `<span class="role-pill">${esc(role)}</span>` : ''].filter(Boolean).join(' · ');
-  const brandLogo = `<span class="hd-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 20.5h-13v-2h13v2Z" fill="currentColor" stroke="none"/><path d="M7.2 18.5l1.4-4.8C7.2 12.4 6.5 10.9 6.5 9.2 6.5 6.4 8.7 4 12 4c1.7 0 3.2.7 4.2 1.8L18 7.6l-1.6 2.4-2.4-.5c-.4 1.3.2 2.7 1.3 3.9l1.5 5.1"/><circle cx="11.8" cy="7.6" r=".8" fill="currentColor" stroke="none"/></svg></span>`;
+  const brandLogo = `<img class="hd-logo-img" src="img/spl-logo.svg" alt="" width="34" height="34" aria-hidden="true">`;
   $('#top').innerHTML = `<div class="band hd"><div class="hd-id"><a class="hd-brand" href="${href('home')}">${brandLogo}<span>SPL Desk</span></a><p class="who-line">${sub}</p></div><div class="bar hd-bar">${sel}${authBtn}</div></div>${liveBar}${demoBar}${signinBar}`;
   if (!me) {
     const pubTabs = [
@@ -238,62 +238,38 @@ export const todo = (ic, title, sub, p, to, icCls = '') => `<a class="todo" href
 // The league round a person should look at: the first round that is not completed.
 export const homeRound = () => { const k = LG.fixtures.findIndex((_, r) => R.roundStatus(LG, r) !== 'done'); return k < 0 ? LG.fixtures.length - 1 : k; };
 
-// Authored, consistent-stroke chess piece SVG paths (24x24 viewBox) for the site logo, hero banner, and decorative side rails.
-const CHESS_SVG = {
-  king: '<path d="M12 2.5v3.5M10.2 4.2h3.6M8 19.5h8M7 21h10M8.5 19.5l-1-6.5c-.3-2 1-3.5 2.7-3.5h3.6c1.7 0 3 1.5 2.7 3.5l-1 6.5M9.5 9.5C9.5 7.6 10.6 6 12 6s2.5 1.6 2.5 3.5"/>',
-  queen: '<path d="M6.5 19.5h11M6 21h12M7.5 19.5L5 9l4 3 3-5.5L15 12l4-3-2.5 10.5"/><circle cx="5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.1" fill="currentColor" stroke="none"/><circle cx="19" cy="7.5" r="1" fill="currentColor" stroke="none"/>',
-  rook: '<path d="M7 19.5h10M6 21h12M8.2 19.5l.8-9.5h6l.8 9.5M7.5 10V5.5h2.2V7.5h1.8V5.5h1V7.5h1.8V5.5h2.2V10z"/>',
-  bishop: '<path d="M7.5 19.5h9M6.5 21h11M9 19.5c0-3.2-1.2-5.4-1.2-7.8 0-2.6 1.8-4.7 4.2-5.7 2.4 1 4.2 3.1 4.2 5.7 0 2.4-1.2 4.6-1.2 7.8M10.2 10.2l3.6 3.6"/><circle cx="12" cy="4.2" r="1.2" fill="currentColor" stroke="none"/>',
-  knight: '<path d="M7 19.5h10M6 21h12M7.8 19.5l1.3-4.8C7.6 13.4 6.8 11.7 6.8 9.8c0-2.9 2.2-5.3 5.4-5.3 1.7 0 3.2.7 4.2 1.8l1.6 1.8-1.5 2.4-2.4-.5c-.4 1.3.2 2.7 1.3 3.9l1.4 5.6"/><circle cx="11.8" cy="7.8" r=".8" fill="currentColor" stroke="none"/>',
-  pawn: '<path d="M7.5 19.5h9M6.5 21h11M8.8 19.5c.3-2.8 1.2-4.8 1.7-6.5h3c.5 1.7 1.4 3.7 1.7 6.5M9.5 13h5"/><circle cx="12" cy="8.2" r="2.8"/>',
-};
-const chessSvg = (k, cls = 'ch-ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CHESS_SVG[k]}</svg>`;
-
 export const aboutCard = () => `<article class="card about" aria-labelledby="about-spl-title">
   <div class="about-banner">
-    <div class="about-parade" aria-hidden="true">
-      ${chessSvg('rook', 'ch-b ch-wood')}${chessSvg('knight', 'ch-b ch-gold')}${chessSvg('bishop', 'ch-b ch-mint')}
-      ${chessSvg('queen', 'ch-b ch-gold ch-lg')}${chessSvg('king', 'ch-b ch-ivory ch-lg')}
-      ${chessSvg('bishop', 'ch-b ch-mint')}${chessSvg('knight', 'ch-b ch-gold')}${chessSvg('rook', 'ch-b ch-wood')}
-    </div>
     <div class="about-hd">
-      <span class="about-ic" aria-hidden="true">${chessSvg('knight', 'ch-emblem')}</span>
+      <img class="about-crest" src="img/spl-logo.svg" alt="" width="54" height="54" aria-hidden="true">
       <h3 id="about-spl-title">About SPL</h3>
     </div>
   </div>
   <div class="checker checker-card" aria-hidden="true"></div>
   <div class="about-body">
-    <div class="about-rail about-rail-l" aria-hidden="true">
-      ${chessSvg('king', 'ch-rail ch-r-gold')}
-      ${chessSvg('rook', 'ch-rail ch-r-wood')}
-      ${chessSvg('pawn', 'ch-rail ch-r-green')}
-    </div>
     <div class="about-story">
       <p>During the pandemic lockdowns, a group of friends in Mumbai started playing online chess and staying connected over a WhatsApp group. Word spread quickly and more players joined in — but chess is a game of skill, and before long individual results began to feel predictable.</p>
       <p>To spark fresh excitement, <strong>Krishna Kumar Parthasarthy</strong> proposed turning chess into a team event. Borrowing the spirit of the Indian Premier League (IPL), the tournament became the <strong>Shatranj Premier League (SPL)</strong>. Every new player brought friends along, and the community soon crossed 50 players — growing into full seasons with auctions and team matches fought over variable board points.</p>
       <p>Inspired by the Netflix series <em>The Queen&#39;s Gambit</em>, players began diving deeper into openings, tactics, and strategy. With every season, the games grew sharper and more fiercely contested — yet never lost the warmth, camaraderie, and friendship that started it all.</p>
       <p>Today, SPL brings together players of all age groups from cities across India and Sri Lanka, including a talented contingent from the <strong>Bangalore Chess Club</strong> who play regularly. As multi-team seasons outgrew what a WhatsApp group could comfortably host, we built <strong>SPL Desk</strong> to give the league a dedicated home on the web.</p>
     </div>
-    <div class="about-rail about-rail-r" aria-hidden="true">
-      ${chessSvg('queen', 'ch-rail ch-r-gold')}
-      ${chessSvg('bishop', 'ch-rail ch-r-green')}
-      ${chessSvg('knight', 'ch-rail ch-r-wood')}
-    </div>
   </div>
 </article>`;
 
 export const visitorJoinCard = () => `<section class="card visitor-cta" aria-labelledby="visitor-join-title">
-  <div class="vcta-top">
-    <span class="vcta-ic" aria-hidden="true">${chessSvg('pawn', 'ch-emblem')}</span>
+  <div class="vcta-content">
     <div class="vcta-body">
       <h3 id="visitor-join-title">Join the league or sign in</h3>
       <p class="vcta-copy">Sign in to view seasons, teams, fixtures and standings. New to SPL? Register to create your player account — you will get email and Telegram alerts when a new season opens, and if an ongoing season has closed registration you can join the replacement bench.</p>
     </div>
+    <div class="row vcta-actions">
+      <button type="button" data-act="register">Register as a player</button>
+      ${store.demo ? '' : '<button type="button" class="ghost" data-act="signintoggle">Sign in</button>'}
+      <a class="more" href="#/rules">Read tournament &amp; auction rules</a>
+    </div>
   </div>
-  <div class="row vcta-actions">
-    <button type="button" data-act="register">Register as a player</button>
-    ${store.demo ? '' : '<button type="button" class="ghost" data-act="signintoggle">Sign in</button>'}
-    <a class="more" href="#/rules">Read tournament &amp; auction rules</a>
+  <div class="vcta-media" aria-hidden="true">
+    <img src="img/spl-clubhouse.jpg" alt="" loading="lazy">
   </div>
 </section>`;
 
