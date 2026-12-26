@@ -86,7 +86,7 @@ export function roundRobin(n, legs = 1) {
 }
 
 export const BOARD_BONUS_PLACES = [4, 4, 2, 2, 1, 1, 0, 0];
-export const MATCH_BONUS_PLACES = [8, 6, 4, 2, 0, 0, 0, 0];
+export const MATCH_BONUS_PLACES = [8, 8, 6, 6, 4, 4, 2, 2];
 export const bonusPts = (S, place) => (place ? S.season.bonusPlaces[place - 1] ?? 0 : 0);
 
 // Colour code 1: in league and mock matches, home team is White on boards 1 and 4, Black on 2 and 3,

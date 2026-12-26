@@ -16,7 +16,7 @@ export const TCS = ['10+5', '15+10'];
 export const tcText = tc => { const [m, s] = String(tc).split('+'); return `${m} minutes each, plus ${s} seconds a move`; };
 export const tcField = (v, dis = '') => `<label class="fld">Time control (fixed once the season starts)<select name="time_control"${dis}>${TCS.map(t => `<option value="${t}"${t === v ? ' selected' : ''}>${t} (${tcText(t)})</option>`).join('')}</select></label>`;
 export const scoringField = (v, dis = '') => `<label class="fld">Scoring mode (fixed once the season starts)<select name="scoring_mode"${dis}>
-  <option value="match"${v === 'match' ? ' selected' : ''}>Match points (4 win, 2 draw, 0 loss; team-battle bonus 8/6/4/2)</option>
+  <option value="match"${v === 'match' ? ' selected' : ''}>Match points (4 win, 2 draw, 0 loss; team-battle bonus 8/8/6/6/4/4/2/2)</option>
   <option value="board"${v !== 'match' ? ' selected' : ''}>Board points (legacy: board points + bonus − late)</option>
 </select></label>`;
 // Custom rules are saved text: warn the hosts when the text names another time control than the season's.
