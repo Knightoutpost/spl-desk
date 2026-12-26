@@ -311,24 +311,58 @@ export function standings(S, live = false) {
   // Team points = board points + team-battle bonus − late penalties (user rule, 13 Dec 2026). W/D/L are shown, not scored.
   const pen = S.season.latePenalty ?? 2;
   rows.forEach(x => { x.pen = x.late * pen; x.Pts = x.BP + x.bonus - x.pen; });
-  // Head-to-head board points over all finished meetings (both legs). Negative when x scored more, so x sorts first.
-  const h2h = (x, y) => {
-    let d = 0;
+  // Mini-table head-to-head net board points among a tied group G (transitive, order-independent).
+  // Uses finished meetings strictly inside G when every team in G played the same number of matches in G (> 0).
+  const miniH2h = group => {
+    const ids = new Set(group.map(x => x.i)), net = new Map(group.map(x => [x.i, 0])), played = new Map(group.map(x => [x.i, 0]));
     S.fixtures.forEach((m, r) => m.forEach((f, i) => {
-      if (!((f.h === x.i && f.a === y.i) || (f.h === y.i && f.a === x.i))) return;
+      if (!ids.has(f.h) || !ids.has(f.a)) return;
       const s = matchScore(S, r, i);
-      if (s.done) d += f.h === x.i ? s.a - s.h : s.h - s.a;
+      if (!s.done) return;
+      net.set(f.h, net.get(f.h) + s.h - s.a);
+      net.set(f.a, net.get(f.a) + s.a - s.h);
+      played.set(f.h, played.get(f.h) + 1);
+      played.set(f.a, played.get(f.a) + 1);
     }));
-    return d;
+    const counts = [...played.values()];
+    if (!counts.length || counts[0] === 0 || counts.some(c => c !== counts[0])) return null;
+    return net;
   };
-  // Tiebreaks: head-to-head board points, then matches won.
-  rows.sort((x, y) => y.Pts - x.Pts || h2h(x, y) || y.W - x.W);
-  rows.forEach((x, k) => {
-    const y = rows[k + 1];
-    if (y && x.P && x.Pts === y.Pts && !h2h(x, y) && x.W === y.W) x.tie = y.tie = true;
-  });
-  return rows;
+  const splitBy = (arr, keyFn) => {
+    const sorted = [...arr].sort((a, b) => keyFn(b) - keyFn(a));
+    const groups = [];
+    for (const x of sorted) {
+      const k = keyFn(x);
+      if (!groups.length || keyFn(groups[groups.length - 1][0]) !== k) groups.push([x]);
+      else groups[groups.length - 1].push(x);
+    }
+    return groups;
+  };
+  const resolveTie = group => {
+    if (group.length <= 1) return [group];
+    const net = miniH2h(group);
+    if (net) {
+      const sub = splitBy(group, x => net.get(x.i));
+      if (sub.length > 1) return sub.flatMap(resolveTie);
+    }
+    return splitBy(group, x => x.W);
+  };
+  // Tiebreaks: head-to-head mini-table board points (recursive on subgroups), then matches won.
+  const out = [];
+  let rank = 1;
+  for (const g of splitBy(rows, x => x.Pts)) {
+    for (const sub of resolveTie(g)) {
+      const tied = sub.length > 1 && sub[0].P > 0;
+      for (const x of sub) { x.rank = rank; if (tied) x.tie = true; out.push(x); }
+      rank += sub.length;
+    }
+  }
+  return out;
 }
+
+// True only when the teams directly across the playoff cutoff (poTeams vs poTeams + 1) share the same tied rank.
+export const tiedAtCut = (table, poTeams) =>
+  !!(poTeams > 0 && table[poTeams - 1]?.tie && table[poTeams]?.tie && table[poTeams - 1].rank === table[poTeams].rank);
 
 // Player leaderboard (user request, 13 Dec 2026): board points each player scored in league games.
 // Counts only games played: both lineups in, a result of win, draw or loss. Forfeits, "both absent"

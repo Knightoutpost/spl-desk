@@ -105,6 +105,8 @@ document.addEventListener('paste', e => {
 });
 
 document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details[data-k]')) ui.open[d.dataset.k] = d.open; }, true);
+document.addEventListener('input', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
+document.addEventListener('change', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
 
 // Each module handles its own data-act and data-form values (see click and submit in js/modules/*.js).
 const MODS = [uiShell, identityHosts, seasonsSetup, entriesSeeding, auction, fixturesRounds, lineupsJokers, resultsStandings, playoffs];
@@ -142,6 +144,6 @@ document.addEventListener('submit', e => {
   // Refresh after 30 s away, but never while a host is editing the rules (it would move the cursor) or has unsaved changes.
   // Unsaved changes also block the refresh, so the saved values under them stay the ones on screen.
   addEventListener('beforeunload', e => { if (pendN()) { e.preventDefault(); e.returnValue = ''; } });
-  addEventListener('focus', () => { if (S && !ui.editRules && !pendN() && Date.now() - loadedAt > 30000) reload().then(render).catch(() => {}); });
+  addEventListener('focus', () => { if (S && !ui.editRules && !ui.formDirty && !pendN() && Date.now() - loadedAt > 30000) reload().then(render).catch(() => {}); });
   boot();
 })();

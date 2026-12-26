@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   roundRobin, homeWhite, validateLineup, checkSubstitution, matchScore,
-  safeGameUrl, standings, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
+  safeGameUrl, standings, tiedAtCut, coverage, needText, agree, parseRoster, autoForfeit, forfeit, playerBoard, validateRoster, history, bonusPts, resultsCloseAt, resultsOpen,
 } from '../js/rules.js';
 
 const POT_OF = ['A', 'A', 'B', 'C', 'C', 'D'];
@@ -332,6 +332,74 @@ describe('standings', () => {
     assert.equal(by[2].tie, true);
     assert.equal(by[1].tie, true); // 1 and 3 both 0 pts, P=1, equal
     assert.equal(by[3].tie, true);
+  });
+
+  test('3-way H2H cycle is order-independent and marks all 3 tied at the same rank', () => {
+    // 0 beat 1 (7.5-5.5), 1 beat 2 (7.5-5.5), 2 beat 0 (7.5-5.5): all 13 BP, 1W 1L, mini-table net = 0.
+    const S = mkS({
+      n: 4,
+      fixtures: fx([[[0, 1], [2, 3]], [[1, 2], [0, 3]], [[2, 0], [1, 3]]]),
+      results: {
+        '0|0': ['H', 'H', 'A', 'A'], '0|1': ['H', 'H', 'H', 'H'],
+        '1|0': ['H', 'H', 'A', 'A'], '1|1': ['H', 'H', 'H', 'H'],
+        '2|0': ['H', 'H', 'A', 'A'], '2|1': ['H', 'H', 'H', 'H'],
+      },
+    });
+    const rows = standings(S);
+    const top3 = rows.slice(0, 3);
+    assert.equal(top3.every(r => r.Pts === 26 && r.tie && r.rank === 1), true);
+    assert.equal(rows[3].rank, 4);
+    assert.equal(rows[3].tie, undefined);
+  });
+
+  test('3-way H2H resolves by mini-table net board points regardless of team order', () => {
+    // 0 beat 1 (13-0), 1 beat 2 (7.5-5.5), 2 beat 0 (7.5-5.5). Add bonus to equalize total Pts at 25.
+    // 0: 13 + 5.5 = 18.5 (+6.5 -> use bonus on 1 & 2 instead).
+    // Even simpler: 0 beat 1 (9.5-3.5), 1 beat 2 (7.5-5.5), 2 beat 0 (7.5-5.5), and vs team 3:
+    // 0 gets 6.5 (total 21.5), 1 gets 10.5 (total 21.5), 2 gets 8.5 (total 21.5).
+    // Mini-table net: 0 = +6 - 2 = +4; 2 = -2 + 2 = 0; 1 = -6 + 2 = -4 => order [0, 2, 1].
+    const S = mkS({
+      n: 4,
+      fixtures: fx([[[0, 1], [2, 3]], [[1, 2], [0, 3]], [[2, 0], [1, 3]]]),
+      results: {
+        '0|0': ['H', 'H', 'A', 'H'], '0|1': ['H', 'A', 'H', 'D'], // 0v1: 10-3; 2v3: 8.25-4.75 (wait: H=4+3+1.25=8.25)
+        '1|0': ['H', 'H', 'A', 'A'], '1|1': ['D', 'D', 'D', 'D'], // 1v2: 7.5-5.5; 0v3: 6.5-6.5
+        '2|0': ['H', 'H', 'A', 'A'], '2|1': ['H', 'H', 'H', 'A'], // 2v0: 7.5-5.5; 1v3: 10.5-2.5
+      },
+      bonus: { 0: [5], 1: [5], 2: [5] },
+    });
+    // Adjust 2v3 to give team 2 exact same total as 0 (10+5.5+6.5 = 22) and 1 (3+7.5+10.5 = 21 -> give 1 bonus +1):
+    // 0: 10 + 5.5 + 6.5 = 22 (+1 = 23)
+    // 1: 3 + 7.5 + 10.5 = 21 (+2 = 23) -> bonus place 3 (+2)
+    // 2: 5.5 + 7.5 + 8 = 21 (+2 = 23) -> 2v3: ['H','A','H','H']? 4+3+2.5=9.5 -> 5.5+7.5+9.5=22.5. Use ['H','D','D','H']=4+1.75+1.5+2.5=9.75.
+    // Easier: 2v3 = ['H','H','D','A'] = 4+3.5+1.5 = 9 -> 2 has 5.5+7.5+9 = 22 (+1 = 23)!
+    S.results['0|1'] = ['H', 'H', 'D', 'A'];
+    S.bonus = { 0: [5], 1: [3], 2: [5] }; // place 5 = +1, place 3 = +2 -> all 3 teams = 23 Pts!
+    const rows = standings(S);
+    assert.deepEqual(order(rows).slice(0, 3), [0, 2, 1]);
+    assert.deepEqual(rows.slice(0, 3).map(r => r.rank), [1, 2, 3]);
+    assert.equal(rows.slice(0, 3).every(r => !r.tie), true);
+  });
+
+  test('tiedAtCut is false when 3rd=4th and 5th=6th have different points, true when 4th=5th', () => {
+    const fakeNoCutTie = [
+      { i: 0, Pts: 20, rank: 1 },
+      { i: 1, Pts: 18, rank: 2 },
+      { i: 2, Pts: 13, rank: 3, tie: true },
+      { i: 3, Pts: 13, rank: 3, tie: true },
+      { i: 4, Pts: 6.5, rank: 5, tie: true },
+      { i: 5, Pts: 6.5, rank: 5, tie: true },
+    ];
+    assert.equal(tiedAtCut(fakeNoCutTie, 4), false);
+    const fakeCutTie = [
+      { i: 0, Pts: 20, rank: 1 },
+      { i: 1, Pts: 18, rank: 2 },
+      { i: 2, Pts: 15, rank: 3 },
+      { i: 3, Pts: 13, rank: 4, tie: true },
+      { i: 4, Pts: 13, rank: 4, tie: true },
+      { i: 5, Pts: 6.5, rank: 6 },
+    ];
+    assert.equal(tiedAtCut(fakeCutTie, 4), true);
   });
 });
 

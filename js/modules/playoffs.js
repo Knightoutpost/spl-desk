@@ -13,7 +13,7 @@ export function vPlayoffs() {
   if (!plan.length) return `<section class="band"><h2>${esc(s.name)}</h2><p class="sub">This season has no playoffs. A host sets the playoff format on More → Setup.</p></section>`;
   const table = R.standings(LG), seeds = table.slice(0, s.poTeams).map(x => x.i), fin = R.leagueFinished(LG);
   const br = R.playoffBracket(LG, seeds), host = !!me?.isAdmin;
-  const tieAtCut = table[s.poTeams - 1]?.tie && table[s.poTeams]?.tie;
+  const tieAtCut = R.tiedAtCut(table, s.poTeams);
   const src = x => (x.seed ? `${x.seed}${['st', 'nd', 'rd'][x.seed - 1] || 'th'} place` : `${x.win ? 'Winner' : 'Loser'} of ${plan.find(m => m.key === (x.win || x.lose)).name}`);
   const tn = (t, x) => (t != null && fin.ok ? esc(LG.teams[t].name) : esc(src(x)));
   const gate = fin.ok ? '' : `<p class="notice info">The playoffs start after ${!fin.rounds ? 'every league round is closed' : ''}${!fin.rounds && !fin.battles ? ' and ' : ''}${!fin.battles ? 'both team-battle places are in for every team (Table)' : ''}. Until then the bracket shows places, not teams.</p>`;

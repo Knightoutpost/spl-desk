@@ -27,7 +27,7 @@ export async function act(fn, okMsg) {
   // Read the focus before busyState disables the focused button: a disabled button drops focus to <body> (#18).
   const fk = focusKey();
   busyState(true);
-  try { await fn(); if (okMsg) say(okMsg); ui.draft = {}; await reload(); }
+  try { await fn(); if (okMsg) say(okMsg); ui.draft = {}; ui.formDirty = false; await reload(); }
   catch (e) { say(e.message || String(e), true); }
   ui.busy = false;
   busyState(false);
@@ -627,6 +627,7 @@ export async function route() {
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
   if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
+  if (newView || changed) ui.formDirty = false;
   ui.view = h.view;
   ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
   if (h.view !== 'rules') { ui.editRules = false; ui.rulesDraft = null; }
