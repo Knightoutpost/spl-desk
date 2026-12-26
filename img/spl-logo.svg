@@ -1,79 +1,104 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="SPL Desk Royal Knight Crest">
   <defs>
-    <linearGradient id="shieldBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b3b36"/>
-      <stop offset="52%" stop-color="#14532d"/>
-      <stop offset="100%" stop-color="#072220"/>
+    <linearGradient id="shieldBg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#072c27"/>
+      <stop offset="48%" stop-color="#14532d"/>
+      <stop offset="100%" stop-color="#061d1a"/>
     </linearGradient>
-    <linearGradient id="goldFrame" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fef08a"/>
-      <stop offset="35%" stop-color="#f5c869"/>
-      <stop offset="70%" stop-color="#b45309"/>
-      <stop offset="100%" stop-color="#fde68a"/>
+    <radialGradient id="emeraldHalo" cx="52%" cy="42%" r="52%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#0f766e" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#061d1a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldBevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fffbeb"/>
+      <stop offset="25%" stop-color="#fde047"/>
+      <stop offset="55%" stop-color="#d97706"/>
+      <stop offset="82%" stop-color="#f5c869"/>
+      <stop offset="100%" stop-color="#78350f"/>
     </linearGradient>
-    <linearGradient id="knightGold" x1="0.15" y1="0.05" x2="0.88" y2="0.95">
-      <stop offset="0%" stop-color="#fff7c2"/>
-      <stop offset="32%" stop-color="#f5c869"/>
-      <stop offset="72%" stop-color="#d97706"/>
-      <stop offset="100%" stop-color="#7c3e0b"/>
+    <linearGradient id="knightFace" x1="0.1" y1="0.05" x2="0.9" y2="0.95">
+      <stop offset="0%" stop-color="#fffbe0"/>
+      <stop offset="26%" stop-color="#fcd34d"/>
+      <stop offset="62%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#7c2d12"/>
     </linearGradient>
-    <linearGradient id="knightShadow" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="knightDeep" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#b45309"/>
-      <stop offset="100%" stop-color="#5c2d08"/>
+      <stop offset="100%" stop-color="#451a03"/>
     </linearGradient>
-    <linearGradient id="woodRim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#8b5a2b"/>
-      <stop offset="100%" stop-color="#4a2810"/>
+    <linearGradient id="maneSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="55%" stop-color="#b45309"/>
+      <stop offset="100%" stop-color="#5c2808"/>
     </linearGradient>
-    <clipPath id="shieldClip">
-      <path d="M64 10 L110 24 V66 C110 95 88 111 64 120 C40 111 18 95 18 66 V24 Z"/>
+    <linearGradient id="walnutTrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#925624"/>
+      <stop offset="100%" stop-color="#3b1d08"/>
+    </linearGradient>
+    <clipPath id="shieldInner">
+      <path d="M64 16 L108 29 V68 C108 95 87 111 64 120 C41 111 20 95 20 68 V29 Z"/>
     </clipPath>
-    <filter id="softDrop" x="-15%" y="-15%" width="130%" height="130%">
-      <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#031210" flood-opacity="0.55"/>
+    <filter id="crestShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="3.5" stdDeviation="2.8" flood-color="#020f0d" flood-opacity="0.65"/>
     </filter>
   </defs>
 
-  <!-- Outer walnut & burnished gold royal shield -->
-  <path d="M64 4 L116 20 V67 C116 99 91 117 64 126 C37 117 12 99 12 67 V20 Z" fill="url(#woodRim)" stroke="url(#goldFrame)" stroke-width="3.5"/>
-  <path d="M64 10 L110 24 V66 C110 95 88 111 64 120 C40 111 18 95 18 66 V24 Z" fill="url(#shieldBg)" stroke="url(#goldFrame)" stroke-width="2"/>
+  <!-- Regal 3-point crown finial atop shield -->
+  <path d="M49 16 L53 6 L60 11 L64 3 L68 11 L75 6 L79 16 Z" fill="url(#goldBevel)" stroke="#5c2808" stroke-width="1.3" stroke-linejoin="round"/>
+  <circle cx="64" cy="3.5" r="2.2" fill="#fffbeb"/>
+  <circle cx="53" cy="6.5" r="1.7" fill="#fde68a"/>
+  <circle cx="75" cy="6.5" r="1.7" fill="#fde68a"/>
 
-  <!-- Subtle radial clubhouse glow & checkered base ribbon inside shield -->
-  <g clip-path="url(#shieldClip)">
-    <radialGradient id="glow" cx="50%" cy="38%" r="55%">
-      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.24"/>
-      <stop offset="100%" stop-color="#0b3b36" stop-opacity="0"/>
-    </radialGradient>
-    <rect x="14" y="8" width="100" height="114" fill="url(#glow)"/>
-    <!-- Crisp black & white checkered ribbon at bottom of shield -->
-    <g transform="translate(18, 97)">
-      <rect x="0" y="0" width="92" height="14" fill="#faf6ef"/>
-      <rect x="0" y="0" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="23" y="0" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="46" y="0" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="69" y="0" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="11.5" y="7" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="34.5" y="7" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="57.5" y="7" width="11.5" height="7" fill="#1b2420"/>
-      <rect x="80.5" y="7" width="11.5" height="7" fill="#1b2420"/>
-      <line x1="0" y1="0" x2="92" y2="0" stroke="#f5c869" stroke-width="1.6"/>
+  <!-- Outer walnut & burnished gold double-beveled royal shield -->
+  <path d="M64 10 L115 25 V69 C115 99 91 117 64 126 C37 117 13 99 13 69 V25 Z" fill="url(#walnutTrim)" stroke="url(#goldBevel)" stroke-width="3.6"/>
+  <path d="M64 16 L108 29 V68 C108 95 87 111 64 120 C41 111 20 95 20 68 V29 Z" fill="url(#shieldBg)" stroke="url(#goldBevel)" stroke-width="2.1"/>
+
+  <!-- Inner glow, subtle filigree frame, and crisp black-and-white checkered base ribbon -->
+  <g clip-path="url(#shieldInner)">
+    <rect x="16" y="14" width="96" height="110" fill="url(#emeraldHalo)"/>
+    <path d="M64 20 L104 32 V67 C104 91 85 106 64 115 C43 106 24 91 24 67 V32 Z" fill="none" stroke="#f5c869" stroke-width="0.9" stroke-opacity="0.38"/>
+    <g transform="translate(20, 98)">
+      <rect x="0" y="0" width="88" height="14" fill="#faf6ef"/>
+      <rect x="0" y="0" width="11" height="7" fill="#18201d"/>
+      <rect x="22" y="0" width="11" height="7" fill="#18201d"/>
+      <rect x="44" y="0" width="11" height="7" fill="#18201d"/>
+      <rect x="66" y="0" width="11" height="7" fill="#18201d"/>
+      <rect x="11" y="7" width="11" height="7" fill="#18201d"/>
+      <rect x="33" y="7" width="11" height="7" fill="#18201d"/>
+      <rect x="55" y="7" width="11" height="7" fill="#18201d"/>
+      <rect x="77" y="7" width="11" height="7" fill="#18201d"/>
+      <line x1="0" y1="0" x2="88" y2="0" stroke="#fde047" stroke-width="1.8"/>
     </g>
   </g>
 
-  <!-- Sculpted Staunton Chess Knight in gleaming burnished gold -->
-  <g filter="url(#softDrop)">
-    <!-- Carved mane crest ridges -->
-    <path d="M51 27 C42 33 36 45 36 60 C36 72 41 80 46 86 L40 86 C33 78 30 68 30 57 C30 41 38 28 50 23 Z" fill="url(#knightShadow)"/>
-    <!-- Main sculpted knight body & head -->
-    <path d="M57 22 L62 17 L66 24 C75 26 83 32 88 40 L93 48 C95 51 94 55 90 57 L82 60 C79 61 76 60 74 58 L70 54 C67 59 69 68 76 76 L83 86 H43 L48 75 C43 68 40 60 40 50 C40 36 47 26 57 22 Z" fill="url(#knightGold)" stroke="#5c2d08" stroke-width="1.4" stroke-linejoin="round"/>
-    <!-- Sculpted inner highlights (jaw, neck, mane notch) -->
-    <path d="M61 25 C69 27 77 32 83 41 L88 49 L81 52 L73 46 C69 44 65 45 62 49" fill="none" stroke="#fff7c2" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-    <path d="M47 40 L52 42 M44 49 L50 51 M44 58 L50 60 M47 67 L53 68" stroke="#7c3e0b" stroke-width="2" stroke-linecap="round"/>
-    <!-- Eye & nostril -->
-    <circle cx="71" cy="39" r="2.7" fill="#0b3b36"/>
-    <circle cx="71.8" cy="38.2" r="0.9" fill="#fff7c2"/>
-    <circle cx="87.5" cy="51.5" r="1.4" fill="#5c2d08"/>
-    <!-- Pedestal base -->
-    <rect x="37" y="86" width="54" height="6.5" rx="3" fill="url(#goldFrame)" stroke="#5c2d08" stroke-width="1.2"/>
-    <rect x="33" y="92" width="62" height="5" rx="2.5" fill="url(#knightShadow)"/>
+  <!-- Sculpted Grandmaster Staunton Knight -->
+  <g filter="url(#crestShadow)">
+    <!-- Back flowing sculpted mane with carved notches -->
+    <path d="M54 29 C44 33 36 43 33 56 C31 68 35 79 42 87 L48 87 C42 78 39 68 41 57 C43 46 49 37 56 32 Z" fill="url(#maneSheen)" stroke="#451a03" stroke-width="1.2" stroke-linejoin="round"/>
+    <!-- Sculpted mane locks -->
+    <path d="M36 48 L43 49 M34 57 L41 58 M35 66 L42 66 M38 75 L45 75" stroke="#fff7c2" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>
+
+    <!-- Main sculpted knight head, arched neck, chest & muzzle -->
+    <path d="M58 26 L63 21 L67 28 C76 29 84 35 89 43 L95 52 C97 55 95 60 91 61 L83 63 C79 64 76 62 74 59 L70 55 C67 61 70 70 78 79 L84 87 H44 L49 76 C44 69 41 60 42 50 C43 38 49 30 58 26 Z" fill="url(#knightFace)" stroke="#451a03" stroke-width="1.45" stroke-linejoin="round"/>
+
+    <!-- Cheekbone, jaw & chest sculptural shadow facet -->
+    <path d="M70 55 C66 61 68 71 75 80 L80 86 H66 C61 78 58 69 60 60 C61 55 65 52 70 55 Z" fill="url(#knightDeep)" opacity="0.48"/>
+
+    <!-- Gleaming metallic rim highlight along brow, bridge & muzzle -->
+    <path d="M62 29 C71 30 79 36 85 45 L91 53 C92 55 91 57 88 57.5 L81 58.5" fill="none" stroke="#fffbeb" stroke-width="2.1" stroke-linecap="round" opacity="0.9"/>
+    <!-- Bridle / neck ridge accent -->
+    <path d="M55 46 C61 48 67 51 73 57" fill="none" stroke="#78350f" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M50 74 C56 71 63 72 70 76" fill="none" stroke="#fff7c2" stroke-width="1.3" stroke-linecap="round" opacity="0.6"/>
+
+    <!-- Proud brow, emerald-lit eye & nostril -->
+    <path d="M66 39 C69 37 73 37.5 76 40" fill="none" stroke="#451a03" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="71.5" cy="42.5" r="2.7" fill="#072c27"/>
+    <circle cx="72.4" cy="41.6" r="1.0" fill="#fffbeb"/>
+    <circle cx="89" cy="54.5" r="1.4" fill="#451a03"/>
+
+    <!-- Fluted two-tier royal pedestal base -->
+    <rect x="38" y="87" width="52" height="5.5" rx="2.7" fill="url(#goldBevel)" stroke="#451a03" stroke-width="1.2"/>
+    <rect x="34" y="92.5" width="60" height="5" rx="2.5" fill="url(#knightDeep)" stroke="#f5c869" stroke-width="0.9"/>
   </g>
 </svg>
