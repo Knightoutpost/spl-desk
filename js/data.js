@@ -1383,9 +1383,9 @@ export function demoStore() {
       if (cur?.status === 'in') fail(`You are already entered in ${s.name}.`);
       if (!hash || !/^[0-9a-f]{8,64}$/.test(hash)) fail('Read and accept the rules first.');
       const e = db.entries.find(x => x.season_id === sid && x.person_id === me), now = new Date().toISOString();
-      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: false, host_volunteer: false, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: false, is_bench: true });
-      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, selected: false, is_bench: true, rules_hash: hash, rules_at: now });
-      else Object.assign(e, { is_bench: true, selected: false, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
+      if (!e) db.entries.push({ season_id: sid, person_id: me, entered_at: now, captain_volunteer: false, host_volunteer: false, rules_hash: hash, rules_at: now, withdrawn_at: null, selected: null, is_bench: true });
+      else if (e.withdrawn_at) Object.assign(e, { entered_at: now, withdrawn_at: null, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, selected: null, is_bench: true, rules_hash: hash, rules_at: now });
+      else Object.assign(e, { is_bench: true, selected: null, captain_volunteer: false, host_volunteer: false, captain_pick: null, captain_pick_at: null, rules_at: e.rules_hash === hash ? e.rules_at : now, rules_hash: hash });
       save();
     },
     async withdrawBench(sid) {

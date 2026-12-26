@@ -7175,16 +7175,16 @@ begin
   select * into e from season_entries where season_id = p_season and person_id = me;
   if not found then
     insert into season_entries (season_id, person_id, captain_volunteer, host_volunteer, rules_hash, selected, is_bench)
-      values (p_season, me, false, false, p_rules_hash, false, true);
+      values (p_season, me, false, false, p_rules_hash, null, true);
   elsif e.withdrawn_at is not null then
     update season_entries
        set entered_at = now(), withdrawn_at = null, captain_volunteer = false, host_volunteer = false,
            captain_pick = null, captain_pick_at = null,
-           selected = false, is_bench = true, rules_hash = p_rules_hash, rules_at = now()
+           selected = null, is_bench = true, rules_hash = p_rules_hash, rules_at = now()
      where season_id = p_season and person_id = me;
   else
     update season_entries
-       set is_bench = true, selected = false,
+       set is_bench = true, selected = null,
            captain_volunteer = false, host_volunteer = false,
            captain_pick = null, captain_pick_at = null,
            rules_hash = p_rules_hash,
