@@ -5,7 +5,7 @@ import { $, esc, RES_TXT, ui, active, pick, rl, anyFixtures, agreeText, deadline
 import { act, header, href, until, render } from './ui-shell.js';
 import { viceBox } from './identity-hosts.js';
 import { waitlist, potPill } from './entries-seeding.js';
-import { cd, renameBox } from './auction.js';
+import { cd, renameBox, auOpen } from './auction.js';
 import { roundChips, teamSel, statusNote, roundNote, penaltyText, noFixtures, slotRow } from './fixtures-rounds.js';
 import { forfeitBlock, ffAtText, lsWin, savedLine, checkedMark, disruptedMark, canPostLink, linkForm, linkNote } from './results-standings.js';
 
@@ -26,7 +26,7 @@ export function vTeam() {
     const t = ui.t, T = S.teams[t];
     const mems = T.players.filter(p => p.left == null).map(p => `<li>${esc(p.name)} ${potPill(p.pot)}${p.id === T.captainId ? ' <span class="pill role-c">C</span>' : p.id === T.viceId ? ' <span class="pill role-vc">VC</span>' : ''}</li>`).join('');
     return `<section class="band lineup">${statusNote()}<h2>${teamDot(t)}${esc(T.name)}</h2>${list.length > 1 ? teamSel(list) : ''}
-    <p class="sub">The auction is complete and fixtures are not generated yet. Captains can rename the team and appoint a vice-captain now.</p>
+    <p class="sub">${auOpen() ? 'The auction is open. The squad fills as players are sold. Fixtures are not generated yet.' : 'The auction is complete and fixtures are not generated yet. Captains can rename the team and appoint a vice-captain now.'}</p>
     <div class="card"><h3>Squad</h3><ul class="plist">${mems}</ul></div>${renameBox(t)}${viceBox(t)}</section>`;
   }
   if (!S.fixtures.length) return `<section class="band">${statusNote()}<p class="sub">No league fixtures yet.</p>${roundChips()}</section>`;

@@ -143,6 +143,7 @@ em { font-style: normal; font-size: 13px; color: var(--mute); }
 .notice .note { margin: 6px 0 0; }
 #app > .notice { max-width: 1240px; margin: 16px max(5vw, 16px) 0; }
 .home > .notice, .cfg > .notice { grid-column: 1 / -1; margin: 0; }
+.cfg > h4, .cfg > p.sub, .cfg > p.note, .cfg > .row { grid-column: 1 / -1; }
 .card > .notice:last-child { margin-bottom: 0; }
 details.slots { margin-top: 6px; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
@@ -359,7 +360,7 @@ ul.seedchk { list-style: none; padding: 0; margin: 8px 0; }
 ul.seedchk li { margin-bottom: 8px; }
 .cfg .bands { grid-column: 1 / -1; }
 /* Playoff board points on Setup (PO-4): one small field per board, full width of the rules form. */
-.cfg .pbp { grid-column: 1 / -1; } .pbp .pts { display: flex; flex-wrap: wrap; gap: 8px; } .pbp .pts .fld { width: 76px; margin-bottom: 8px; }
+.cfg .pbp, .cfg .lbp { grid-column: 1 / -1; } .pbp .pts, .lbp .pts { display: flex; flex-wrap: wrap; gap: 8px; } .pbp .pts .fld, .lbp .pts .fld { width: 76px; margin-bottom: 8px; }
 .bandrow { align-items: end; }
 
 /* ---- Auction (migration 017): live board with Lot, Teams, Pots, Log ---- */
@@ -593,3 +594,6 @@ details.mygame { border-left: 4px solid var(--info); }
 
 /* Compact source/verified badges in match cards */
 .bd .tg-row { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.imp .fld { max-width: none; }
+.imp form.row { align-items: end; }
+.imp form.row .fld { flex: 1 1 280px; margin-bottom: 0; }

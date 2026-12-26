@@ -7,7 +7,7 @@ import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, de
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
 import { loadEntries, entriesCard, captainCard } from './entries-seeding.js';
-import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auPill } from './auction.js';
+import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auOpen, auPill } from './auction.js';
 import { statusNote, restsNote, penaltyText, vFixtures, vMock, slotTimes } from './fixtures-rounds.js';
 import { resFor, vTeam, whiteBoards, legsText, coverageRule, vBoards } from './lineups-jokers.js';
 import { vTable, vPlayers } from './results-standings.js';
@@ -164,7 +164,7 @@ export const regClosedCard = (hasEntryCard = false) => (!hasEntryCard && !anyEnt
   : '');
 
 export function postAuctionHomeCards() {
-  if (!S || !S.teams.length || LG.fixtures.length || !me) return '';
+  if (!S || !S.teams.length || LG.fixtures.length || !me || auOpen()) return '';
   let out = '';
   const caps = S.teams.filter(T => me.captainOf.includes(T.id));
   if (caps.length) out += `<a class="card entry" href="${href('team')}"><h3>Rename your team &amp; appoint a vice-captain</h3><p class="sub">The auction is done. Open My team to name your team for this season and pick a vice-captain.</p></a>`;

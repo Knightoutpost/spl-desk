@@ -157,45 +157,62 @@ export const poPatch = v => { const fmt = v.playoff_format || 'none', n = +v.pla
 // Playoff board points on Setup (PO-4, migration 020; PO-6, migration 024): one point per player (board),
 // from 0 to 20 in steps of 0.5, with an exact equal-points White/Black split.
 // The points lock when the first playoff match exists (dis = ' disabled').
-export const poPointsOf = form => {
-  const out = [];
-  for (let i = 0; form.elements['pbp' + i]; i++) out.push(Number(form.elements['pbp' + i].value));
+const PK = { playoff: { pre: 'pbp', attr: 'data-pbpnote', what: 'playoff', legend: 'Playoff board points for a win (a draw earns half)', who: 'players', act: 'popts' },
+  league: { pre: 'lbp', attr: 'data-lbpnote', what: 'league', legend: 'League board points for a win (a draw earns half)', who: 'boards', act: 'popts' } };
+const ptsBad = x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2));
+export const poPointsOf = (form, kind = 'playoff') => {
+  const out = [], pre = PK[kind].pre;
+  for (let i = 0; form.elements[pre + i]; i++) out.push(Number(form.elements[pre + i].value));
   return out;
 };
-export function poPointsNote(pts) {
+export function poPointsNote(pts, kind = 'playoff') {
   if (!pts.length) return '';
-  if (pts.some(x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2))))
-    return '<p class="notice bad" data-pbpnote>Each playoff board point is from 0 to 20, in steps of 0.5.</p>';
+  const k = PK[kind];
+  if (pts.some(ptsBad)) return `<p class="notice bad" ${k.attr}>Each ${k.what} board point is from 0 to 20, in steps of 0.5.</p>`;
   const err = R.playoffSplitError(pts);
-  if (err) return `<p class="notice bad" data-pbpnote>${esc(err)}</p>`;
+  if (err) return `<p class="notice bad" ${k.attr}>${esc(err)}</p>`;
   const split = R.playoffColourSplit(pts);
-  return `<p class="note" data-pbpnote>Colour 1: first team White on boards ${whiteBoards(pts)} (${R.fmt(split.whitePts)} pts each for White and Black).</p>`;
+  return `<p class="note" ${k.attr}>Colour 1: first team White on boards ${whiteBoards(pts)} (${R.fmt(split.whitePts)} pts each for White and Black).</p>`;
 }
-// Returns true (and shows the error) when the entered playoff points are invalid or have no equal White/Black split.
-export function poPointsRefuse(form, size) {
-  const f0 = form.elements.pbp0;
+// Returns true (and shows the error) when the entered points are invalid or have no equal White/Black split.
+// League points follow the league boards of the form (size is the saved value, used when the form has no such field).
+export function poPointsRefuse(form, size, kind = 'playoff') {
+  const k = PK[kind], f0 = form.elements[k.pre + '0'];
   if (!f0 || f0.disabled) return false;
-  if (form.elements.team_size && +form.elements.team_size.value !== size) return false;
-  const pts = poPointsOf(form), note = form.querySelector('[data-pbpnote]');
-  if (note) note.outerHTML = poPointsNote(pts);
+  if (kind === 'league') size = form.elements.league_boards ? +form.elements.league_boards.value : size;
+  else if (form.elements.team_size && +form.elements.team_size.value !== size) return false;
+  const pts = poPointsOf(form, kind), note = form.querySelector(`[${k.attr}]`);
+  if (note) note.outerHTML = poPointsNote(pts, kind);
   if (pts.length !== size) return false;
-  if (pts.some(x => !(typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 20 && Number.isInteger(x * 2)))) {
-    say('Each playoff board point is from 0 to 20, in steps of 0.5.', true); f0.focus?.(); return true;
-  }
+  if (pts.some(ptsBad)) { say(`Each ${k.what} board point is from 0 to 20, in steps of 0.5.`, true); f0.focus?.(); return true; }
   const err = R.playoffSplitError(pts);
   if (err) { say(err, true); f0.focus?.(); return true; }
   return false;
 }
-export function poPointsFields(s, dis = '') {
-  const def = R.defaultPlayoffPoints(s.teamSize);
-  return `<fieldset class="ct pbp"><legend>Playoff board points for a win (a draw earns half)</legend><div class="pts">${s.pbp.map((x, i) =>
-    `<label class="fld">Board ${i + 1} <input name="pbp${i}" type="number" inputmode="decimal" min="0" max="20" step="0.5" required value="${x}" size="4"${dis}></label>`).join('')}</div>
-    ${poPointsNote(s.pbp)}
-    ${dis ? '' : `<p class="note">Default for ${s.teamSize} players: ${def.join(', ')}. <button type="button" class="ghost sm" data-act="popts" data-pts="${def.join(',')}">Use the default points</button> White and Black board points must be equal. A new team size sets the default points of that size.</p>`}</fieldset>`;
+export function poPointsFields(s, dis = '', kind = 'playoff') {
+  const k = PK[kind], league = kind === 'league', n = league ? s.leagueBoards : s.teamSize, pts = league ? s.bp : s.pbp, def = league ? R.defaultLeaguePoints(n) : R.defaultPlayoffPoints(n);
+  return `<fieldset class="ct ${k.pre}"><legend>${k.legend}</legend><div class="pts">${pts.map((x, i) =>
+    `<label class="fld">Board ${i + 1} <input name="${k.pre}${i}" type="number" inputmode="decimal" min="0" max="20" step="0.5" required value="${x}" size="4"${dis}></label>`).join('')}</div>
+    ${poPointsNote(pts, kind)}
+    ${dis ? '' : `<p class="note">Default for ${n} ${k.who}: ${def.join(', ')}. <button type="button" class="ghost sm" data-act="${k.act}" data-kind="${kind}" data-pts="${def.join(',')}">Use the default points</button> White and Black board points must be equal. ${league ? 'A new number of league boards sets the default points of that size.' : 'A new team size sets the default points of that size.'}</p>`}</fieldset>`;
 }
 
-// The points of the form, or nothing when the fields are locked or the team size changes (the database then sets the default).
-export const poPointsPatch = (v, size) => {
+// A new number of league boards: rebuild the league points row with the default points of that size (enabled fields only).
+export function poLeagueRebuild(form) {
+  const fs = form.querySelector('fieldset.lbp'), sel = form.elements.league_boards;
+  if (!fs || !sel || fs.querySelector('input')?.disabled) return;
+  const lb = +sel.value;
+  fs.outerHTML = poPointsFields({ leagueBoards: lb, bp: R.defaultLeaguePoints(lb) }, '', 'league');
+}
+
+// The points of the form, or nothing when the fields are locked. Playoff points: also nothing when the team size changes (the database then sets the default).
+// League points are always sent when the fields exist: the fields were rebuilt to the new number of league boards.
+export const poPointsPatch = (v, size, kind = 'playoff') => {
+  if (kind === 'league') {
+    if (v.lbp0 == null) return {};
+    const n = v.league_boards != null ? +v.league_boards : size;
+    return { board_points: Array.from({ length: n }, (_, i) => +v['lbp' + i]) };
+  }
   if (v.pbp0 == null || (v.team_size != null && +v.team_size !== size)) return {};
   return { playoff_board_points: Array.from({ length: size }, (_, i) => +v['pbp' + i]) };
 };
@@ -204,9 +221,10 @@ export const poPointsPatch = (v, size) => {
 export async function click(a, el, e) {
   if (a === 'postage') { ui.pr = +el.dataset.r; render(); return; }
   if (a === 'popts') {
-    el.dataset.pts.split(',').forEach((x, i) => { const f = el.form.elements['pbp' + i]; if (f) f.value = x; });
-    const note = el.form.querySelector('[data-pbpnote]');
-    if (note) note.outerHTML = poPointsNote(poPointsOf(el.form));
+    const kind = el.dataset.kind === 'league' ? 'league' : 'playoff', k = PK[kind];
+    el.dataset.pts.split(',').forEach((x, i) => { const f = el.form.elements[k.pre + i]; if (f) f.value = x; });
+    const note = el.form.querySelector(`[${k.attr}]`);
+    if (note) note.outerHTML = poPointsNote(poPointsOf(el.form, kind), kind);
     return;
   }
   if (a === 'poadd') {

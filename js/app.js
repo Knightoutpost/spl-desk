@@ -8,7 +8,7 @@ import { $, esc, ui, pick, captainTeams, nextOpen } from './modules/core.js';
 import { act, reload, until, toastNode, PEND_ACTS, pendN, markPending, leavePend, render, route, boot } from './modules/ui-shell.js';
 import { boardOptions, shapeNote, shapeOf } from './modules/seasons-setup.js';
 import { waitlist } from './modules/entries-seeding.js';
-import { poMatches, poPointsNote, poPointsOf } from './modules/playoffs.js';
+import { poMatches, poPointsNote, poPointsOf, poLeagueRebuild } from './modules/playoffs.js';
 import * as uiShell from './modules/ui-shell.js';
 import * as identityHosts from './modules/identity-hosts.js';
 import * as seasonsSetup from './modules/seasons-setup.js';
@@ -40,8 +40,10 @@ document.addEventListener('change', async e => {
     // A new team size has its own league boards: refresh that select only, so other typed values stay.
     const sel = el.form.querySelector('[name="league_boards"]');
     sel.innerHTML = boardOptions(+el.value, R.defaultLeagueBoards(+el.value));
+    poLeagueRebuild(el.form);
     return;
   }
+  else if (a === 'lbchg') { poLeagueRebuild(el.form); return; }
   else if (a === 'pofmt') {
     // A new format has its own team counts: refresh that select only, so other typed values stay.
     const sel = el.form.querySelector('[name="playoff_teams"]'), sizes = R.playoffSizes(el.value);
@@ -66,6 +68,9 @@ document.addEventListener('input', e => {
   }
   if (sf && sf.querySelector('[data-pbpnote]') && /^pbp\d+$/.test(e.target.name || '')) {
     sf.querySelector('[data-pbpnote]').outerHTML = poPointsNote(poPointsOf(sf));
+  }
+  if (sf && sf.querySelector('[data-lbpnote]') && /^lbp\d+$/.test(e.target.name || '')) {
+    sf.querySelector('[data-lbpnote]').outerHTML = poPointsNote(poPointsOf(sf, 'league'), 'league');
   }
   // Seeding wallets: wallet C/D = purse − wallet A/B, so the two wallets always add up to the purse.
   const wf = e.target.closest?.('form[data-form="seedset"]');
