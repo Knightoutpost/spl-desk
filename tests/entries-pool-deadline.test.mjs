@@ -36,6 +36,8 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
   const mig028 = fs.readFileSync(new URL('../supabase/migrations/028_entries_pool_deadline.sql', import.meta.url), 'utf8');
   ok('db: schema.sql loads cleanly', await err(db, schema) === null);
   ok('db: migration 028 runs twice cleanly (idempotent)', await err(db, mig028) === null);
+  const mig032 = fs.readFileSync(new URL('../supabase/migrations/032_import_optional_email.sql', import.meta.url), 'utf8');
+  ok('db: migration 032 runs after 028 cleanly (idempotent)', await err(db, mig032) === null && await err(db, mig032) === null);
 
   const ORG = 'org@x.com', SH = 'sh@x.com', H = 'abcdef01';
   await db.exec(`insert into hosts (email, permanent) values ('${ORG}', true)`);
@@ -193,6 +195,17 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
     /already entered/.test(await err(db, 'select host_add_entry($1,null,null,null,null,null,false,false,$2,$3)', [sid, H, newExId]) || ''));
   ok('db: host_add_entry refuses conflicting Lichess ID',
     /already registered/.test(await err(db, "select host_add_entry($1,'Dup','dup@x.com','pli_1','dup_cc')", [sid]) || ''));
+  // 032: the email is optional. The player registers later with the same Lichess ID and the account links to the same person.
+  const noEmId = await one("select host_add_entry($1,'No Email','',' NoEm_Li ',null,null,false,false,$2,null)", [sid, H]);
+  ok('db: host_add_entry adds a player without an email (032)',
+    !!noEmId && (await q('select email from person_contacts where person_id=$1', [noEmId])).every(r => r.email == null));
+  ok('db: host_add_entry still refuses an email that is not valid',
+    /valid email/.test(await err(db, "select host_add_entry($1,'Bad Em','bad@','badem_li')", [sid]) || ''));
+  await as('noem@x.com');
+  ok('db: register_me links the account to the player added without an email',
+    await one("select register_me('No Email','noem_li',null)") === noEmId
+    && await one('select email from person_contacts where person_id=$1', [noEmId]) === 'noem@x.com');
+  await as(SH);
 
   await su();
 }

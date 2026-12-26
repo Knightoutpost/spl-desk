@@ -43,8 +43,9 @@ const COLS = {
   lichess: ['lichess', 'lichess id', 'lichess username', 'lichess user'],
   chesscom: ['chess.com', 'chesscom', 'chess.com id', 'chess.com username', 'chesscom id', 'chesscom username'],
   telegram: ['telegram', 'telegram username', 'telegram id'],
-  captain: ['captain', 'captain volunteer', 'volunteer as captain'],
-  host: ['host', 'host volunteer', 'volunteer as host'],
+  // Underscores count as spaces (see key), so captain_volunteered matches "captain volunteered".
+  captain: ['captain', 'captains', 'captain volunteer', 'captains volunteer', 'captain volunteered', 'captains volunteered', 'volunteer as captain', 'volunteered as captain'],
+  host: ['host', 'hosts', 'host volunteer', 'hosts volunteer', 'host volunteered', 'hosts volunteered', 'volunteer as host', 'volunteered as host'],
 };
 export const IMPORT_ORDER = ['name', 'email', 'lichess', 'chesscom', 'telegram', 'captain', 'host'];
 // Underscores count as spaces: a sheet header "Lichess_username" is "lichess username".
@@ -73,7 +74,8 @@ export function readPlayers(rows, known = {}) {
     };
     const e = p.errors;
     if (!p.name) e.push('No name.');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email)) e.push(p.email ? 'Email is not valid.' : 'No email.');
+    // Email is optional: a player without one registers later with the same Lichess ID.
+    if (p.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email)) e.push('Email is not valid.');
     if (!/^[a-z0-9_-]{2,30}$/.test(p.lichess)) e.push(p.lichess ? 'Lichess ID is not valid.' : 'No Lichess ID.');
     if (p.chesscom && !/^[a-z0-9_-]{3,25}$/.test(p.chesscom)) e.push('Chess.com ID is not valid.');
     if (p.telegram && !/^[A-Za-z0-9_]{3,32}$/.test(p.telegram)) e.push('Telegram username is not valid.');

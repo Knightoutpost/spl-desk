@@ -32,6 +32,18 @@ ok('duplicate in file', bad[2].errors.includes('Same email as line 3.') && bad[2
 const kn = readPlayers(parseTable('Name,Email,Lichess\nA,a@x.in,aa\nB,b@x.in,bb'), { emails: new Set(['a@x.in']), lichess: new Set(['bb']) });
 ok('known entrants', kn[0].errors.includes('This email is in the season already.') && kn[1].errors.includes('This Lichess ID is in the season already.'));
 ok('empty', eq(readPlayers([]), []));
+// Google Sheet headers with underscores, no email, placeholder cells
+const gs = readPlayers(parseTable('S.No,Player,Lichess_username,chesscom_username,email\n1, Koustuv Singha,Chesser_Koustuv,Meghnaath009,\n2,Jay,Jaykhopade,-,'));
+ok('underscore headers', gs[0].lichess === 'chesser_koustuv' && gs[0].chesscom === 'meghnaath009' && gs[0].name === 'Koustuv Singha');
+ok('email optional', gs.every(p => !p.errors.length) && gs[0].email === '');
+ok('placeholder cell is empty', gs[1].chesscom === '');
+// Volunteer columns: any of the header spellings; a blank cell is not volunteered; the columns may be missing.
+for (const [c, hh] of [['Captains Volunteered', 'Hosts Volunteered'], ['captains_volunteered', 'hosts_volunteered'], ['captain_volunteered', 'host_volunteered']]) {
+  const v = readPlayers(parseTable(`Player,Lichess_username,${c},${hh}\nA,aa_li,Yes,\nB,bb_li,,yes\nC,cc_li,,`));
+  ok(`volunteer headers ${c} / ${hh}`, v[0].captain && !v[0].host && !v[1].captain && v[1].host && !v[2].captain && !v[2].host && v.every(p => !p.errors.length));
+}
+const nv = readPlayers(parseTable('Player,Lichess_username\nA,aa_li'));
+ok('no volunteer columns', !nv[0].captain && !nv[0].host && !nv[0].errors.length);
 
 // The entries download imports as it is.
 const tsv = entriesTsv([{ name: 'Ravi K', lichess: 'ravik', email: 'r@x.in', telegram: '@rk_1', chesscom: 'ravik_cc', entered_at: '2026-12-01T10:00:00Z', pos: 1, status: 'in', captain_volunteer: true, host_volunteer: false }]);

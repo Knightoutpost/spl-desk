@@ -1600,20 +1600,23 @@ export function demoStore() {
             const cc = String(p.chesscom ?? '').trim().toLowerCase() || null;
             const tg = String(p.telegram ?? '').trim().replace(/^@/, '') || null;
             if (!nm) fail("Enter the player's name.");
-            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) fail('Enter a valid email address.');
+            // Same as host_add_entry() in the database (migration 032): the email is optional.
+            if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) fail('Enter a valid email address, or leave it empty.');
             if (!/^[a-z0-9_-]{2,30}$/.test(li)) fail('Enter a valid Lichess ID.');
             if (cc && !/^[a-z0-9_-]{3,25}$/.test(cc)) fail('Enter a valid Chess.com ID, or leave it empty.');
             if (tg && !/^[A-Za-z0-9_]{3,32}$/.test(tg)) fail('Enter a valid Telegram username, or leave it empty.');
-            const msgs = conflictsOf(em, li, cc);
+            const pl = db.people.find(x => x.lichess === li), pc = cc ? db.people.find(x => x.chesscom === cc) : null;
+            const msgs = em ? conflictsOf(em, li, cc)
+              : pl && pc && pl !== pc ? [`The Chess.com ID "${cc}" is already registered to a different player than the Lichess ID "${li}".`] : [];
             if (msgs.length) fail(msgs.join(' '));
-            pers = db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em)
-              || db.people.find(x => x.lichess === li)
+            pers = (em && db.people.find(x => db.contacts.find(k => k.person_id === x.id)?.email === em))
+              || pl
               || (cc && db.people.find(x => x.chesscom === cc));
             if (!pers) { pers = { id: uid(), name: nm, lichess: li, chesscom: cc }; db.people.push(pers); }
             else Object.assign(pers, { name: nm, lichess: li, chesscom: cc || pers.chesscom || null });
             let k = db.contacts.find(x => x.person_id === pers.id);
             if (!k) { k = { person_id: pers.id }; db.contacts.push(k); }
-            k.email = em; if (tg) k.telegram = tg;
+            if (em) k.email = em; if (tg) k.telegram = tg;
           }
           if (p.captain && p.host) fail('Volunteer as captain or as host, not both. A host cannot be a captain.');
           if (p.captain && personHosts(sid, pers.id)) fail('A host or organizer cannot be a captain.');
