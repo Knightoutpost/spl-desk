@@ -961,16 +961,36 @@ export const safeReserve = (cnt, t, grp, half, bases, addStep = true) => {
   return best < 0 ? Infinity : best;
 };
 
+// Captain charge (migration 037, decided 2026-12-29): base price × market multiplier of the captain's group,
+// rounded half up to the group's bid step. Multiplier = teams × group wallet ÷ base-price total of every player in the group
+// (captains included). No wallet or no base total: the charge is the base price. BigInt keeps JS equal to SQL numeric.
+// Cap (option 1, decided 2026-12-29): with the team's start reserve of that group, the charge is at most
+// group wallet − reserve, rounded down to the bid step, and never below the base price. The start check then holds.
+export const captainCharge = (table, season, c, reserve = null) => {
+  const base = c.base_price || 0, ab = 'AB'.includes(c.pot), w = ab ? season.wallet_ab : season.wallet_cd;
+  const tot = table.filter(r => 'AB'.includes(r.pot) === ab && r.pot).reduce((s, r) => s + (r.base_price || 0), 0);
+  const n = season.n_teams || table.filter(r => r.captain_pick === 'yes').length;
+  if (w == null || !tot || !n) return base;
+  const stp = ab ? BID_STEP.AB : BID_STEP.CD, step = BigInt(stp), num = BigInt(base) * BigInt(n) * BigInt(w), den = BigInt(tot) * step;
+  const market = Number(((2n * num + den) / (2n * den)) * step);
+  if (reserve == null || reserve === Infinity) return market;
+  return Math.max(base, Math.min(market, Math.floor((w - reserve) / stp) * stp));
+};
+
 // Teams at the auction start: one per accepted captain, in captain rank order.
 export const seedTeams = (table, season) => {
   const caps = table.filter(r => r.captain_pick === 'yes');
   const bases = [0, 1, 2, 3].map(i => table.filter(r => r.captain_pick !== 'yes' && r.pot === 'ABCD'[i]).map(r => r.base_price).sort((a, b) => a - b));
   const cnt = caps.map(c => [0, 1, 2, 3].map(i => +(c.pot === 'ABCD'[i])));
   const half = season.team_size / 2, inf = v => v === Infinity ? null : v;
-  return caps.map((c, t) => ({ team: t + 1, person_id: c.person_id, name: c.name, pot: c.pot, base_price: c.base_price,
-    wallet_ab: season.wallet_ab == null ? null : season.wallet_ab - ('AB'.includes(c.pot) ? c.base_price || 0 : 0),
-    wallet_cd: season.wallet_cd == null ? null : season.wallet_cd - ('CD'.includes(c.pot) ? c.base_price || 0 : 0),
-    reserve_ab: inf(safeReserve(cnt, t, 1, half, bases)), reserve_cd: inf(safeReserve(cnt, t, 2, half, bases)) }));
+  return caps.map((c, t) => {
+    const reserve_ab = inf(safeReserve(cnt, t, 1, half, bases)), reserve_cd = inf(safeReserve(cnt, t, 2, half, bases));
+    const charge = captainCharge(table, season, c, 'AB'.includes(c.pot) ? reserve_ab : reserve_cd);
+    return { team: t + 1, person_id: c.person_id, name: c.name, pot: c.pot, base_price: c.base_price,
+      wallet_ab: season.wallet_ab == null ? null : season.wallet_ab - ('AB'.includes(c.pot) ? charge : 0),
+      wallet_cd: season.wallet_cd == null ? null : season.wallet_cd - ('CD'.includes(c.pot) ? charge : 0),
+      reserve_ab, reserve_cd };
+  });
 };
 
 // Start check (§60). season: { n_teams, team_size, entries_closed_at, seed_frozen_at, wallet_ab, wallet_cd };

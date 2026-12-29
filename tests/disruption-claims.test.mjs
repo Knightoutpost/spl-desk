@@ -201,9 +201,11 @@ ok('db: cleared tiebreak has disrupted_by = null', (await tbrow(0)).outcome === 
   const L0 = await st.loadSeason(sea.id);
   const tIds = L0.teams.map(t => t.id);
   const fxId = 'demo-fx-0', mockId = 'demo-fx-m', poId = 'demo-fx-po';
+  // League round dates relative to today, so results stay open (they close at 23:00 IST on day 2).
+  const dayIso = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), day1 = dayIso(-1);
   await st.createFixtures(
     [{ id: fxId, season_id: sea.id, round: 0, slot: 0, home_team: tIds[0], away_team: tIds[1], colour: 1 }],
-    [{ season_id: sea.id, round: 0, day1: '2026-12-20', day2: '2026-12-21', closed: false }]);
+    [{ season_id: sea.id, round: 0, day1, day2: dayIso(1), closed: false }]);
   await st.createFixtures(
     [{ id: mockId, season_id: sea.id, round: -100, slot: 0, home_team: tIds[0], away_team: tIds[1], colour: 1 }],
     [{ season_id: sea.id, round: -100, day1: '2026-12-10', day2: '2026-12-11', closed: false }]);
@@ -223,7 +225,7 @@ ok('db: cleared tiebreak has disrupted_by = null', (await tbrow(0)).outcome === 
     status: 200, ok: true,
     json: async () => ({
       id: 'DmRp1234', variant: 'standard', status: 'mate', winner: 'white',
-      createdAt: Date.UTC(2026, 11, 20, 12, 0), clock: { initial: 600, increment: 5 },
+      createdAt: Date.parse(day1 + 'T06:30:00Z') /* 12:00 IST on day 1 */, clock: { initial: 600, increment: 5 },
       players: {
         white: { user: { name: L0.teams[0].players[3].li, id: L0.teams[0].players[3].li } },
         black: { user: { name: L0.teams[1].players[3].li, id: L0.teams[1].players[3].li } },

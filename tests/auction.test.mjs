@@ -30,8 +30,8 @@ grant usage on schema auth to anon, authenticated;
 grant execute on function auth.jwt() to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
-for (const m of ['016_seeding', '017_auction', '017_auction', '031_auction_host_next', '031_auction_host_next', '034_auction_reserve_recovery_reset', '034_auction_reserve_recovery_reset']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
-ok('migrations 017, 031, 034 run twice', true);
+for (const m of ['016_seeding', '017_auction', '017_auction', '031_auction_host_next', '031_auction_host_next', '034_auction_reserve_recovery_reset', '034_auction_reserve_recovery_reset', '037_captain_market_charge', '037_captain_market_charge']) await db.exec(fs.readFileSync(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8'));
+ok('migrations 017, 031, 034, 037 run twice', true);
 
 // ---- draw order rule: SQL = JS, and the §60 example (A 8, B 11)
 {
@@ -74,7 +74,7 @@ await as(SH);
 await db.query('select seed_save_ratings($1,$2)', [sid, JSON.stringify(Array.from({ length: 48 }, (_, k) => ({ person_id: pid[k + 1], li_rapid: 2200 - k * 15 })))]);
 await db.query('select set_entries($1,false)', [sid]);
 await db.query('select seed_freeze($1,true)', [sid]);
-await db.query('select seed_settings($1,null,$2,6500000,3500000)', [sid, JSON.stringify(R.DEFAULT_BANDS)]);
+await db.query('select seed_settings($1,null,$2,2650000,1350000)', [sid, JSON.stringify(R.DEFAULT_BANDS)]);   // 40L purse, as Season1
 
 // ---- phase 3: teams from captains
 await expectErr('create teams before the start check passes: refused', 'select auction_create_teams($1)', [sid], /start check fails: One captain per team/);
@@ -88,8 +88,23 @@ ok('8 teams, Team A … Team H in captain rank order', teams.map(t => t.name).jo
   && teams.map(t => t.captain_id).join() === CAPS.map(c => pid[c]).join(), teams.map(t => t.name).join());
 const sp0 = await q('select person_id, pot, rating from season_players where season_id=$1', [sid]);
 ok('only the captains are on teams, each with his pot and frozen rating', sp0.length === 8 && sp0.every(x => x.rating === 2200 - (CAPS[teams.findIndex(t => t.captain_id === x.person_id)] - 1) * 15));
-ok('captain in pot A pays his base from the A/B wallet (Team A: 65L − 7L)', num(teams[0].wallet_ab) === 5800000 && num(teams[0].wallet_cd) === 3500000, `${teams[0].wallet_ab} ${teams[0].wallet_cd}`);
-ok('captain in pot D pays from the C/D wallet (Team H: 35L − 1L)', num(teams[7].wallet_cd) === 3400000 && num(teams[7].wallet_ab) === 6500000);
+// Captain charge (037): base × teams × group wallet ÷ group base total, half up to the bid step. A/B total 113L, C/D 49L.
+ok('captain in pot A: market 7L × 8 × 26.5L ÷ 113L = 13.25L, capped at 26.5L − 13.5L reserve = 13L (Team A)', num(teams[0].wallet_ab) === 1350000 && num(teams[0].wallet_cd) === 1350000, `${teams[0].wallet_ab} ${teams[0].wallet_cd}`);
+ok('captain in pot D pays 1L × 8 × 13.5L ÷ 49L = 2.2L from the C/D wallet (Team H)', num(teams[7].wallet_cd) === 1130000 && num(teams[7].wallet_ab) === 2650000, `${teams[7].wallet_ab} ${teams[7].wallet_cd}`);
+{ // Season1 shape: A/B wallet 26.5L, C/D 13.5L, 8 teams; base totals A/B 114L, C/D 42L.
+  const S1 = { n_teams: 8, wallet_ab: 2650000, wallet_cd: 1350000 };
+  const tab = [{ pot: 'A', base_price: 11400000 }, { pot: 'C', base_price: 4200000 }];
+  const ch = (pot, base) => R.captainCharge(tab, S1, { pot, base_price: base });
+  ok('captainCharge Season1: A 5L → 9.25L, B 4L → 7.5L, C 2L → 5.2L', ch('A', 500000) === 925000 && ch('B', 400000) === 750000 && ch('C', 200000) === 520000,
+    [ch('A', 500000), ch('B', 400000), ch('C', 200000)].join());
+  ok('captainCharge cap: A 8L market 15L, reserve 12.5L → 14L', ch('A', 800000) === 1500000 && R.captainCharge(tab, S1, { pot: 'A', base_price: 800000 }, 1250000) === 1400000);
+  ok('captainCharge cap never goes below the base price', R.captainCharge(tab, S1, { pot: 'A', base_price: 800000 }, 2500000) === 800000);
+  ok('captainCharge with no wallet = base price', R.captainCharge(tab, { n_teams: 8, wallet_ab: null }, { pot: 'A', base_price: 500000 }) === 500000);
+  const sq = await q("select seed_captain_charge($1,'A',500000)::bigint a, seed_captain_charge($1,'D',100000)::bigint d", [sid]);
+  ok('seed_captain_charge: A 5L × 8 × 26.5L ÷ 113L = 9.5L, D 1L → 2.2L', num(sq[0].a) === 950000
+    && num(sq[0].d) === 220000
+    && num(await one("select seed_captain_charge($1,'A',700000,1350000)", [sid])) === 1300000, `${sq[0].a} ${sq[0].d}`);
+}
 ok('40 lots in the pool, no captain among them', await one('select count(*)::int from auction_players where season_id=$1', [sid]) === 40
   && await one('select count(*)::int from auction_players ap join teams t on t.captain_id = ap.person_id where ap.season_id=$1', [sid]) === 0);
 const A0 = (await q('select * from auctions where season_id=$1', [sid]))[0];
