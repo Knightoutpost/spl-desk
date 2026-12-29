@@ -386,12 +386,16 @@ export function seedTableHtml(host) {
   <p class="note">P = provisional (Lichess flag; Chess.com rating deviation 110 or more). Base price in lakh: 8L = 8,00,000. S = top Pot A tier.</p>`;
 }
 
+// Captain charge = season wallet − team wallet of the captain's group (seed_teams, migration 037).
+const chargeOf = t => { const s = LG?.season || {}, ab = 'AB'.includes(t.pot), w = ab ? s.walletAb : s.walletCd, tw = ab ? t.wallet_ab : t.wallet_cd;
+  return w == null || tw == null ? null : w - tw; };
+
 export function seedTeamsHtml() {
   if (!SD.teams.length) return '<p class="note">No captain has accepted yet. A team exists for each accepted captain.</p>';
   const cell = (w, r) => { const bad = w != null && (r == null || w < r); return `<td${bad ? ' class="neg"' : ''}>${lakh(w)}</td><td>${r == null ? 'none' : lakh(r)}</td>`; };
-  return `<div class="scroll"><table class="tg"><thead><tr><th>Team</th><th>Captain</th><th>Pot</th><th>Base</th><th>Wallet A/B</th><th>Reserve A/B</th><th>Wallet C/D</th><th>Reserve C/D</th></tr></thead><tbody>${SD.teams.map(t =>
-    `<tr><td>${t.team}</td><td>${esc(t.name)}</td><td>${esc(t.pot)}</td><td>${lakh(t.base_price)}</td>${cell(t.wallet_ab, t.reserve_ab)}${cell(t.wallet_cd, t.reserve_cd)}</tr>`).join('')}</tbody></table></div>
-  <p class="note">Wallets are after the captain's base price. Reserve = the money the team must keep for its open slots at the start (the max bid rule). Red = the wallet is below the reserve.</p>`;
+  return `<div class="scroll"><table class="tg"><thead><tr><th>Team</th><th>Captain</th><th>Pot</th><th>Base</th><th>Charge</th><th>Wallet A/B</th><th>Reserve A/B</th><th>Wallet C/D</th><th>Reserve C/D</th></tr></thead><tbody>${SD.teams.map(t =>
+    `<tr><td>${t.team}</td><td>${esc(t.name)}</td><td>${esc(t.pot)}</td><td>${lakh(t.base_price)}</td><td>${lakh(chargeOf(t))}</td>${cell(t.wallet_ab, t.reserve_ab)}${cell(t.wallet_cd, t.reserve_cd)}</tr>`).join('')}</tbody></table></div>
+  <p class="note">Charge = the captain's base price × the market multiplier of his group (teams × group wallet ÷ base-price total of the group), rounded to a bid step, and capped so the wallet still covers the start reserve (never below his base price). It comes out of his group's wallet. Reserve = the money the team must keep for its open slots at the start (the max bid rule). Red = the wallet is below the reserve.</p>`;
 }
 
 export function seedCheckHtml() {
@@ -419,7 +423,7 @@ export function captainCard() {
   if (!LG) return '';
   const r = LG.season.status === 'setup' ? SD.table.find(x => x.is_me) : null, s = LG.season;
   if (!r || !['asked', 'yes'].includes(r.captain_pick)) return '';
-  const info = `Your rank is ${r.rank}, pot ${r.pot}, base price ${lakh(r.base_price)}. A captain's base price comes out of his wallet.`;
+  const info = `Your rank is ${r.rank}, pot ${r.pot}, base price ${lakh(r.base_price)}. A captain pays his base price × the market multiplier of his group, out of that group's wallet.`;
   if (r.captain_pick === 'asked') return `<div class="card entry"><h3>You are asked to captain ${esc(s.name)}</h3><p class="sub">${esc(info)}</p>
     <div class="row"><button data-act="capyes">Accept</button><button class="ghost" data-act="capno">Decline</button></div></div>`;
   return `<div class="card entry"><h3>You are a captain of ${esc(s.name)}</h3><p class="sub">${esc(info)} You can still decline until the teams are set.</p>

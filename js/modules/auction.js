@@ -9,7 +9,7 @@ import { lakh, seedLocked, potPill } from './entries-seeding.js';
 export const AUCTION = [
   'One lot is one player. Captains are not lots.',
   'Each team has two wallets: one for pots A/B and one for pots C/D. The hosts set both wallets.',
-  'The base price of a captain comes out of the wallet of his group.',
+  'A captain costs his base price × the market multiplier of his group, rounded to a bid step. Multiplier = teams × group wallet ÷ the base-price total of every player in the group. The charge is capped so the team can still fill its open slots, and is never below his base price. It comes out of the wallet of his group.',
   'Rank, pot and base price follow the true rating on the Lichess rapid scale: Lichess rapid; else Chess.com rapid, Lichess blitz or Chess.com blitz plus a measured offset. A rating that is not provisional comes first. A host can override a rating with a public reason.',
   'A team is half A/B players and half C/D players, with at least 1 player of each pot.',
   'Lots come in batches of 5: A/B first, then C/D. Inside a group, the pot with the larger share left comes first.',
@@ -306,7 +306,7 @@ export function auBoard() {
     let n = 0;
     const lines = [...ab.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - ab.length) }, () => open(++n, 'A/B')),
       ...cd.map(p => row(++n, p)), ...Array.from({ length: Math.max(0, half - cd.length) }, () => open(++n, 'C/D'))];
-    const spent = purse ? purse - t.wallet_ab - t.wallet_cd : t.players.reduce((s, p) => s + (+p.price || 0), 0);   // includes the captain's base price
+    const spent = purse ? purse - t.wallet_ab - t.wallet_cd : t.players.reduce((s, p) => s + (+p.price || 0), 0);   // includes the captain charge
     return `<div class="tc tc-${teamColorIdx(t.team_id, teamIds)}${mine.has(t.team_id) ? ' mine' : ''}${t.team_id === lead ? ' lead' : ''}"><div class="th"><b>${esc(t.name)}</b><small>${t.team_id === lead ? 'Leading · ' : ''}${t.players.length}/${half * 2}</small></div>
       <ol>${lines.join('')}</ol><div class="tf"><span>Spent <b>${lakh(spent)}</b></span><span>Left A/B <b>${lakh(t.wallet_ab)}</b> · C/D <b>${lakh(t.wallet_cd)}</b></span></div></div>`;
   };
