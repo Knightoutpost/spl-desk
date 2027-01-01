@@ -2,7 +2,7 @@
 import * as R from '../rules.js';
 import { sanitizeHtml, isHtmlRules } from '../sanitize.js';
 import { guideHtml } from '../guide.js';
-import { store, me, seasons, LG, S, hosts, AU, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setAU } from './state.js';
+import { store, me, seasons, LG, S, hosts, AU, noAuction, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setAU } from './state.js';
 import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural, teamDot, rankBadge } from './core.js';
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
@@ -13,10 +13,10 @@ import { resFor, vTeam, whiteBoards, legsText, coverageRule, vBoards } from './l
 import { vTable, vPlayers } from './results-standings.js';
 import { vPlayoffs, playoffRules } from './playoffs.js';
 
-// While a save runs: buttons are disabled, #app is aria-busy and the Save changes button says "Saving...".
+// While a save runs: buttons and the player checkboxes (each one saves at once) are disabled, #app is aria-busy and the Save changes button says "Saving...".
 export function busyState(on) {
   $('#app').setAttribute('aria-busy', on);
-  for (const b of document.querySelectorAll('button[data-act]:not([data-act="toastx"])')) b.disabled = on;
+  for (const b of document.querySelectorAll('button[data-act]:not([data-act="toastx"]), input[data-act="enttoggle"]')) b.disabled = on;
   const sv = $('#pendbar [data-act="psave"]');
   if (sv && on) sv.textContent = 'Saving…';
 }
@@ -34,43 +34,68 @@ export async function act(fn, okMsg) {
   render(fk);
 }
 
-export async function reload() {
+// Season loads run one at a time, so a slow load can never overwrite a newer one. A call during a load starts one more
+// pass after it, and every caller waits for the last pass. reload(slug) opens another season: ui.slug, LG and the data
+// that belongs to it change together, and only when that season has loaded. After a failure the old season stays.
+let wantSlug = null, again = false, running = null;
+export const switching = () => (wantSlug ? running : null);
+export function reload(slug = '') {
+  if (slug) wantSlug = slug;
+  again = true;
+  running ||= loadPasses();
+  return running;
+}
+async function loadPasses() {
+  try {
+    do {
+      again = false;
+      try { await loadPass(); } catch (e) { if (!again) throw e; }
+    } while (again);
+  } catch (e) {
+    if (LG) ui.slug = LG.season.slug;
+    throw e;
+  } finally { running = null; wantSlug = null; }
+}
+
+// Shows season L (null = none). What belongs to another season goes at the same moment.
+function setSeason(L) {
+  if (!L || LG?.season.id !== L.season.id) {
+    ui.r = -1; ui.draft = {};
+    ui.rc = null; ui.rcDone = false; ui.impRows = null; ui.bpVals = null; ui.bpWarn = null; ui.seedMsg = ''; ui.ratingMsg = '';
+    setEN({});
+    setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
+    setVV({});
+    setAU(noAuction());
+  }
+  ui.slug = L?.season.slug || '';
+  setLG(L);
+  if (!L) setS(null);
+}
+
+async function loadPass() {
   if (!me) {
-    if (ui.slug) ui.wantedSlug = ui.slug;
+    if (wantSlug || ui.slug) ui.wantedSlug = wantSlug || ui.slug;
     setSeasons([]);
-    ui.slug = '';
-    setLG(null);
-    setS(null);
-    setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
-    setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
-    setVV({});
-    setAU({ st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null });
+    setSeason(null);
     return;
   }
-  setSeasons(await store.listSeasons());
-  const targetSlug = ui.slug || ui.wantedSlug || '';
+  const list = await store.listSeasons();
+  if (again) return;
+  setSeasons(list);
+  const targetSlug = wantSlug || ui.slug || ui.wantedSlug || '';
   if (ui.wantedSlug) ui.wantedSlug = '';
-  let s = seasons.find(x => x.slug === targetSlug) || seasons.find(x => x.status === 'active') || seasons[0];
+  const s = seasons.find(x => x.slug === targetSlug) || seasons.find(x => x.status === 'active') || seasons[0];
   if (!s) {
-    ui.slug = '';
-    setLG(null);
-    setS(null);
-    setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
-    setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
-    setVV({});
-    setAU({ st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null });
-    if (me) me.isAdmin = !!me.allSeasons;
+    setSeason(null);
+    me.isAdmin = !!me.allSeasons;
     return;
   }
-  if (LG?.season.id !== s.id) { ui.r = -1; ui.draft = {}; }
-  ui.slug = s.slug;
-  setLG(await store.loadSeason(s.id));
+  const L = await store.loadSeason(s.id);
+  if (again) return;
+  setSeason(L);
   setLoadedAt(Date.now());
   // Organizers (hosts.permanent) are hosts of every season; a season host only of his own season.
   if (me) me.isAdmin = !!me.allSeasons || (me.hostSeasons || []).includes(LG.season.id);
-  await loadEntries();
-  if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else setAU({ ...AU, st: null, sig: '' });
-  await loadVice();
   if (ui.t >= LG.teams.length) ui.t = 0;
   // An upcoming season opens on its open mock round; otherwise on the league round in progress.
   if (ui.r < 0) {
@@ -81,6 +106,11 @@ export async function reload() {
   if (ui.mock && !hasMock()) { ui.mock = false; ui.r = -1; }
   pick();
   if (ui.r < 0 || ui.r >= S.fixtures.length) ui.r = S.fixtures.length ? firstOpen() : 0;
+  await loadEntries();
+  if (again) return;
+  if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else setAU({ ...AU, st: null, sig: '' });
+  if (again) return;
+  await loadVice();
 }
 
 // ------------------------------------------------------------------ header
@@ -797,10 +827,12 @@ export function parseHash() {
   return { slug: decodeURIComponent(slug), view: VIEWS[view] ? view : 'home', sel: R.parseSel(q) };
 }
 
+let routeNo = 0;
 export async function route() {
   // A second Back while the discard dialog is open would stack a second dialog. One question at a time.
   if (document.querySelector('dialog[open]')) return;
-  const h = parseHash(), changed = h.slug && h.slug !== ui.slug;
+  // changed = not the season that is loaded, or that is loading now.
+  const h = parseHash(), changed = h.slug && h.slug !== ((switching() && wantSlug) || LG?.season.slug), no = ++routeNo;
   // Another season: its controls differ, so unsaved changes of this season are saved or dropped first.
   if (changed && !await leavePend()) { history.replaceState(null, '', `#/${encodeURIComponent(ui.slug)}/${ui.view}`); return; }
   const newView = h.view !== ui.view;
@@ -809,11 +841,12 @@ export async function route() {
   ui.view = h.view;
   ui.reg = false;   // Any tab closes the register form. A signed-in person without a player record still sees it (render).
   if (h.view !== 'rules') { ui.editRules = false; ui.rulesDraft = null; }
-  if (h.slug) ui.slug = h.slug;
-  if (changed) { try { await reload(); } catch (e) { say(e.message, true); } }
+  try { await (changed ? reload(h.slug) : switching()); }
+  catch (e) { say(e.message, true); h.sel = R.parseSel(''); }   // the old season stays: a round or team of the other one does not apply
+  if (no !== routeNo) return;   // a newer route() draws the screen
   // Before auctionLoad: it fetches the log only when the Log tab is the open tab.
   if (h.sel.tab) ui.atab = h.sel.tab;
-  if (newView && ui.view === 'auction' && LG) { try { await auctionLoad(); } catch (e) { say(e.message, true); } }
+  if (newView && ui.view === 'auction' && LG) { try { await auctionLoad(); } catch (e) { say(e.message, true); } if (no !== routeNo) return; }
   pick();
   // My team games opens on the person's own team; a captain sees the next round that needs a lineup.
   if (ui.view === 'team' && newView && S && me) {
@@ -838,8 +871,7 @@ export async function boot() {
     setMe(await store.me());
     await finishRegistration();
     setHosts(me?.allSeasons || me?.hostSeasons?.length ? await store.listHosts().catch(() => []) : []);
-    ui.slug = parseHash().slug || ui.slug;
-    await reload();
+    await reload(parseHash().slug);
   } catch (e) { say(e.message, true); }
   await route();
   booted = true;

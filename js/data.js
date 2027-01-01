@@ -236,7 +236,7 @@ export async function supabaseStore(url, key) {
       ok(await sb.auth.updateUser({ password: String(password) }));
     },
     async signOut() { await sb.auth.signOut(); },
-    onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'PASSWORD_RECOVERY') cb(ev); }); },
+    onAuth(cb) { sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'PASSWORD_RECOVERY') cb(ev, session?.user?.email); }); },
     async listSeasons() {
       return ok(await sb.from('seasons').select('*').order('created_at', { ascending: false }));
     },
@@ -1008,6 +1008,8 @@ export function demoStore() {
       const dflt = { team_size: 6, legs: 1, league_boards: 4 };
       const shape = ['n_teams', 'team_size', 'legs', 'league_boards'].some(k => k in patch && (patch[k] ?? null) !== (s0[k] ?? dflt[k] ?? null));
       if (shape && s0.status !== 'setup') fail('The number of teams, the players per team, the league boards and the league legs are fixed once the season starts.');
+      if (['n_teams', 'team_size'].some(k => k in patch && (patch[k] ?? null) !== (s0[k] ?? dflt[k] ?? null)) && db.auctions.some(x => x.season_id === id))
+        fail('The number of teams and the players per team are fixed while the auction teams exist. Undo the teams or reset the auction first.');
       if ('board_points' in patch && JSON.stringify(patch.board_points) !== JSON.stringify(s0.board_points) && s0.status !== 'setup') fail('The season has started, so the league board points are fixed.');
       if ('scoring_mode' in patch && patch.scoring_mode !== (s0.scoring_mode || 'board') && s0.status !== 'setup') fail('The season has started, so the scoring mode is fixed.');
       const next = { ...s0, ...patch };
@@ -1425,6 +1427,7 @@ export function demoStore() {
     async setEntries(sid, open) {
       const s = entryHost(sid);
       if (open) {
+        if (s.seed_frozen_at) fail('The ratings are frozen. Unfreeze them first (with a reason).');
         if (db.season_players.some(x => x.season_id === sid)) fail('The teams are set. Entries cannot open again.');
         if (s.n_teams == null) fail('Set the planned number of teams first.');
         s.entries_open = true; s.entries_closed_at = null;
@@ -1613,9 +1616,13 @@ export function demoStore() {
         async setEntriesDeadline(sid, closeAt, open = false) {
           const s = seedHost(sid);
           const iso = closeAt ? new Date(closeAt).toISOString() : null;
+          // A future closing date on closed entries reopens them: refused while the ratings are frozen.
+          if (iso && new Date(iso).getTime() > Date.now() && s.seed_frozen_at && (open || R.entriesClosed(s))) fail('The ratings are frozen. Unfreeze them first (with a reason).');
           if (iso && new Date(iso).getTime() > Date.now() && (open || s.entries_closed_at)) {
             if (s.n_teams == null) fail('Set the planned number of teams first.');
             s.entries_open = true; s.entries_closed_at = null;
+          } else if (!iso && s.entries_close_at && new Date(s.entries_close_at).getTime() <= Date.now()) {
+            s.entries_open = false; s.entries_closed_at ||= s.entries_close_at;
           }
           s.entries_close_at = iso;
           note(sid, null, 'deadline', iso ? `Registration closing date set to ${new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} IST.` : 'Registration closing date cleared.');

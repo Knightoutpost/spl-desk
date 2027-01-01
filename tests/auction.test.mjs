@@ -123,6 +123,10 @@ ok('undo teams: no teams, no auction, seeding open, logged', await one('select c
   && (await q("select 1 from seed_log where season_id=$1 and action='teams' and reason like 'wrong captain%'", [sid])).length === 1);
 await as(SH); await db.query('select auction_create_teams($1)', [sid]);
 const T = await q('select t.id, t.captain_id, a.idx from teams t join auction_teams a on a.team_id = t.id where t.season_id=$1 order by a.idx', [sid]);
+await as(ORG);
+await expectErr('the number of teams is fixed while the auction teams exist', 'update seasons set n_teams=9 where id=$1', [sid], /auction teams exist/);
+await expectErr('so are the players per team', 'update seasons set team_size=4 where id=$1', [sid], /auction teams exist/);
+await as(SH);
 const capEm = Object.fromEntries(T.map(t => [t.id, emOf[t.captain_id]]));
 await as(ORG); await expectErr('the season cannot start before the auction is done', "update seasons set status='active' where id=$1", [sid], /Finish the auction/);
 

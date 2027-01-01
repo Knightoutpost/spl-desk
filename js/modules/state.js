@@ -10,7 +10,10 @@ export let SD = { table: [], teams: [], check: [], offsets: null, log: [] };
 // Vice-captain volunteering (migration 018, IH-4). VV = volunteers by team id, for the teams this person may see.
 export let VV = {};
 // AU = the auction state of the loaded season (null = no teams yet), offset = server clock minus local clock, log = auction_log rows, check = Check draw result.
-export let AU = { st: null, sid: null, sig: '', offset: 0, log: [], logV: -1, check: null };
+// fail = the last load failed (with st = null the state is unknown, not "no teams yet"). drawn = the sig the screen shows.
+// settle = the auction ended and the season (its teams) still has to be loaded again.
+export const noAuction = () => ({ st: null, sid: null, sig: '', drawn: null, offset: 0, log: [], logV: -1, check: null, fail: false, settle: false });
+export let AU = noAuction();
 
 // Other modules read these as live imports and change them only through the setters (an import cannot be assigned).
 export const setStore = x => (store = x);
