@@ -1,0 +1,175 @@
+/* Graphical 16:9 Chess Player Profile Slide (shared by board.html detail dialog and profiles.html deck). */
+.pp-slide {
+  --pp-bg: var(--bg, #0a1d1b);
+  --pp-card: var(--raise, #132d28);
+  --pp-subcard: var(--bg, #0a1d1b);
+  --pp-line: var(--line, #2a554c);
+  --pp-ink: var(--ink, #f4ecd8);
+  --pp-mute: var(--mute, #a8c3b8);
+  --pp-accent: #60a5fa;
+  --pp-mint: var(--mint, #5eead4);
+  --pp-brass: var(--brass, #f5c869);
+  --pp-lilac: var(--lilac, #c4b5fd);
+  --pp-coral: var(--coral, #ff8a66);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--pp-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pp-line);
+  flex-wrap: wrap;
+}
+
+.pp-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pp-crest { width: 40px; height: 40px; flex-shrink: 0; }
+.pp-arch { font-size: 1.35rem; font-weight: 800; line-height: 1.1; margin: 0; color: var(--pp-ink); }
+.pp-sub { font-size: 11.5px; color: var(--pp-mute); margin-top: 2px; }
+.pp-sub strong { color: var(--pp-ink); }
+
+.pp-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 999px;
+  background: var(--pp-card); border: 1px solid var(--pp-line);
+  font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.pp-pill i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+.pp-prov-banner {
+  background: color-mix(in oklab, var(--pp-brass) 14%, var(--pp-card));
+  border: 1px solid color-mix(in oklab, var(--pp-brass) 55%, var(--pp-line));
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--pp-ink);
+}
+.pp-prov-banner strong { color: var(--pp-brass); }
+
+.pp-canvas {
+  display: grid;
+  grid-template-columns: 1fr 1.38fr 1.22fr;
+  gap: 10px;
+  align-items: stretch;
+}
+@media (max-width: 920px) {
+  .pp-canvas { grid-template-columns: 1fr 1fr; }
+  .pp-col:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .pp-canvas { grid-template-columns: 1fr; }
+}
+
+.pp-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pp-tile {
+  background: var(--pp-card);
+  border: 1px solid var(--pp-line);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.pp-grow { flex: 1; }
+
+.pp-thead { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.pp-ttitle { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.pp-badge {
+  font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+  background: var(--pp-subcard); border: 1px solid var(--pp-line); white-space: nowrap;
+}
+.pp-badge.accent { color: var(--pp-accent); }
+.pp-badge.good { color: var(--pp-mint); }
+
+.pp-copy { font-size: 11px; color: var(--pp-mute); line-height: 1.42; }
+.pp-copy strong { color: var(--pp-ink); }
+
+.pp-radar-wrap { display: flex; align-items: center; justify-content: center; flex: 1; }
+.pp-radar { width: 100%; max-width: 230px; height: 192px; display: block; }
+.pp-eg-svg { width: 100%; height: 66px; display: block; }
+
+.pp-spectrum {
+  position: relative; height: 8px; border-radius: 4px; margin-top: 2px;
+  background: linear-gradient(90deg, var(--pp-accent) 0%, var(--pp-lilac) 50%, var(--pp-coral) 100%);
+}
+.pp-pin {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 13px; height: 13px; border-radius: 50%;
+  background: var(--pp-ink); border: 2.5px solid var(--pp-card);
+  box-shadow: 0 0 0 1.2px var(--pp-ink);
+}
+.pp-spec-lbls { display: flex; justify-content: space-between; font-size: 10px; color: var(--pp-mute); font-weight: 600; }
+
+.pp-stat-pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.pp-chip { background: var(--pp-subcard); border-radius: 5px; padding: 5px 8px; min-width: 0; }
+.pp-chip .k { display: block; font-size: 9.5px; color: var(--pp-mute); }
+.pp-chip .v { font-size: 11.5px; font-weight: 700; color: var(--pp-ink); }
+
+.pp-dna-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; flex: 1; }
+@media (max-width: 480px) { .pp-dna-grid { grid-template-columns: 1fr; } }
+
+.pp-segbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.pp-seg { height: 100%; border-radius: 2px; }
+.pp-legend { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 10px; color: var(--pp-mute); }
+.pp-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.pp-legend i { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
+
+.pp-wing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 480px) { .pp-wing-grid { grid-template-columns: 1fr; } }
+.pp-gcol { display: flex; flex-direction: column; gap: 3px; }
+.pp-gtop { display: flex; justify-content: space-between; font-size: 10.5px; gap: 4px; }
+.pp-gbg { height: 6px; border-radius: 3px; background: var(--pp-subcard); overflow: hidden; }
+.pp-gfill { height: 100%; border-radius: 3px; }
+
+.pp-op-head { display: flex; justify-content: space-between; align-items: center; padding: 0 2px; }
+.pp-op-head h4 { font-size: 13px; font-weight: 800; margin: 0; }
+.pp-op-head span { font-size: 10.5px; color: var(--pp-mute); }
+.pp-op-stack { display: flex; flex-direction: column; gap: 8px; flex: 1; justify-content: space-between; }
+
+.pp-op-row {
+  background: var(--pp-card); border: 1px solid var(--pp-line); border-radius: 8px;
+  padding: 9px 10px; display: grid; grid-template-columns: 68px 1fr; gap: 10px; align-items: center; flex: 1;
+}
+.pp-board { width: 68px; height: 68px; border-radius: 5px; overflow: hidden; border: 1px solid var(--pp-line); display: block; flex-shrink: 0; }
+.pp-op-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pp-op-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.pp-side { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; }
+.pp-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.2px solid var(--pp-line); display: inline-block; }
+.pp-dot.w { background: #f8fafc; border-color: #94a3b8; }
+.pp-dot.b { background: #0f172a; border-color: #64748b; }
+.pp-moves { font-size: 10px; color: var(--pp-mute); }
+.pp-op-name { font-size: 12.5px; font-weight: 700; line-height: 1.15; }
+.pp-op-desc { font-size: 10.5px; color: var(--pp-mute); line-height: 1.32; }
+.pp-share { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.pp-share-bg { flex: 1; height: 5px; border-radius: 3px; background: var(--pp-subcard); overflow: hidden; }
+.pp-share-fill { height: 100%; border-radius: 3px; }
+.pp-share-pct { font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+
+/* Wide modal override on board.html when displaying a graphical player profile */
+dialog.wide-profile {
+  width: min(72rem, calc(100vw - 2rem));
+  max-height: 92vh;
+}
+dialog.wide-profile .facts {
+  margin: .35rem 0 .75rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Automatic on-the-block profile inside liveboard #stage (desk mode) */
+.stage-profile {
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
+.tv .stage-profile { display: none; }

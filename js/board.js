@@ -52,7 +52,7 @@ export function mountBoard(root, { store, params, win = window }) {
   const $ = id => root.querySelector('#' + id);
   const html = new Map();
   const ui = { q: { sort: 'lot', dir: -1, text: '', team: '', pot: '' }, open: null };
-  let sid = null, M = null, stats = new Map(), statsFor = null, tickTimer = null, momentTimer = null, idleTimer = null, wake = null, prev = null, said = '', live = null;
+  let sid = null, M = null, stats = new Map(), statsFor = null, profiles = new Map(), profilesFor = null, tickTimer = null, momentTimer = null, idleTimer = null, wake = null, prev = null, said = '', live = null;
 
   // Writes a region only when its content changes, and keeps the keyboard focus on the same control.
   const put = (id, s) => {
@@ -86,6 +86,31 @@ export function mountBoard(root, { store, params, win = window }) {
     } catch { /* no stats: the panel stays hidden */ }
   }
 
+  // Graphical player profiles load once per season (desk mode only): Supabase player_profiles first, local JSON fallback.
+  async function loadProfiles(d) {
+    const slug = d.season?.slug;
+    if (tv || profilesFor === d.season.id) return;
+    profilesFor = d.season.id; profiles = new Map();
+    const ids = [...new Set([...d.sales, ...d.unsold, ...d.teams.flatMap(t => t.players)].map(x => x.person_id).concat(d.lot?.person_id || []))];
+    try {
+      if (store.playerProfiles && ids.length) {
+        const rows = await store.playerProfiles(ids);
+        if (rows?.length) {
+          profiles = new Map(rows.map(r => [r.person_id, r.profile]));
+          if (live && M) draw();
+          return;
+        }
+      }
+      if (slug && typeof win.fetch === 'function') {
+        const r = await win.fetch(`data/${encodeURIComponent(slug)}-profiles.json`);
+        if (!r?.ok) return;
+        const j = await r.json();
+        profiles = new Map(Object.entries(j?.profiles || {}));
+        if (live && M) draw();
+      }
+    } catch { /* no profiles available for this season */ }
+  }
+
   function draw() {
     const d = M.d, root_ = doc.documentElement;
     for (const s of ['ready', 'bidding', 'between', 'unsold', 'pick', 'paused', 'done']) root_.classList.toggle('st-' + s, M.state === s);
@@ -94,8 +119,8 @@ export function mountBoard(root, { store, params, win = window }) {
     root_.classList.toggle('big', M.half * 2 > 6);
     root.style.setProperty('--cols', d.teams.length > 6 ? Math.ceil(d.teams.length / 2) : d.teams.length || 1);
     root.style.setProperty('--squad', M.half * 2);
-    put('hdr', V.header(M) + (tv ? '' : `<a class="tvlink" href="?${esc(new win.URLSearchParams({ season: d.season.slug, mode: 'tv', ...(params.get('demo') ? { demo: params.get('demo') } : {}) }).toString())}">TV view</a>`));
-    put('stage', M.state === 'done' ? '' : V.stage(M, d.lot && stats.get(d.lot.person_id)));
+    put('hdr', V.header(M) + (tv ? '' : `<a class="proflink" href="profiles.html?season=${esc(encodeURIComponent(d.season.slug))}">Player profiles</a><a class="tvlink" href="?${esc(new win.URLSearchParams({ season: d.season.slug, mode: 'tv', ...(params.get('demo') ? { demo: params.get('demo') } : {}) }).toString())}">TV view</a>`));
+    put('stage', M.state === 'done' ? '' : V.stage(M, d.lot && stats.get(d.lot.person_id), !tv && d.lot ? profiles.get(d.lot.person_id) : null));
     put('chart', M.state === 'done' || M.state === 'ready' ? '' : V.chart(M));
     put('feed', M.state === 'done' ? '' : V.feed(M, !tv ? 8 : M.state === 'pick' ? 9 : d.teams.length > 6 ? 4 : 5));
     put('buys', V.topBuys(M, M.state === 'done' ? 8 : 5));
@@ -110,12 +135,19 @@ export function mountBoard(root, { store, params, win = window }) {
       }
       put('spend', V.spend(M));
       put('table', V.salesTable(M, ui.q));
-      if (ui.open && $('detail').open) put('detail-body', detail(ui.open));
+      if (ui.open && $('detail').open) paintDetail();
     }
     tick();
   }
 
-  const detail = o => (o.team ? V.teamDetail(M, o.team) : V.playerDetail(M, o.player, stats.get(o.player)));
+  const detail = o => (o.team ? V.teamDetail(M, o.team) : V.playerDetail(M, o.player, stats.get(o.player), profiles.get(o.player)));
+  function paintDetail() {
+    if (!ui.open) return;
+    const s = detail(ui.open);
+    if (!s) return;
+    put('detail-body', s);
+    $('detail').classList.toggle('wide-profile', Boolean(ui.open.player && (profiles.has(ui.open.player) || stats.has(ui.open.player))));
+  }
 
   function showMoment(ev) {
     const el = $('moment');
@@ -154,6 +186,7 @@ export function mountBoard(root, { store, params, win = window }) {
     if (ev) showMoment(ev);
     speak();
     loadStats(s.data);
+    loadProfiles(s.data);
   }
 
   // "Reconnecting", with the age of the data, when a request fails or Realtime is down.
@@ -186,7 +219,8 @@ export function mountBoard(root, { store, params, win = window }) {
   function openDetail(o) {
     const s = detail(o);
     if (!s) return;
-    ui.open = o; html.delete('detail-body'); put('detail-body', s);
+    ui.open = o; html.delete('detail-body');
+    paintDetail();
     const dlg = $('detail');
     if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.open = true; }
   }
