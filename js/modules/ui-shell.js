@@ -9,6 +9,7 @@ import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
 import { loadEntries, entriesCard, benchCard, captainCard } from './entries-seeding.js';
 import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auOpen, auPill } from './auction.js';
 import { statusNote, restsNote, penaltyText, vFixtures, vMock, slotTimes } from './fixtures-rounds.js';
+import { statsLoad } from './player-stats.js';
 import { resFor, vTeam, whiteBoards, legsText, coverageRule, vBoards } from './lineups-jokers.js';
 import { vTable, vPlayers } from './results-standings.js';
 import { vPlayoffs, playoffRules } from './playoffs.js';
@@ -111,6 +112,7 @@ async function loadPass() {
   if (LG.season.status === 'setup' || ui.view === 'auction') await auctionLoad().catch(() => {}); else setAU({ ...AU, st: null, sig: '' });
   if (again) return;
   await loadVice();
+  statsLoad();   // not awaited: stats never hold up the screen or a bid
 }
 
 // ------------------------------------------------------------------ header

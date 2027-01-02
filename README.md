@@ -184,6 +184,14 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 - The teams and players of a season with an auction change only through the auction. After the auction they cannot be deleted (a roster import is refused); renames and replacements still work. The season starts only after the auction is done.
 - Screens refresh through Realtime on the `auctions` row, plus a poll: 2 s for captains and hosts, 5 s for others. The demo runs the same auction in the browser (key `spl-desk-demo-v13`).
 
+## Player stats (migration 040)
+
+- **Setup → Seeding → Fetch player stats** (hosts): the host's browser reads the public Lichess and Chess.com APIs for every entrant and saves each player as it finishes. It skips players fetched in the last 24 hours (**Fetch again** reads them all) and can be stopped. Leave the tab open while it runs.
+- Games: the 500 most recent rated rapid and blitz standard games per player across both sites (Chess.com: at most the newest 36 monthly archives). Requests to one site go one at a time; after a 429 the app waits 60 s and tries once more.
+- Bidders see a card under the bid box on **More → Auction → Lot**: ratings, last 10 results, record, up to 4 tags, last 5 games and **All stats**. The same card opens from a player's name on the Teams and Pots tabs. The app loads the stats once per season, so reload the page to see a later fetch.
+- The definitions of every number are at the top of `js/chess-stats.js`. A tag needs at least 20 games in that phase, 30 games for a whole-record tag, or 10 games with opposite-side castling.
+- Server: run `supabase/migrations/040_player_stats.sql` in the SQL editor. Until then the app works as before. The demo makes up stats (`sampleStats`).
+
 ## Start a season
 
 1. Sign in with a host email. The sign-in link arrives by email.
@@ -198,6 +206,16 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 8. After each round: **Fixtures → Close Round N**.
 9. After the last round and the bonus places: **Complete season**.
 
+## Auction board (the big screen)
+
+`board.html` is a public, read-only page for the live auction. Nobody signs in, and it never bids or runs a host action. The Auction screen links to it (**Open live board**).
+
+- `board.html?season=<short name or id>`: one season. Without it, the board shows the running auction, else a ready one, else the latest finished one.
+- `board.html?mode=tv`: the TV view, 16:9 without scrolling, with a full screen button that hides with the cursor. The screen stays awake where the browser supports it.
+- `board.html?demo=play` (demo mode only, `DEMO=1 node tools/serve.mjs`): a scripted auction with made-up players and real clocks, held in memory. `&teams=4..12`, `&size=4..12`, `&auto=0` (no script; drive it with `window.boardDemo` in the console).
+
+It needs migration `supabase/migrations/041_auction_board.sql` (`auction_board`, read-only). Until that runs, the page says that the board is not available. The page follows Realtime and also polls every 10 s (every 3 s while Realtime is down). It does not close lots: a lot closes when an app screen asks the server (`auction_state`), so keep the Auction screen open for the hosts. The player stats panel shows only when the store has `playerStats` and it returns a row.
+
 ## Files
 
 | Path | Content |
@@ -205,11 +223,13 @@ Then open **Actions**, select each workflow, and click **Run workflow** once to 
 | `index.html`, `css/app.css` | Page shell and styles |
 | `js/app.js` | Entry point: global listeners, click and submit dispatch to the modules, start-up |
 | `js/modules/<module>.js` | Screens and user actions, one file per module (map: `.claude/MODULES.md`). `core.js` holds shared helpers; `state.js` holds shared state and its setters |
+| `board.html`, `js/board*.js`, `css/board.css` | The auction board: page, live updates, views and the demo script |
 | `js/rules.js` | League rules: lineups, substitutions, scoring, standings, coverage, slots, round status, roster checks |
 | `js/data.js` | Supabase store and the browser-only demo store |
+| `js/chess-stats.js` | Player stats: PGN analysis, tags, Lichess and Chess.com fetchers, sample data. No DOM |
 | `js/sanitize.js` | Cleans rules pasted from Word or Google Docs to safe HTML |
 | `js/config.js` | Supabase URL and anon key |
-| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering; 019 adds team renames; 020 locks playoff board points; 021 adds the Chess.com roster column; 022 adds Lichess-verified board results; 023 adds Lichess-verified tiebreaks; 024 balances playoff colours by board points; 025 adds host-marked disruption claims; 026 locks playoff format settings; 027 adds entrant-list privacy, S-tier/base-price/bulk seeding overrides, default `league_boards = max(4, team_size - 2)`, balanced White/Black league points, `jokersOff` when all players play, and `seasons.bot_enabled` start/stop control; 038 guards season shape, entry reopening and undo of the auction teams; 039 locks a board that has a result against substitutions, Destiny Swaps and host lineup corrections (a host deletes the result first) |
+| `supabase/migrations/` | Incremental SQL changes. 008 adds the number of teams, players per team and league legs; 009 adds odd team counts, 4-player teams and league boards; 010 adds the vice-captain and roster roles; 011 makes team points = board points (late penalty 2) and the automatic forfeit at 13:00 IST on playing day 1; 012 adds playing hosts; 013 adds Lichess ratings for Hot form and "last saved by" on lineups; 014 adds season entries; 015 adds the time control; 016 adds seeding (ratings, true rating, pots, base prices, wallets, captains, start check); 017 adds the auction (teams from captains, live auction, Check draw); 018 adds vice-captain volunteering; 019 adds team renames; 020 locks playoff board points; 021 adds the Chess.com roster column; 022 adds Lichess-verified board results; 023 adds Lichess-verified tiebreaks; 024 balances playoff colours by board points; 025 adds host-marked disruption claims; 026 locks playoff format settings; 027 adds entrant-list privacy, S-tier/base-price/bulk seeding overrides, default `league_boards = max(4, team_size - 2)`, balanced White/Black league points, `jokersOff` when all players play, and `seasons.bot_enabled` start/stop control; 038 guards season shape, entry reopening and undo of the auction teams; 039 locks a board that has a result against substitutions, Destiny Swaps and host lineup corrections (a host deletes the result first); 040 adds player stats (`player_stats`, `save_player_stats`); 041 adds the public auction board (`auction_board`) |
 | `supabase/functions/` | Edge Function `report-result` and shared Lichess game verification (play-day 1/2 IST check + balanced `board_points` support) + fetcher with timeout and `429` retry |
 | `supabase/schema.sql` | Tables, one-season rule, season and round locks, row level security, write functions |
 | `bot/bot.mjs`, `bot/parse.mjs` | Telegram bot: reminders and result reading |

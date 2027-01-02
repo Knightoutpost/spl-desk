@@ -4,6 +4,7 @@ import { store, me, LG, S, hosts, SD, AU, noAuction, setAU } from './state.js';
 import { $, esc, ui, pick, say, teamColorIdx } from './core.js';
 import { act, reload, href, until, pill, rulesHtml, render, askConfirm } from './ui-shell.js';
 import { lakh, seedLocked, potPill } from './entries-seeding.js';
+import { statsCard, statsName, statsPicked } from './player-stats.js';
 
 // Auction rules for players (user decisions 13 Dec 2026). A player reads them, with the season rules, before he joins.
 export const AUCTION = [
@@ -295,7 +296,7 @@ export function auLot() {
     <div class="row">${potPill(lot, auSTier(lot))}<span class="sub">Rank ${lot.rank} · Rating ${lot.rating ?? '–'}${lot.lichess ? ` · ${esc(lot.lichess)}` : ''}</span></div>
     <div class="stats lots"><span>Base ${lakh(lot.base)}</span><span class="st-price">Price ${a.lot_price == null ? '–' : lakh(a.lot_price)}</span><span class="st-lead">Leads ${a.lot_leader ? esc(auName(a.lot_leader)) : '–'}</span></div>
     ${closed ? auResult(a, lot) : auBidBox(a, lot)}
-    ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+    ${st.bids.length ? `<h4>Bids</h4><div class="scroll"><table class="tg"><tbody>${st.bids.slice(0, 6).map(b => `<tr><td>${esc(auName(b.team_id))}</td><td>${lakh(b.amount)}</td><td class="sub">${esc(b.by)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>${statsCard(lot.person_id, lot.name)}`;
 }
 
 // Team board: one card per team, as in the organizers' sheet. Slots fill as players are sold; everyone sees it.
@@ -305,7 +306,7 @@ export function auBoard() {
   const fresh = a.phase !== 'pick' && a.lot_state === 'closed' && ['sold', 'auto'].includes(a.lot_result) ? a.lot_person : null;
   const lead = a.phase !== 'pick' && a.lot_state === 'bidding' ? a.lot_leader : null;
   const purse = (LG.season.walletAb ?? 0) + (LG.season.walletCd ?? 0);
-  const row = (n, p) => `<li class="p${esc(p.pot)}${p.person_id === fresh ? ' new' : ''}"><span class="n">${esc(p.pot)}</span><span class="nm" title="${esc(p.name)}">${esc(p.name)}${auSTier(p) ? ' <span class="pill stier" title="S tier">S</span>' : ''}</span>`
+  const row = (n, p) => `<li class="p${esc(p.pot)}${p.person_id === fresh ? ' new' : ''}"><span class="n">${esc(p.pot)}</span><span class="nm" title="${esc(p.name)}">${statsName(p.person_id, p.name)}${auSTier(p) ? ' <span class="pill stier" title="S tier">S</span>' : ''}</span>`
     + `<span class="pr">${p.how === 'captain' ? 'Captain' : lakh(p.price)}</span></li>`;
   const open = (n, g) => `<li class="open"><span class="n">–</span><span class="nm">Open ${g}</span><span class="pr"></span></li>`;
   const teamIds = st.teams.map(x => x.team_id);
@@ -335,7 +336,7 @@ export function auBoardCompact() {
 export function auTeams() {
   const st = AU.st, a = st.auction, bidding = a.lot_state === 'bidding' && a.phase !== 'pick' && a.status !== 'done';
   const mine = new Set(auMine().map(t => t.team_id));
-  return `${auBoard()}<h4>Wallets and limits</h4><div class="scroll"><table class="tg auwal"><thead><tr><th>Team</th><th>A·B·C·D</th><th>Wallet A/B</th><th>Wallet C/D</th><th>Reserve A/B</th><th>Reserve C/D</th><th>Max bid now</th><th>Avg rating</th></tr></thead><tbody>${st.teams.map(t =>
+  return `${statsPicked()}${auBoard()}<h4>Wallets and limits</h4><div class="scroll"><table class="tg auwal"><thead><tr><th>Team</th><th>A·B·C·D</th><th>Wallet A/B</th><th>Wallet C/D</th><th>Reserve A/B</th><th>Reserve C/D</th><th>Max bid now</th><th>Avg rating</th></tr></thead><tbody>${st.teams.map(t =>
     `<tr${mine.has(t.team_id) ? ' class="mine"' : ''}><td>${esc(t.name)}</td><td>${t.cnt.join('·')}</td><td>${lakh(t.wallet_ab)}</td><td>${lakh(t.wallet_cd)}</td><td>${t.reserve_ab == null ? 'none' : lakh(t.reserve_ab)}</td><td>${t.reserve_cd == null ? 'none' : lakh(t.reserve_cd)}</td>
     <td>${bidding ? (t.max_bid == null ? 'cannot' : lakh(t.max_bid)) : '–'}</td><td>${t.avg_rating ?? '–'}</td></tr>`).join('')}</tbody></table></div>
   <p class="note">Wallets are what is left. Reserve = money the team must keep for its open slots. Max bid = wallet minus the reserve after this purchase.</p>`;
@@ -343,7 +344,7 @@ export function auTeams() {
 
 export function auPots() {
   const st = AU.st;
-  return `<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Bases left</th></tr></thead><tbody>${st.pots.map(p =>
+  return `${statsPicked()}<div class="scroll"><table class="tg"><thead><tr><th>Pot</th><th>Left</th><th>Need</th><th>Spare</th><th>Bases left</th></tr></thead><tbody>${st.pots.map(p =>
     `<tr><td>${esc(p.pot)}</td><td>${p.left}</td><td>${p.need}</td><td class="${p.spare < 0 ? 'bad' : ''}">${p.spare}</td><td class="wrap">${auBases(p.bases)}</td></tr>`).join('')}</tbody></table></div>
   ${auPlayers()}
   <details class="note"><summary>What these columns mean</summary>Left = players still to be sold in the pot. Need = teams with no player in the pot yet. Spare = left minus need. A team reserves, for each open slot, the highest unsold base prices left in that pot, plus one bid step during bidding.</details>`;
@@ -362,7 +363,7 @@ export function auPlayers() {
   const sold = rows.filter(r => r.team && r.how !== 'captain').length, open = rows.filter(r => !r.team).length;
   return `<h4>Players</h4><p class="sub">${rows.length} players · ${sold} sold · ${open} left${rows.some(r => r.how === 'captain') ? ` · ${rows.filter(r => r.how === 'captain').length} captains` : ''}</p>
   <div class="scroll"><table class="tg aupl"><thead><tr><th>#</th><th>Player</th><th>Pot</th><th>Rating</th><th>Base</th><th>Status</th><th>Team</th></tr></thead><tbody>${rows.map((r, i) =>
-    `<tr class="p${esc(r.pot)}${r.how === 'captain' ? ' cap' : r.team ? ' sold' : ''}${r.person_id === now ? ' now' : ''}"><td>${r.rank ?? i + 1}</td><td class="nm">${esc(r.name)}<small class="mrt">${r.rating ?? ''}</small></td><td>${potPill(r, auSTier(r))}</td><td>${r.rating ?? '–'}</td><td>${lakh(r.base)}</td>`
+    `<tr class="p${esc(r.pot)}${r.how === 'captain' ? ' cap' : r.team ? ' sold' : ''}${r.person_id === now ? ' now' : ''}"><td>${r.rank ?? i + 1}</td><td class="nm">${statsName(r.person_id, r.name)}<small class="mrt">${r.rating ?? ''}</small></td><td>${potPill(r, auSTier(r))}</td><td>${r.rating ?? '–'}</td><td>${lakh(r.base)}</td>`
     + `<td>${r.how === 'captain' ? 'Captain' : r.team ? `Sold <b>${lakh(r.price)}</b>${r.how && r.how !== 'bid' ? ` <small>(${esc(AU_HOW[r.how] || r.how)})</small>` : ''}` : r.person_id === now ? '<b>On the block</b>' : '–'}</td>`
     + `<td>${r.team ? esc(r.team) : '–'}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -388,6 +389,7 @@ export function vAuction() {
   if (!AU.st) return `<section class="band"><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
+  <p class="sub"><a class="more" href="board.html?season=${encodeURIComponent(LG.season.slug)}" target="_blank" rel="noopener">Open live board</a></p>
   <div id="au-off" class="notice bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
   ${tab === 'lot' && a.status !== 'ready' ? '' : `<p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>`}
   <details class="hash" data-k="auhash"${(ui.open.auhash ?? a.status === 'ready') ? ' open' : ''}><summary>Seed hash${a.seed ? ' and seed' : ''} (for Check draw)</summary><code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</details>

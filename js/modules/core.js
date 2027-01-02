@@ -2,9 +2,10 @@
 import * as R from '../rules.js';
 import { me, seasons, LG, S, setS } from './state.js';
 import { render } from './ui-shell.js';
+import { esc, colorIdx } from '../fmt.js';
 
 export const $ = s => document.querySelector(s);
-export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export { esc };
 export const VIEWS = { home: 'Home', more: 'More', fixtures: 'Fixtures', team: 'My team games', boards: 'Board coverage', table: 'League table', players: 'Player leaderboard', playoffs: 'Playoffs', mock: 'Mock rounds', rules: 'Rules', guide: 'Guide', seasons: 'Seasons', auction: 'Auction', setup: 'Setup' };
 export const RES = [['', 'Result'], ['H', '1–0'], ['D', '½–½'], ['A', '0–1'], ['X', 'Both absent']];
 export const RES_TXT = { H: '1–0', D: '½–½', A: '0–1', X: 'Both absent', Z: 'Discarded' };
@@ -61,9 +62,7 @@ export const selOf = el => el.tagName.toLowerCase() + Object.entries(el.dataset)
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const teamColorIdx = (key, allIds = null) => {
   if (typeof key === 'string' && key) {
-    const ids = (allIds || (S?.teams || []).map(x => x.id)).filter(Boolean).slice().sort();
-    const pos = ids.indexOf(key);
-    if (pos >= 0) return pos % 12;
+    return colorIdx(key, allIds || (S?.teams || []).map(x => x.id));
   }
   return (((Number(key) || 0) % 12) + 12) % 12;
 };

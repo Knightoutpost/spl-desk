@@ -112,6 +112,7 @@ const CAPTAINS = `
 <li>When the clock ends, the server sells to the leader. <b>Sold</b> shows for 5 seconds. When only one team can take a player, the app sells him to that team at base price (auto-sale).</li>
 <li>A player without a bid comes up again in <b>Round 2</b>.</li>
 <li>Then the pick round runs. On your turn, select <b>Pick</b> on a legal player. You have 60 seconds. After that the app picks the cheapest legal player for you.</li>
+<li>Under the bid box, <b>Player stats</b> shows the player's ratings, last results and games from Lichess and Chess.com, when the hosts fetched them. Reload the page to see a new fetch.</li>
 <li><b>Teams</b> shows every team: pot counts, both wallets, reserves, max bid, average rating and players. <b>Log</b> shows every step and a TSV download.</li>
 <li>The seed hash is on every tab. After the auction, the seed shows and anyone can select <b>Check draw</b>.</li>
 </ol>
@@ -159,6 +160,7 @@ const HOSTS = `
 <ol>
 <li>Close the entries. Open <b>Setup → Seeding</b>.</li>
 <li>Select <b>Fetch ratings</b>. The app reads Lichess and Chess.com for each player who is in. Chess.com is read one player at a time, so this takes time. Fetch again at any time before the freeze.</li>
+<li>Select <b>Fetch player stats</b> before the auction, so captains see each player's games. It takes some minutes: keep the tab open. <b>Fetch again</b> also reads players fetched in the last 24 hours.</li>
 <li>Read the offsets line. With fewer than 8 pairs the app uses the default: Chess.com rapid +250, Lichess blitz +200, Chess.com blitz +400.</li>
 <li>Use <b>Override</b> on a player for a single rating override (reason ≥ 5 characters) or base price override (reason &amp; public log toggle optional), or <b>Bulk rating override</b> for several players at once.</li>
 <li>Select <b>Freeze ratings</b>. The freeze stores the offsets. <b>Unfreeze</b> needs a public reason.</li>

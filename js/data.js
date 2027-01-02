@@ -3,6 +3,8 @@
 //   DemoStore:     sample data in this browser only, used when js/config.js has no Supabase keys.
 import { roundRobin, grp, forfeitAt, boardMinLimit, defaultPlayoffPoints, defaultLeaguePoints, defaultLeagueBoards, playoffSplitError, leagueBoardOptions, revealed, walk, resultsOpen, MOCK_BASE, PLAYOFF_BASE, mockPairs, tiebreakCandidates, leagueFinished, playoffTied, destinyWindow, entryStatus } from './rules.js';
 import * as R from './rules.js';
+import { sampleStats } from './chess-stats.js';
+export { sampleStats };
 import { reportCore, buildBoard, reportTiebreakCore, buildTiebreak, createLichessFetcher } from '../supabase/functions/_shared/report-core.js';
 
 // Turns database rows of one season into the state shape that rules.js reads.
@@ -410,6 +412,20 @@ export async function supabaseStore(url, key) {
     async seedOffsets(sid) { return ok(await sb.rpc('seed_offsets_live', { p_season: sid })) || null; },
     async seedLog(sid) { return ok(await sb.from('seed_log').select('*').eq('season_id', sid).order('id', { ascending: false })) || []; },
     async seedSaveRatings(sid, rows) { return ok(await sb.rpc('seed_save_ratings', { p_season: sid, p_rows: rows })); },
+    // Player stats (migration 040). Before the migration runs: an empty list marked missing, so the app shows nothing new.
+    async playerStats(personIds) {
+      const out = [];
+      for (let k = 0; k < personIds.length; k += 150) {
+        const { data, error } = await sb.from('player_stats').select('*').in('person_id', personIds.slice(k, k + 150));
+        if (error) {
+          if (['42P01', 'PGRST205'].includes(error.code) || /player_stats.*(does not exist|schema cache)/i.test(error.message)) return Object.assign([], { missing: true });
+          throw new Error(error.message);
+        }
+        out.push(...data);
+      }
+      return out;
+    },
+    async savePlayerStats(sid, rows) { return ok(await sb.rpc('save_player_stats', { p_season: sid, p_rows: rows })); },
     async seedOverride(sid, personId, rating, reason) { ok(await sb.rpc('seed_override', { p_season: sid, p_person: personId, p_rating: rating, p_reason: reason })); },
     async seedBasePriceOverride(sid, personId, price, reason = null, log = true) {
       ok(await sb.rpc('seed_base_price_override', { p_season: sid, p_person: personId, p_price: price, p_reason: reason || null, p_log: !!log }));
@@ -425,6 +441,13 @@ export async function supabaseStore(url, key) {
     // Auction (migration 017, phases 3 and 4). auctionState advances the server clock and returns everything a screen needs;
     // null = no auction teams yet. Writes go only through the functions; every step is in auction_log.
     async auctionState(sid) { return ok(await sb.rpc('auction_state', { p_season: sid })); },
+    // The public board (migration 041). Read-only: it never advances the clock.
+    async auctionBoard(sid) {
+      const { data, error } = await sb.rpc('auction_board', { p_season: sid });
+      if (error) throw Object.assign(new Error(error.message), { unavailable: error.code === 'PGRST202' || /could not find the function/i.test(error.message) });
+      return data;
+    },
+    async auctionList() { return ok(await sb.from('auctions').select('season_id,status,created_at,ended_at')) || []; },
     async auctionLog(sid) { return ok(await sb.from('auction_log').select('*').eq('season_id', sid).order('id', { ascending: true })) || []; },
     async auctionPlayers(sid) { return ok(await sb.from('auction_players').select('person_id, pot, rank, r2_eligible').eq('season_id', sid)) || []; },
     async auctionTeams(sid) { return ok(await sb.from('auction_teams').select('team_id, idx').eq('season_id', sid)) || []; },
@@ -438,9 +461,10 @@ export async function supabaseStore(url, key) {
     async auctionPick(sid, teamId, personId) { ok(await sb.rpc('auction_pick', { p_season: sid, p_team: teamId, p_person: personId })); },
     async auctionResolveStuck(sid, teamId, personId, reason) { ok(await sb.rpc('auction_resolve_stuck', { p_season: sid, p_team: teamId, p_person: personId, p_reason: reason })); },
     async auctionReset(sid, reason) { ok(await sb.rpc('auction_reset', { p_season: sid, p_reason: reason })); },
-    // Realtime: fn() runs on every change of the season's auctions row. Returns an unsubscribe function.
-    auctionListen(sid, fn) {
-      const ch = sb.channel('auction-' + sid).on('postgres_changes', { event: '*', schema: 'public', table: 'auctions', filter: `season_id=eq.${sid}` }, () => fn()).subscribe();
+    // Realtime: fn() runs on every change of the season's auctions row. status(true|false) follows the connection.
+    // Returns an unsubscribe function.
+    auctionListen(sid, fn, status) {
+      const ch = sb.channel('auction-' + sid).on('postgres_changes', { event: '*', schema: 'public', table: 'auctions', filter: `season_id=eq.${sid}` }, () => fn()).subscribe(s => status?.(s === 'SUBSCRIBED'));
       return () => sb.removeChannel(ch);
     },
     async contacts(seasonId) {
@@ -578,13 +602,15 @@ function demoSeed() {
   return db;
 }
 
-export function demoStore() {
-  let db;
-  try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
+// opts.storage and opts.db: a private demo league (board.html?demo=play), so the saved demo data stays as it is.
+export function demoStore(opts = {}) {
+  const box = () => opts.storage || localStorage;
+  let db = opts.db;
+  if (!db) try { db = JSON.parse(box().getItem(KEY)); } catch { db = null; }
   // Tables added after a browser saved its demo data, and tables demoSeed() does not create: add them empty.
   // reset() runs this too (UI-15: without it every loadSeason() after Reset demo threw).
   const fill = d => {
-    d.tiebreaks ||= []; d.destiny_swaps ||= []; d.replacements ||= []; d.entries ||= []; d.vice_volunteers ||= []; d.team_renames ||= []; d.season_seeds ||= []; d.seed_log ||= [];
+    d.tiebreaks ||= []; d.destiny_swaps ||= []; d.replacements ||= []; d.entries ||= []; d.vice_volunteers ||= []; d.team_renames ||= []; d.season_seeds ||= []; d.seed_log ||= []; d.player_stats ||= [];
     ['auctions', 'auction_secrets', 'auction_teams', 'auction_players', 'auction_bids', 'auction_log'].forEach(t => { d[t] ||= []; });
     d.hosts.forEach(h => { if (h.season_id === undefined) { h.season_id = null; h.permanent = true; } });
     return d;
@@ -592,8 +618,13 @@ export function demoStore() {
   if (!db || !db.seasons) db = demoSeed();
   fill(db);
   let actAs = 'admin';
-  try { actAs = localStorage.getItem(KEY + '-as') || 'admin'; } catch { /* private mode */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); localStorage.setItem(KEY + '-as', actAs); } catch { /* ignore */ } };
+  try { actAs = box().getItem(KEY + '-as') || 'admin'; } catch { /* private mode */ }
+  const save = () => { try { box().setItem(KEY, JSON.stringify(db)); box().setItem(KEY + '-as', actAs); } catch { /* ignore */ } };
+  // Another tab can change the saved demo data; the board reads it again before each look.
+  const refresh = () => {
+    if (opts.db || opts.storage) return;
+    try { const d = JSON.parse(box().getItem(KEY)); if (d?.seasons) db = fill(d); } catch { /* keep the data in memory */ }
+  };
   save();
   const fail = m => { throw new Error(m); };
   // 'host:<person id>' = an organizer who also plays on a team (playing host, migration 012).
@@ -1484,12 +1515,30 @@ export function demoStore() {
       const reasonOk = r => length5(r) || fail('Give a reason (at least 5 characters). It is shown to everyone.');
       const length5 = r => (r || '').trim().length >= 5;
       return {
-        ...auctionEngine({ db: () => db, fail, save, meId, isAdmin, actor, tableOf, seasonOf: seasonOf2, personHosts, seedNote: note }),
+        ...auctionEngine({ db: () => db, fail, save, refresh, meId, isAdmin, actor, tableOf, seasonOf: seasonOf2, personHosts, seedNote: note }),
         async seedTable(sid) { return tableOf(sid); },
         async seedTeams(sid) { return R.seedTeams(tableOf(sid), seasonOf2(sid)); },
         async seedCheck(sid) { return R.startCheck(tableOf(sid), seasonOf2(sid), pid => personHosts(sid, pid)); },
         async seedOffsets(sid) { return R.seedOffsets(rowsOf(sid)); },
         async seedLog(sid) { return db.seed_log.filter(x => x.season_id === sid).sort((a, b) => b.id - a.id); },
+        async playerStats(personIds) { const want = new Set(personIds); return structuredClone(db.player_stats.filter(x => want.has(x.person_id))); },
+        async savePlayerStats(sid, rows) {
+          if (!isAdmin()) fail('Only a host of this season can do this.');
+          for (const r of rows || []) {
+            if (!entry(sid, r.person_id) && !db.season_players.some(x => x.season_id === sid && x.person_id === r.person_id)) fail('This player is not in this season.');
+            const row = { person_id: r.person_id, sources: r.sources, ratings: r.ratings, summary: r.summary, recent: r.recent, tags: r.tags, fetched_at: new Date().toISOString() };
+            db.player_stats = [...db.player_stats.filter(x => x.person_id !== r.person_id), structuredClone(row)];
+          }
+          save();
+          return (rows || []).length;
+        },
+        // Demo only: made-up stats stand in for the calls to Lichess and Chess.com.
+        async demoPlayerStats(player) {
+          await new Promise(done => setTimeout(done, 40));
+          const n = +(/\d+$/.exec(player.lichess || '')?.[0] || db.people.findIndex(p => p.id === player.person_id) + 1), x = db.season_seeds.find(y => y.person_id === player.person_id) || {};
+          const row = { person_id: player.person_id, ...sampleStats(n, player.rating ?? x.override ?? x.li_rapid ?? 1500) };
+          return { row, games: row.summary.total_games, problems: [] };
+        },
         // Demo only: the sample ratings stand in for the Lichess and Chess.com calls (the demo players do not exist there).
         async demoRatings(players) {
           const rows = players.map(p => { const x = db.season_seeds.find(y => y.person_id === p.person_id) || {};
@@ -1741,7 +1790,7 @@ export function demoStore() {
 // ctx: db() = the demo tables, fail, save, meId(), isAdmin(), actor() = host name for the log, tableOf(sid), seasonOf(sid),
 // personHosts(sid, pid), seedNote(sid, pid, action, detail, reason).
 function auctionEngine(ctx) {
-  const { db, fail, save, meId, isAdmin, actor, tableOf, seasonOf, personHosts, seedNote } = ctx;
+  const { db, fail, save, refresh, meId, isAdmin, actor, tableOf, seasonOf, personHosts, seedNote } = ctx;
   const P = 'ABCD', STEP = { AB: R.BID_STEP.AB, CD: R.BID_STEP.CD }, iso = ms => (ms == null ? null : new Date(ms).toISOString());
   const stepOf = pot => (pot === 'A' || pot === 'B' ? STEP.AB : STEP.CD);
   const A = sid => db().auctions.find(x => x.season_id === sid);
@@ -1881,6 +1930,43 @@ function auctionEngine(ctx) {
     }
     if (acted) a.version++;
   };
+  // The state a screen shows. full = false: without reserves and takers, as auction_board (migration 041).
+  const view = (sid, full = true) => {
+    const a = A(sid), sn = snap(sid), D = db(), lotAp = a.lot_person ? sn.players.find(x => x.person_id === a.lot_person) : null, pk = a.phase === 'pick';
+    const sp = sn.players.filter(x => !x.team_id);
+    const teams = sn.teams.map((t, k) => {
+      const tr = D.teams.find(x => x.id === t.team_id), rs = g => { const v = R.safeReserve(sn.cnt, k, g, sn.half, sn.bases, !pk); return v === Infinity ? null : v; };
+      const rated = spOf(t.team_id).filter(x => x.rating != null);
+      return { team_id: t.team_id, idx: t.idx, name: tr.name, captain_id: tr.captain_id, captain: name(tr.captain_id), wallet_ab: t.wallet_ab, wallet_cd: t.wallet_cd, start_ab: t.start_ab, start_cd: t.start_cd,
+        cnt: sn.cnt[k], ...(full ? { reserve_ab: rs(1), reserve_cd: rs(2) } : {}), max_bid: a.lot_state === 'bidding' && !pk && lotAp ? maxBid(sn, t.idx, lotAp) : null,
+        avg_rating: rated.length ? Math.round(rated.reduce((s, x) => s + x.rating, 0) / rated.length) : null,
+        players: spOf(t.team_id).map(x => { const ap = sn.players.find(y => y.person_id === x.person_id);
+          return { person_id: x.person_id, name: name(x.person_id), pot: x.pot, rating: x.rating, price: ap?.price ?? null, how: ap?.how ?? 'captain', _lot: ap?.lot_no ?? -1 }; })
+          .sort((x, y) => x.pot.localeCompare(y.pot) || x._lot - y._lot).map(({ _lot, ...r }) => r) };
+    });
+    const row = { ...a, started_at: iso(a.started_at), ended_at: iso(a.ended_at), paused_at: iso(a.paused_at), lot_ends_at: iso(a.lot_ends_at), lot_closed_at: iso(a.lot_closed_at),
+      next_at: iso(a.next_at), pick_ends_at: iso(a.pick_ends_at), created_at: iso(a.created_at), pick_order: a.pick_order ? [...a.pick_order] : null };
+    if (a.status !== 'done') delete row.seed;
+    return JSON.parse(JSON.stringify({ auction: row, now: iso(Date.now()),
+      lot: lotAp ? { person_id: lotAp.person_id, name: name(lotAp.person_id), lichess: D.people.find(p => p.id === lotAp.person_id)?.lichess, rank: lotAp.rank, rating: lotAp.rating, pot: lotAp.pot, base: lotAp.base_price,
+        next_bid: a.lot_price == null ? a.lot_base : a.lot_price + stepOf(a.lot_pot) } : null,
+      bids: D.auction_bids.filter(b => b.season_id === sid && b.lot_no === a.lot_no && !b.void).sort((x, y) => y.id - x.id).map(b => ({ team_id: b.team_id, amount: b.amount, at: b.at, by: b.by_name })),
+      teams,
+      pots: [0, 1, 2, 3].map(i => { const need = sn.cnt.filter(c => c[i] === 0).length, lft = sp.filter(x => x.pot === P[i]).length;
+        return { pot: P[i], left: lft, need, spare: lft - need, bases: sn.bases[i] }; }),
+      unsold: sp.sort((x, y) => x.rank - y.rank).map(x => ({ person_id: x.person_id, name: name(x.person_id), pot: x.pot, rank: x.rank, rating: x.rating, base: x.base_price, r1_drawn: x.r1_drawn,
+        r2_eligible: x.r2_eligible, r2_drawn: x.r2_drawn, ...(full ? { takers: pk ? takers(sn, x, false) : null } : {}) })) }));
+  };
+  // Same result as the SQL auction_board: no tick, no save, no write.
+  const boardView = sid => {
+    const a = A(sid);
+    if (!a) return null;
+    const s = seasonOf(sid), v = view(sid, false);
+    const sales = pl(sid).filter(x => x.team_id).sort((x, y) => String(x.sold_at).localeCompare(String(y.sold_at)) || (x.lot_no ?? 0) - (y.lot_no ?? 0) || x.rank - y.rank)
+      .map(x => ({ person_id: x.person_id, name: name(x.person_id), pot: x.pot, rank: x.rank, rating: x.rating, base: x.base_price, team_id: x.team_id, price: x.price, how: x.how, lot_no: x.lot_no, at: x.sold_at }));
+    return { ...v, season: { id: s.id, name: s.name, slug: s.slug, team_size: s.team_size, s_tier_count: s.s_tier_count ?? 0 },
+      pots: v.pots.map(({ bases, ...p }) => p), sales, total_spend: sales.reduce((t, x) => t + x.price, 0) };
+  };
   const reasonOk = r => (r || '').trim().length >= 5 || fail('Give a reason (at least 5 characters). It is shown to everyone.');
   const needHost = sid => {
     if (!isAdmin()) fail('Only a host of this season can do this.');
@@ -1893,34 +1979,18 @@ function auctionEngine(ctx) {
   return {
     async auctionState(sid) {
       return locked(async () => {
-        const a = A(sid);
-        if (!a) return null;
+        if (!A(sid)) return null;
         await tick(sid); save();
-        const sn = snap(sid), D = db(), lotAp = a.lot_person ? sn.players.find(x => x.person_id === a.lot_person) : null, pk = a.phase === 'pick';
-        const sp = sn.players.filter(x => !x.team_id);
-        const teams = sn.teams.map((t, k) => {
-          const tr = D.teams.find(x => x.id === t.team_id), rs = g => { const v = R.safeReserve(sn.cnt, k, g, sn.half, sn.bases, !pk); return v === Infinity ? null : v; };
-          const rated = spOf(t.team_id).filter(x => x.rating != null);
-          return { team_id: t.team_id, idx: t.idx, name: tr.name, captain_id: tr.captain_id, captain: name(tr.captain_id), wallet_ab: t.wallet_ab, wallet_cd: t.wallet_cd, start_ab: t.start_ab, start_cd: t.start_cd,
-            cnt: sn.cnt[k], reserve_ab: rs(1), reserve_cd: rs(2), max_bid: a.lot_state === 'bidding' && !pk && lotAp ? maxBid(sn, t.idx, lotAp) : null,
-            avg_rating: rated.length ? Math.round(rated.reduce((s, x) => s + x.rating, 0) / rated.length) : null,
-            players: spOf(t.team_id).map(x => { const ap = sn.players.find(y => y.person_id === x.person_id);
-              return { person_id: x.person_id, name: name(x.person_id), pot: x.pot, rating: x.rating, price: ap?.price ?? null, how: ap?.how ?? 'captain', _lot: ap?.lot_no ?? -1 }; })
-              .sort((x, y) => x.pot.localeCompare(y.pot) || x._lot - y._lot).map(({ _lot, ...r }) => r) };
-        });
-        const row = { ...a, started_at: iso(a.started_at), ended_at: iso(a.ended_at), paused_at: iso(a.paused_at), lot_ends_at: iso(a.lot_ends_at), lot_closed_at: iso(a.lot_closed_at),
-          next_at: iso(a.next_at), pick_ends_at: iso(a.pick_ends_at), created_at: iso(a.created_at), pick_order: a.pick_order ? [...a.pick_order] : null };
-        if (a.status !== 'done') delete row.seed;
-        return JSON.parse(JSON.stringify({ auction: row, now: iso(Date.now()),
-          lot: lotAp ? { person_id: lotAp.person_id, name: name(lotAp.person_id), lichess: D.people.find(p => p.id === lotAp.person_id)?.lichess, rank: lotAp.rank, rating: lotAp.rating, pot: lotAp.pot, base: lotAp.base_price,
-            next_bid: a.lot_price == null ? a.lot_base : a.lot_price + stepOf(a.lot_pot) } : null,
-          bids: D.auction_bids.filter(b => b.season_id === sid && b.lot_no === a.lot_no && !b.void).sort((x, y) => y.id - x.id).map(b => ({ team_id: b.team_id, amount: b.amount, at: b.at, by: b.by_name })),
-          teams,
-          pots: [0, 1, 2, 3].map(i => { const need = sn.cnt.filter(c => c[i] === 0).length, lft = sp.filter(x => x.pot === P[i]).length;
-            return { pot: P[i], left: lft, need, spare: lft - need, bases: sn.bases[i] }; }),
-          unsold: sp.sort((x, y) => x.rank - y.rank).map(x => ({ person_id: x.person_id, name: name(x.person_id), pot: x.pot, rank: x.rank, rating: x.rating, base: x.base_price, r1_drawn: x.r1_drawn,
-            r2_eligible: x.r2_eligible, r2_drawn: x.r2_drawn, takers: pk ? takers(sn, x, false) : null })) }));
+        return view(sid);
       });
+    },
+    async auctionBoard(sid) { return locked(async () => { refresh?.(); return boardView(sid); }); },
+    async auctionList() { refresh?.(); return db().auctions.map(a => ({ season_id: a.season_id, status: a.status, created_at: iso(a.created_at), ended_at: iso(a.ended_at) })); },
+    auctionListen(sid, fn, status) {
+      const on = e => { if (!e.key || e.key === KEY) fn(); };
+      globalThis.addEventListener?.('storage', on);
+      status?.(true);
+      return () => globalThis.removeEventListener?.('storage', on);
     },
     async auctionLog(sid) { return db().auction_log.filter(x => x.season_id === sid).sort((a, b) => a.id - b.id).map(x => ({ ...x })); },
     async auctionPlayers(sid) { return pl(sid).map(x => ({ person_id: x.person_id, pot: x.pot, rank: x.rank, r2_eligible: x.r2_eligible })); },
