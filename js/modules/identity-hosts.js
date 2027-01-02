@@ -1,7 +1,7 @@
 // Module identity-hosts (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import { store, me, seasons, LG, S, hosts, VV, setMe, setHosts, setVV } from './state.js';
 import { $, esc, ui, say } from './core.js';
-import { act, href, leavePend, render, confirmTwice, toast } from './ui-shell.js';
+import { act, href, leavePend, render, confirmTwice, toast, backBtn } from './ui-shell.js';
 import { lichessProblem } from '../import.js';
 
 export async function loadVice() {
@@ -40,7 +40,7 @@ export function vHosts() {
 // Each Lichess ID and Chess.com ID can belong to one email address only.
 export function vRegister() {
   const done = !!me, d = me?.pending || {};
-  return `<section class="band"><h1 id="screen-title" tabindex="-1">${done ? 'Complete your registration' : 'Register as a player'}</h1>
+  return `<section class="band">${backBtn()}<h1 id="screen-title" tabindex="-1">${done ? 'Complete your registration' : 'Register as a player'}</h1>
   <p class="sub">${done ? 'Your email is confirmed. Check your details and save them.' : 'Create your player account with an email address and password. We check that your Lichess and Chess.com IDs are free and send a verification email if confirmation is enabled.'} Each Lichess ID and each Chess.com ID can be registered to one email address only.</p>
   <p class="note">Registering creates your player account so you can view seasons, join open registration, or sign up for the replacement bench during an ongoing season. All registered players receive an email and Telegram group alert when a new season opens. <a href="${href('rules')}">Read the tournament &amp; auction rules</a>.</p>
   <form class="cfg" data-form="register">
@@ -55,7 +55,7 @@ export function vRegister() {
 }
 
 export function vResetPassword() {
-  return `<section class="band"><h1 id="screen-title" tabindex="-1">Set a new password</h1>
+  return `<section class="band">${backBtn()}<h1 id="screen-title" tabindex="-1">Set a new password</h1>
   <p class="sub">Enter your new password below (at least 8 characters).</p>
   <form class="cfg" data-form="resetpw">
     <label class="fld">New password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>

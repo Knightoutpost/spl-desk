@@ -408,6 +408,40 @@ export async function supabaseStore(url, key) {
         };
       });
     },
+    async seasonPlayers(sid) {
+      const seedP = this.seedTable(sid).catch(e => {
+        if (e?.code === '42883' || e?.code === 'PGRST202') return [];
+        throw e;
+      });
+      const [seedRes, spRes, teamRes] = await Promise.all([
+        seedP,
+        sb.from('season_players').select('team_id,pot,left_round,person:people(id,name,lichess)').eq('season_id', sid).then(ok),
+        sb.from('teams').select('id,name').eq('season_id', sid).then(ok),
+      ]);
+      const teamMap = new Map((teamRes || []).map(t => [t.id, t.name]));
+      const spByPerson = new Map((spRes || []).filter(x => x.person).map(x => [x.person.id, x]));
+      const out = [], seen = new Set();
+      for (const r of seedRes) {
+        seen.add(r.person_id);
+        const sp = spByPerson.get(r.person_id);
+        out.push({
+          person_id: r.person_id, rank: r.rank ?? null, name: r.name, lichess: r.lichess || '',
+          pot: r.pot || sp?.pot || '', s_tier: !!r.s_tier, base_price: r.base_price ?? null,
+          team: sp ? (teamMap.get(sp.team_id) || '') : '', is_me: !!r.is_me,
+        });
+      }
+      for (const sp of spRes || []) {
+        if (!sp.person || seen.has(sp.person.id)) continue;
+        seen.add(sp.person.id);
+        out.push({
+          person_id: sp.person.id, rank: null, name: sp.person.name, lichess: sp.person.lichess || '',
+          pot: sp.pot || '', s_tier: false, base_price: null,
+          team: teamMap.get(sp.team_id) || '', is_me: false,
+        });
+      }
+      if (!seedRes.length) out.sort((a, b) => (a.pot || 'Z').localeCompare(b.pot || 'Z') || a.name.localeCompare(b.name));
+      return out;
+    },
     async seedTeams(sid) { return ok(await sb.rpc('seed_teams', { p_season: sid })) || []; },
     async seedCheck(sid) { return ok(await sb.rpc('seed_start_check', { p_season: sid })) || []; },
     async seedOffsets(sid) { return ok(await sb.rpc('seed_offsets_live', { p_season: sid })) || null; },
@@ -1518,6 +1552,35 @@ export function demoStore(opts = {}) {
       return {
         ...auctionEngine({ db: () => db, fail, save, refresh, meId, isAdmin, actor, tableOf, seasonOf: seasonOf2, personHosts, seedNote: note }),
         async seedTable(sid) { return tableOf(sid); },
+        async seasonPlayers(sid) {
+          const seedRes = tableOf(sid);
+          const teamMap = new Map(db.teams.filter(t => t.season_id === sid).map(t => [t.id, t.name]));
+          const spRows = db.season_players.filter(x => x.season_id === sid);
+          const spByPerson = new Map(spRows.map(x => [x.person_id, x]));
+          const ppl = new Map(db.people.map(p => [p.id, p]));
+          const out = [], seen = new Set();
+          for (const r of seedRes) {
+            seen.add(r.person_id);
+            const sp = spByPerson.get(r.person_id);
+            out.push({
+              person_id: r.person_id, rank: r.rank ?? null, name: r.name, lichess: r.lichess || '',
+              pot: r.pot || sp?.pot || '', s_tier: !!r.s_tier, base_price: r.base_price ?? null,
+              team: sp ? (teamMap.get(sp.team_id) || '') : '', is_me: !!r.is_me,
+            });
+          }
+          for (const sp of spRows) {
+            const p = ppl.get(sp.person_id);
+            if (!p || seen.has(p.id)) continue;
+            seen.add(p.id);
+            out.push({
+              person_id: p.id, rank: null, name: p.name, lichess: p.lichess || '',
+              pot: sp.pot || '', s_tier: false, base_price: null,
+              team: teamMap.get(sp.team_id) || '', is_me: p.id === meId(),
+            });
+          }
+          if (!seedRes.length) out.sort((a, b) => (a.pot || 'Z').localeCompare(b.pot || 'Z') || a.name.localeCompare(b.name));
+          return out;
+        },
         async seedTeams(sid) { return R.seedTeams(tableOf(sid), seasonOf2(sid)); },
         async seedCheck(sid) { return R.startCheck(tableOf(sid), seasonOf2(sid), pid => personHosts(sid, pid)); },
         async seedOffsets(sid) { return R.seedOffsets(rowsOf(sid)); },

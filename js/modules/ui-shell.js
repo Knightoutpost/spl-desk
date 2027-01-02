@@ -2,11 +2,11 @@
 import * as R from '../rules.js';
 import { sanitizeHtml, isHtmlRules } from '../sanitize.js';
 import { guideHtml } from '../guide.js';
-import { store, me, seasons, LG, S, hosts, AU, noAuction, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setAU } from './state.js';
+import { store, me, seasons, LG, S, hosts, AU, noAuction, setMe, setSeasons, setLG, setS, setLoadedAt, setHosts, setEN, setSD, setVV, setSP, setAU } from './state.js';
 import { $, esc, VIEWS, ui, active, ROUND_VIEWS, hasMock, pick, rl, dayLabel, deadline, roundDays, teamId, myTeam, emptySl, nextOpen, firstOpen, say, selOf, plural, teamDot, rankBadge } from './core.js';
 import { loadVice, vRegister, vResetPassword, finishRegistration } from './identity-hosts.js';
 import { tcText, tcMismatch, vSeasons, vSetup } from './seasons-setup.js';
-import { loadEntries, entriesCard, benchCard, captainCard } from './entries-seeding.js';
+import { loadEntries, entriesCard, benchCard, captainCard, loadSeasonPlayers } from './entries-seeding.js';
 import { auctionHtml, auctionLoad, auctionRun, vAuction, auctionCard, auStatus, auOpen, auPill } from './auction.js';
 import { statusNote, restsNote, penaltyText, vFixtures, vMock, slotTimes } from './fixtures-rounds.js';
 import { statsLoad } from './player-stats.js';
@@ -254,9 +254,46 @@ export function screenTitle(view = ui.view) {
   const g = groupOf(view);
   return view === g.views[0] ? g.label : `${g.label} › ${SHORT[view] || VIEWS[view]}`;
 }
+// In-app navigation stack so the Back button on every screen returns to the previous screen reliably.
+export const navStack = [];
+let navGoingBack = false;
+export function backFallback(view = ui.view) {
+  if (!me) return '#/home';
+  const g = groupOf(view);
+  if (g.k === 'more' && view !== 'more') return href('more');
+  if (g.k === 'fixtures' && view !== 'fixtures') return href('fixtures');
+  if (g.k === 'table' && view !== 'table') return href('table');
+  return href('home');
+}
+export function backBtn(label = '← Back') {
+  return `<button type="button" class="back" data-act="back">${esc(label)}</button>`;
+}
 export function screenHead(view = ui.view) {
-  const g = groupOf(view), back = !!me && g.k === 'more' && view !== 'more';
-  return `<div class="band scr-head">${back ? `<a class="back" href="${href('more')}">← Back to More</a>` : ''}<h1 id="screen-title" tabindex="-1">${esc(screenTitle(view))}</h1></div>`;
+  const g = groupOf(view), moreSub = !!me && g.k === 'more' && view !== 'more';
+  const label = navStack.length > 1 ? '← Back' : moreSub ? '← Back to More' : '← Back';
+  return `<div class="band scr-head">${backBtn(label)}<h1 id="screen-title" tabindex="-1">${esc(screenTitle(view))}</h1></div>`;
+}
+export async function goBack() {
+  if (ui.resetPw) { ui.resetPw = false; render(); return; }
+  if (ui.reg) { ui.reg = false; render(); return; }
+  if (me && !me.personId && !me.isAdmin) { if (history.length > 1) history.back(); return; }
+  if (ui.view === 'rules' && ui.editRules) { ui.editRules = false; ui.rulesDraft = null; render(); return; }
+  if (navStack.length > 1) {
+    const target = navStack[navStack.length - 2];
+    navGoingBack = true;
+    if (location.hash === target) { navGoingBack = false; navStack.pop(); await route(); }
+    else location.hash = target;
+    return;
+  }
+  const fb = backFallback(ui.view);
+  const curBase = (location.hash || '').split('?')[0];
+  if (fb && fb !== curBase) {
+    location.hash = fb;
+  } else if (history.length > 1) {
+    history.back();
+  } else {
+    window.scrollTo?.(0, 0);
+  }
 }
 export function groupSwitch() {
   const vs = groupOf(ui.view).views.filter(v => v !== 'more' && viewShown(v));
@@ -299,6 +336,15 @@ export const visitorJoinCard = () => `<section class="card visitor-cta" aria-lab
       ${store.demo ? '' : '<button type="button" class="ghost" data-act="signintoggle">Sign in</button>'}
       <a class="more" href="#/rules">Read tournament &amp; auction rules</a>
     </div>
+    <details class="signin-help">
+      <summary>Need help signing in?</summary>
+      <ul>
+        <li><b>New to SPL?</b> Select <b>Register as a player</b>. You need your name, email, a password of at least 8 characters, and your Lichess ID.</li>
+        <li><b>Registered, but cannot sign in?</b> Open the confirmation link in your email first. Check the spam folder too.</li>
+        <li><b>Forgot your password?</b> Select <b>Sign in</b>, then <b>Forgot password?</b>. This works only for an email that is already registered.</li>
+        <li><b>Still stuck?</b> Ask a host in the league&#39;s Telegram group.</li>
+      </ul>
+    </details>
   </div>
   <div class="vcta-media" aria-hidden="true">
     <img src="img/spl-clubhouse.jpg" alt="" loading="lazy">
@@ -831,6 +877,8 @@ export function parseHash() {
 
 let routeNo = 0;
 export async function route() {
+  const wasBack = navGoingBack;
+  navGoingBack = false;
   // A second Back while the discard dialog is open would stack a second dialog. One question at a time.
   if (document.querySelector('dialog[open]')) return;
   // changed = not the season that is loaded, or that is loading now.
@@ -849,6 +897,10 @@ export async function route() {
   // Before auctionLoad: it fetches the log only when the Log tab is the open tab.
   if (h.sel.tab) ui.atab = h.sel.tab;
   if (newView && ui.view === 'auction' && LG) { try { await auctionLoad(); } catch (e) { say(e.message, true); } if (no !== routeNo) return; }
+  if (ui.view === 'seasons' && me && seasons.length) {
+    const need = seasons.filter(s => (ui.open['sp:' + s.id] ?? (s.id === LG?.season?.id)));
+    if (need.length) { await Promise.all(need.map(s => loadSeasonPlayers(s.id))); if (no !== routeNo) return; }
+  }
   pick();
   // My team games opens on the person's own team; a captain sees the next round that needs a lineup.
   if (ui.view === 'team' && newView && S && me) {
@@ -859,6 +911,19 @@ export async function route() {
   // Round, team and auction tab from the URL (reload, Back, shared link).
   if (S && h.sel.r != null && (h.sel.mock ? LG.mock : LG).fixtures[h.sel.r]) { ui.r = h.sel.r; ui.mock = h.sel.mock; pick(); }
   if (S && h.sel.t != null && h.sel.t < S.teams.length) ui.t = h.sel.t;
+  const curHash = location.hash || (me && ui.slug ? `#/${encodeURIComponent(ui.slug)}/${ui.view}` : `#/${ui.view}`);
+  if (wasBack) {
+    if (navStack.length > 1) navStack.pop();
+  } else {
+    const topBase = (navStack[navStack.length - 1] || '').split('?')[0];
+    const curBase = curHash.split('?')[0];
+    if (!navStack.length || topBase !== curBase) {
+      navStack.push(curHash);
+      if (navStack.length > 50) navStack.shift();
+    } else {
+      navStack[navStack.length - 1] = curHash;
+    }
+  }
   render();
   // A new tab starts at its top, below the sticky tab bar. Bring the selected tab into view in the bar, and move focus to the screen title.
   if (newView) {
@@ -869,6 +934,9 @@ export async function route() {
 }
 
 export async function boot() {
+  setSP({});
+  navStack.length = 0;
+  navGoingBack = false;
   try {
     setMe(await store.me());
     await finishRegistration();
@@ -881,6 +949,7 @@ export async function boot() {
 
 // Click actions of this module (one "if" per data-act).
 export async function click(a, el, e) {
+  if (a === 'back') return goBack();
   if (a === 'demotoggle') { setDemoBarOpen(!isDemoBarOpen()); render(); return; }
   if (a === 'signintoggle') { ui.signinOpen = !ui.signinOpen; if (!ui.signinOpen) ui.forgotPw = false; render(); if (ui.signinOpen) $('#signin-bar input[name="email"]')?.focus(); return; }
   if (a === 'forgottoggle') { ui.forgotPw = !ui.forgotPw; ui.signinOpen = true; render(); $('#signin-bar input[name="email"]')?.focus(); return; }

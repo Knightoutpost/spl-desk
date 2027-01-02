@@ -5,7 +5,7 @@ import { store, me, seasons, LG, S, hosts, AU, setHosts } from './state.js';
 import { $, esc, ui, active, pick, say, showCheck } from './core.js';
 import { act, reload, href, until, pill, render, confirmTwice } from './ui-shell.js';
 import { vHosts } from './identity-hosts.js';
-import { entrantList, entriesBox, seedPublic, seedBox, istToIso } from './entries-seeding.js';
+import { entrantList, entriesBox, seedPublic, seedBox, istToIso, seasonPlayersSection } from './entries-seeding.js';
 import { fixtureRows } from './fixtures-rounds.js';
 import { whiteBoards, legsText, vReplace } from './lineups-jokers.js';
 import { auOpen } from './auction.js';
@@ -52,6 +52,7 @@ export function vSeasons() {
   const st = { setup: '<span class="pill warn">Upcoming</span>', active: '<span class="pill ok">In progress</span>', completed: '<span class="pill info">Completed</span>' };
   return `<section class="band"><p class="sub">Every season keeps its own teams, lineups, results and table. Completed seasons are locked and stay readable.</p>
   <div class="scroll"><table class="ss"><thead><tr><th>Season</th><th>Status</th><th>Jokers</th><th>3 C/D options</th><th>Subs</th><th>Playoffs</th><th></th></tr></thead><tbody>${seasons.map(s => `<tr><td>${esc(s.name)}</td><td>${st[s.status] || esc(s.status)}</td><td>${s.jokers}</td><td>${s.cd_swaps}</td><td>${s.subs}</td><td>${s.playoff_format && s.playoff_format !== 'none' ? `${s.playoff_teams} teams, ${poMatches(s.playoff_format, s.playoff_teams)} matches` : 'None'}</td><td><a href="#/${esc(s.slug)}/table">Table</a> · <a href="#/${esc(s.slug)}/fixtures">Fixtures</a></td></tr>`).join('')}</tbody></table></div>
+  ${seasonPlayersSection()}
   ${entrantList()}
   ${seedPublic()}
   ${me?.allSeasons ? `<h3>Start a new season</h3><form class="cfg" data-form="newseason" data-roster-n="">

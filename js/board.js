@@ -17,7 +17,7 @@ export function pickSeason(seasons, auctions, want) {
 
 const SHELL = `
   <a class="skip" href="#stage">Skip to the player on the block</a>
-  <header class="top" id="hdr"></header>
+  <header class="top" id="hdr"><a class="back" href="./">← Back</a></header>
   <p class="conn" id="conn" role="status" hidden></p>
   <div class="notice" id="notice" role="alert" hidden></div>
   <main id="main" hidden>
@@ -142,7 +142,7 @@ export function mountBoard(root, { store, params, win = window }) {
     else if (!s.loaded && s.failing) text = 'The auction data does not load. Retrying.';
     notice.textContent = text; notice.hidden = !text;
     $('main').hidden = !s.data || !!s.error?.unavailable;
-    if (!s.data) { M = null; prev = null; if (s.loaded) { put('hdr', ''); hideMoment(); } status(); return; }
+    if (!s.data) { M = null; prev = null; if (s.loaded) { put('hdr', '<a class="back" href="./">← Back</a>'); hideMoment(); } status(); return; }
     if (s.failing) { status(); return; }
     M = V.model(s.data);
     const sameSeason = prev && prev.season.id === s.data.season.id;

@@ -114,6 +114,7 @@ document.addEventListener('toggle', e => {
     if (same) return;
   }
   ui.open[d.dataset.k] = d.open;
+  if (d.open && d.dataset.sp) entriesSeeding.onSeasonPlayersToggle(d.dataset.sp);
 }, true);
 document.addEventListener('input', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
 document.addEventListener('change', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
