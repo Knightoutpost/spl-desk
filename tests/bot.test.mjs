@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { parseResults } from '../bot/parse.mjs';
 import { decide, buildPairings, ist, checkMessages, lichessFetcher, linksOf } from '../bot/bot.mjs';
@@ -513,4 +515,44 @@ test('bot alignment: bot_enabled false stops bot; 13:00 sends 4h upcoming only; 
   assert.deepEqual(aFin[0].logKeys, ['final:s1:0']);
   d2.sent.push(...aFin[0].logKeys);
   assert.equal(decide(d2).actions.length, 0);
+});
+
+test('decide: an open round without playing days is skipped, not a RangeError', () => {
+  for (const days of [{ day1: null, day2: null }, { day2: null }]) {
+    const d = base();
+    Object.assign(d.round, days);
+    assert.deepEqual(decide(d).actions, []);
+  }
+});
+
+// Runs main() of the bot with a fake Supabase, Telegram and Lichess. fail: 'rpc' (first write answers 503) or 'tg' (every message fails).
+const runBot = fail => {
+  const d = base();
+  const fake = `
+    const J = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
+    const D = ${JSON.stringify({ d, games: GAMES, updates: [upd(1, '2026-12-13T11:00:00Z', 'https://lichess.org/AAAA1111'), upd(2, '2026-12-13T11:01:00Z', 'https://lichess.org/BBBB2222')] })};
+    let n = 0;
+    globalThis.fetch = async (url, o = {}) => {
+      url = String(url);
+      if (url.includes('getUpdates')) return J({ ok: true, result: D.updates });
+      if (url.includes('sendMessage')) return ${fail === 'tg'} ? J({ ok: false }, 502) : J({ ok: true, result: {} });
+      if (url.includes('lichess.org')) return J(D.games[url.split('/').pop()]);
+      const p = url.split('/rest/v1/')[1];
+      if (p.startsWith('rpc/')) { console.log('RPC ' + JSON.parse(o.body).p_game_id); return ++n === 1 && ${fail === 'rpc'} ? J({}, 503) : J(null); }
+      if (o.method === 'POST') { if (p.startsWith('bot_state')) console.log('OFFSET ' + JSON.parse(o.body).value.offset); return J([]); }
+      if (p.startsWith('seasons?bot')) return J([{ ...D.d.season, bot_enabled: true }]);
+      const t = p.split('?')[0];
+      return J({ rounds: [D.d.round], fixtures: D.d.fixtures, teams: D.d.teams, lineups: D.d.lineups, people: D.d.people, person_contacts: D.d.contacts }[t] || []);
+    };`;
+  const r = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fake), fileURLToPath(new URL('../bot/bot.mjs', import.meta.url))],
+    { encoding: 'utf8', env: { ...process.env, SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'k', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100', NOW: '2026-12-13T12:00:00Z', DRY_RUN: '' } });
+  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET) /.test(x));
+};
+
+test('main: a failed result write keeps the Telegram offset at that message', () => {
+  assert.deepEqual(runBot('rpc'), ['RPC AAAA1111', 'OFFSET 1']);
+});
+
+test('main: a failed confirmation message does not stop the later results', () => {
+  assert.deepEqual(runBot('tg'), ['RPC AAAA1111', 'RPC BBBB2222', 'OFFSET 3']);
 });

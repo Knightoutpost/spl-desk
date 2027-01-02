@@ -280,6 +280,7 @@ export function decide(d) {
   }
 
   // 2. scorecard and reminders. Playing days, plus the morning after day 2 (scorecard only, when this run recorded results).
+  if (!round.day1 || !round.day2) return { actions };
   const now = ist(d.now.getTime());
   const dayNum = now.date === round.day1 ? 1 : now.date === round.day2 ? 2 : 0;
   const dayAfter = now.date === ist(Date.parse(round.day2 + 'T00:00:00Z') + 24 * 3600 * 1000).date;
@@ -438,7 +439,7 @@ async function main() {
 
   const stored = (await rest('bot_state?key=eq.telegram_offset&select=value'))[0]?.value?.offset;
   const updates = await tg('getUpdates', { offset: stored, timeout: 0, allowed_updates: ['message', 'edited_message'] });
-  const newOffset = updates.length ? Math.max(...updates.map(u => u.update_id)) + 1 : stored;
+  let newOffset = updates.length ? Math.max(...updates.map(u => u.update_id)) + 1 : stored;
   const saveOffset = async () => {
     if (dry || newOffset === undefined || newOffset === stored) return;
     await rest('bot_state?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates', body: { key: 'telegram_offset', value: { offset: newOffset } } });
@@ -548,7 +549,8 @@ async function main() {
             await say(`Not recorded. ${msg}`, a.replyTo);
             continue;
           }
-          await say(a.okText, a.replyTo);
+          // The result is saved: a failed confirmation must not stop the later results.
+          await say(a.okText, a.replyTo).catch(e => { failed = true; console.error(e.message); });
         }
       } else if (a.type === 'send') {
         if (dry) console.log('[dry] send' + (a.replyTo ? ` (reply to ${a.replyTo})` : '') + ':\n' + a.text + '\n');
@@ -563,7 +565,11 @@ async function main() {
     } catch (e) {
       failed = true;
       console.error(e.message);
-      if (a.type === 'result') break; // keep order: do not reply about unsaved results
+      if (a.type === 'result') { // keep order: do not reply about unsaved results
+        // Telegram sends this message and all later ones again on the next run.
+        newOffset = Math.min(...updates.filter(u => (u.message || u.edited_message)?.message_id === a.replyTo).map(u => u.update_id));
+        break;
+      }
     }
   }
   await saveOffset();

@@ -473,9 +473,10 @@ await expectOk('db: roster 4 teams of 8', 'select import_roster($1,$2::jsonb)', 
 const cTeams = await addFixtures(C, 1, 2);
 await expectOk('db: league boards can still change in setup', 'update seasons set league_boards=4 where id=$1', [C]);
 await expectOk('db: ... and back to 6', 'update seasons set league_boards=6 where id=$1', [C]);
+await expectErr('db: board points of the wrong length refused', "update seasons set board_points='{4,3.5,3,2.5}' where id=$1", [C], /seasons_league_boards_check|check constraint/);
 await expectOk('db: start season C', 'select start_season($1)', [C]);
 await expectErr('db: league boards are fixed once the season starts', 'update seasons set league_boards=4 where id=$1', [C], /fixed once the season starts/);
-await expectErr('db: board points of the wrong length refused after the start', "update seasons set board_points='{4,3.5,3,2.5}' where id=$1", [C], /seasons_league_boards_check|check constraint/);
+await expectErr('db: board points of the wrong length are fixed after the start (migration 033)', "update seasons set board_points='{4,3.5,3,2.5}' where id=$1", [C], /league board points are fixed/);
 {
   const P = {};   // team number -> person ids by k (k 0-3 A/B, 4-7 C/D)
   for (let t = 1; t <= 4; t++) { P[t] = []; for (let k = 0; k < 8; k++) P[t].push(await pidOf(`c${t}_${k}`)); }

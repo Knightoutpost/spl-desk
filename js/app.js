@@ -3,7 +3,7 @@ import * as R from './rules.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { supabaseStore, demoStore } from './data.js';
 import { sanitizeHtml, textToHtml } from './sanitize.js';
-import { store, S, loadedAt, setStore } from './modules/state.js';
+import { store, me, S, loadedAt, setStore } from './modules/state.js';
 import { $, esc, ui, pick, captainTeams, nextOpen } from './modules/core.js';
 import { act, reload, until, toastNode, PEND_ACTS, pendN, markPending, leavePend, render, route, boot } from './modules/ui-shell.js';
 import { boardOptions, shapeNote, shapeOf } from './modules/seasons-setup.js';
@@ -159,7 +159,13 @@ document.addEventListener('submit', e => {
   }
   if (store.demo) $('#foot').innerHTML = `Demo mode: sample data in this browser only. Add the Supabase keys in js/config.js to use the shared league database. <button class="ghost sm" data-act="demoreset">Reset demo data</button>`;
   if (/(?:^|[#&])type=recovery(?:&|$)/.test(location.hash)) ui.resetPw = true;
-  store.onAuth(ev => { if (ev === 'PASSWORD_RECOVERY') ui.resetPw = true; boot(); });
+  // Supabase sends SIGNED_IN again each time the tab comes back. For the person already signed in nothing changed: a boot would empty a half-typed form.
+  store.onAuth((ev, email) => {
+    if (ev === 'PASSWORD_RECOVERY') ui.resetPw = true;
+    if (ev === 'SIGNED_OUT') ui.resetPw = false;
+    if (ev === 'SIGNED_IN' && email && me?.email?.toLowerCase() === email.toLowerCase()) return;
+    boot();
+  });
   addEventListener('hashchange', route);
   addEventListener('keydown', e => { if (e.key === 'Escape' && ui.moreOpen) uiShell.closeMoreMenu(true); });
   addEventListener('resize', () => { if (ui.moreOpen) uiShell.syncMoreMenu(); });

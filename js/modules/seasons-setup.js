@@ -257,9 +257,9 @@ export async function click(a, el, e) {
   }
   if (a === 'copyroster') return act(copyRoster);
   if (a === 'ratings') return act(async () => {
-    const ps = S.teams.flatMap(T => T.players).filter(p => S.season.status === 'setup' || !p.rating);
+    const sid = S.season.id, ps = S.teams.flatMap(T => T.players).filter(p => S.season.status === 'setup' || !p.rating);
     const got = await fetchLichessRatings(ps.map(p => p.li));
-    const n = Object.keys(got.ratings).length ? await store.setRatings(S.season.id, got.ratings) : 0;
+    const n = Object.keys(got.ratings).length ? await store.setRatings(sid, got.ratings) : 0;
     ui.ratingMsg = `${n} ratings stored.${got.missing.length ? ` Not found or no rapid games on Lichess: ${got.missing.join(', ')}.` : ''}${got.prov.length ? ` Provisional (few rapid games): ${got.prov.join(', ')}.` : ''}`;
   }, 'Lichess ratings fetched.');
   if (a === 'start') {

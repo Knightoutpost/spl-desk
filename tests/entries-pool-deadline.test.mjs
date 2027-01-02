@@ -38,6 +38,9 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
   ok('db: migration 028 runs twice cleanly (idempotent)', await err(db, mig028) === null);
   const mig032 = fs.readFileSync(new URL('../supabase/migrations/032_import_optional_email.sql', import.meta.url), 'utf8');
   ok('db: migration 032 runs after 028 cleanly (idempotent)', await err(db, mig032) === null && await err(db, mig032) === null);
+  // 028 and 032 put older functions back; 038 holds the newest ones.
+  const mig038 = fs.readFileSync(new URL('../supabase/migrations/038_state_guards.sql', import.meta.url), 'utf8');
+  ok('db: migration 038 runs twice cleanly (idempotent)', await err(db, mig038) === null && await err(db, mig038) === null);
 
   const ORG = 'org@x.com', SH = 'sh@x.com', H = 'abcdef01';
   await db.exec(`insert into hosts (email, permanent) values ('${ORG}', true)`);
@@ -164,6 +167,9 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
   ok('db: frozen ratings refuse reset_entry_selection', /frozen/.test(await err(db, 'select reset_entry_selection($1)', [sid]) || ''));
   ok('db: frozen ratings refuse set_team_count', /frozen/.test(await err(db, 'select set_team_count($1,4)', [sid]) || ''));
   ok('db: frozen ratings refuse host_add_entry', /frozen/.test(await err(db, 'select host_add_entry($1,null,null,null,null,null,false,false,$2,$3)', [sid, H, pids[30]]) || ''));
+  ok('db: frozen ratings refuse set_entries(open)', /frozen/.test(await err(db, 'select set_entries($1,true)', [sid]) || ''));
+  ok('db: frozen ratings refuse a deadline that reopens entries', /frozen/.test(await err(db, 'select set_entries_deadline($1,$2,false)', [sid, futureIso]) || '')
+    && /frozen/.test(await err(db, 'select set_entries_deadline($1,$2,true)', [sid, futureIso]) || ''));
 
   await db.query("select seed_freeze($1,false,'Extend deadline to add late players')", [sid]);
 
@@ -178,6 +184,16 @@ const err = async (db, sql, p) => { try { if (p) await db.query(sql, p); else aw
   await db.query('select set_entries_deadline($1,$2,true)', [sid, futureIso]);
   await as('p32@x.com');
   ok('db: extending with p_open=true clears manual close and allows p32 to join', await err(db, 'select join_season($1,false,false,$2)', [sid, H]) === null);
+
+  // Clearing an expired closing date keeps the entries closed; clearing a future one keeps them open.
+  await as(SH);
+  await db.query('select set_entries_deadline($1,null)', [sid]);
+  ok('db: clearing a future closing date keeps entries open', await one('select entries_open and entries_closed_at is null and entries_close_at is null from seasons where id=$1', [sid]));
+  await db.query('select set_entries_deadline($1,$2)', [sid, pastIso]);
+  await db.query('select set_entries_deadline($1,null)', [sid]);
+  ok('db: clearing an expired closing date keeps entries closed at that date', await one('select not entries_open and entries_closed_at = $2::timestamptz and entries_close_at is null from seasons where id=$1', [sid, pastIso]));
+  await as('p30@x.com');
+  ok('db: join_season refused after an expired closing date is cleared', /not open/.test(await err(db, 'select join_season($1,false,false,$2)', [sid, H]) || ''));
 
   // Post-deadline host_add_entry (both existing personId and new player + conflicts)
   await as(SH);

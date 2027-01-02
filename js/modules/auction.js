@@ -1,6 +1,6 @@
 // Module auction (see .claude/MODULES.md). Split out of js/app.js on 2026-12-15 (issue #29).
 import * as R from '../rules.js';
-import { store, me, LG, S, hosts, SD, AU, setAU } from './state.js';
+import { store, me, LG, S, hosts, SD, AU, noAuction, setAU } from './state.js';
 import { $, esc, ui, pick, say, teamColorIdx } from './core.js';
 import { act, reload, href, until, pill, rulesHtml, render, askConfirm } from './ui-shell.js';
 import { lakh, seedLocked, potPill } from './entries-seeding.js';
@@ -46,7 +46,9 @@ export const auActive = () => !!me && (!!me.isAdmin || auMine().length > 0);
 export const auPhase = a => (a.status === 'done' ? 'Auction complete' : a.phase === 'r1' ? 'Round 1' : a.phase === 'r2' ? 'Round 2' : 'Pick round');
 export const auPill = s => ({ ready: pill('warn', 'Ready'), live: pill('ok', 'Live'), paused: pill('warn', 'Paused'), done: pill('', 'Done') }[s] || '');
 export const istSec = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
-export const auTyping = () => { const el = document.activeElement; return !!el && !!el.closest?.('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); };
+// A select keeps the focus after a choice, so it counts as typing only while its list is open (an old browser cannot tell: then it always counts).
+const listOpen = el => { try { return el.matches(':open'); } catch { return true; } };
+export const auTyping = () => { const el = document.activeElement; return !!el && !!el.closest?.('#app') && (/^(INPUT|TEXTAREA)$/.test(el.tagName) || (el.tagName === 'SELECT' && listOpen(el))); };
 
 // Screen readers (#12): one hidden status region, written when lot, price, leader, result or status changes, never on a clock tick.
 export function auSpeak(prev, a) {
@@ -69,30 +71,35 @@ export function auSpeak(prev, a) {
 }
 
 // Loads the state. Returns true when it changed. A store without the auction (migration 017 missing) gives no auction.
+// Only the newest load of the loaded season counts: a late reply is dropped.
+let auLoadNo = 0;
 export async function auctionLoad() {
   if (!store.auctionState || !LG) return false;
-  if (AU.sid !== LG.season.id) setAU({ st: null, sid: LG.season.id, sig: '', offset: 0, log: [], logV: -1, check: null });
+  const sid = LG.season.id;
+  if (AU.sid !== sid) setAU({ ...noAuction(), sid });
+  const au = AU, no = ++auLoadNo, late = () => au !== AU || no !== auLoadNo;
   let st = null;
-  try { st = await store.auctionState(LG.season.id); AU.fail = false; AU.okAt = Date.now(); } catch (e) { AU.fail = true; if (AU.st) throw e; }
-  const sig = JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
+  try { st = await store.auctionState(sid); if (late()) return false; AU.fail = false; AU.okAt = Date.now(); }
+  catch (e) { if (late()) return false; AU.fail = true; if (AU.st) throw e; }
+  const sig = AU.fail ? 'fail' : JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
   const prevA = AU.st?.auction;
+  if (st?.auction.status !== 'done') AU.settle = false; else if (prevA && prevA.status !== 'done') AU.settle = true;
   if (!st || st.auction.seed_hash !== prevA?.seed_hash) { AU.check = null; AU.log = []; AU.logV = -1; }
   AU.sig = sig; AU.st = st;
   auSpeak(prevA, st?.auction);
   if (st) AU.offset = Date.parse(st.now) - Date.now();
-  if (st && ui.atab === 'log' && AU.logV !== st.auction.version) { AU.log = await store.auctionLog(LG.season.id); AU.logV = st.auction.version; }
+  if (st && ui.atab === 'log' && AU.logV !== st.auction.version) { const log = await store.auctionLog(sid); if (!late()) { AU.log = log; AU.logV = st.auction.version; } }
   return changed;
 }
 
-// After a load: when the auction ended, the teams changed, so load the season again.
-export async function auctionSettled(prev) { if (prev && prev !== 'done' && auStatus() === 'done') await reload(); }
+// After a load: when the auction ended, the teams changed, so load the season again. AU.settle stays set until that works.
+export async function auctionSettled() { if (AU.settle) { await reload(); AU.settle = false; AU.drawn = null; } }
 
 // One own action (bid, pick, pause, undo, start): run it, then poll once at once.
 export async function aact(fn, okMsg) {
   if (ui.busy) return;
   ui.busy = true;
-  const prev = auStatus();
-  try { await fn(); if (okMsg) say(okMsg); await auctionLoad(); await auctionSettled(prev); }
+  try { await fn(); if (okMsg) say(okMsg); await auctionLoad(); await auctionSettled(); }
   catch (e) { say(e.message || String(e), true); try { await auctionLoad(); } catch { /* keep the old screen */ } }
   ui.busy = false;
   render();
@@ -102,10 +109,11 @@ export async function auctionPoll() {
   if (AUT.busy || !AUT.sid || ui.busy) return;
   AUT.busy = true; AUT.last = Date.now();
   try {
-    const prev = auStatus(), changed = await auctionLoad();
-    await auctionSettled(prev);
-    if (changed && !auTyping()) render();
+    await auctionLoad();
+    await auctionSettled();
   } catch { /* offline for a moment: the next poll tries again */ }
+  // Compare with what the screen shows, not with the last poll: a change that came while someone typed is drawn later.
+  if (AUT.sid && AU.drawn !== AU.sig && !auTyping()) { render(); AU.drawn = AU.sig; }
   auOffSync();
   AUT.busy = false;
 }
@@ -125,9 +133,10 @@ export function auctionStop() {
   Object.assign(AUT, { sid: null, poll: null, clock: null, unsub: null, busy: false });
 }
 
-// Timers and subscription run only while the Auction view is open and the auction is ready, live or paused.
+// Timers and subscription run only while the Auction view is open and the auction is ready, live or paused,
+// or while something still has to load (the first state, or the teams after the end).
 export function auctionRun() {
-  const want = ui.view === 'auction' && LG && AU.st && auOpen() ? LG.season.id : null;
+  const want = ui.view === 'auction' && LG && (auOpen() || AU.settle || (AU.fail && !AU.st)) ? LG.season.id : null;
   if (want === AUT.sid) return;
   auctionStop();
   if (!want) return;
@@ -374,6 +383,8 @@ export function auLog() {
 }
 
 export function vAuction() {
+  AU.drawn = AU.sig;
+  if (!AU.st && AU.fail) return '<section class="band"><p class="notice bad" role="alert">The auction could not be loaded. Trying again.</p></section>';
   if (!AU.st) return `<section class="band"><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>${esc(LG.season.name)}</h2>${auPill(a.status)}</div>

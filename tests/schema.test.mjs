@@ -541,4 +541,26 @@ await expectErr('even the owner cannot delete a permanent host directly', "delet
 await expectOk('the owner unsets permanent', "update hosts set permanent = false where email='perm@x.com'");
 await expectOk('then removes the host', "delete from hosts where email='perm@x.com'");
 
+// ---- 033: a replaced player does not count in the roster check (schema.sql alone), and the league board points lock.
+await as(HOST);
+await db.exec("insert into seasons (name, slug, board_min) values ('S9','s9',0)");
+const s9 = (await q("select id from seasons where slug='s9'"))[0].id;
+await expectOk('import_roster s9', 'select import_roster($1,$2::jsonb)', [s9, JSON.stringify(rows.slice(0, 24).map(r => ({ ...r, name: 'N' + r.name, lichess: 'n' + r.lichess, email: 'n' + r.email, telegram: undefined })))]);
+const T9 = (await q('select id from teams where season_id=$1 order by name', [s9])).map(x => x.id);
+await db.query('insert into rounds (season_id, round, day1, day2) values ($1,0,current_date + 2,current_date + 3)', [s9]);
+for (let i = 0; i < 2; i++) await db.query('insert into fixtures (season_id,round,slot,home_team,away_team) values ($1,0,$2,$3,$4)', [s9, i, T9[i], T9[3 - i]]);
+await expectOk('replace_player before the start', "select replace_player($1,$2,'withdrew',0,'Late Sub','latesub9')", [s9, await pid('nu1_2')]);
+await expectOk('start_season accepts a replaced roster', 'select start_season($1)', [s9]);
+await expectErr('league board points are fixed once the season starts', "update seasons set board_points = '{4,3,2,1}' where id=$1", [s9], /league board points are fixed|fixed/);
+
+// ---- drift: the last definition of every function in schema.sql is the one of the newest migration that defines it.
+{
+  const defs = url => new Map([...fs.readFileSync(url, 'utf8').replace(/--.*$/gm, '').replace(/\r/g, '').replace(/\n\s*\n/g, '\n')
+    .matchAll(/^create (?:or replace )?function\s+(\w+)[\s\S]*?(\$\w*\$)[\s\S]*?\2[^;]*;/gm)].map(m => [m[1], m[0].replace(/\s+/g, ' ')]));
+  const dir = new URL('../supabase/migrations/', import.meta.url), newest = new Map(), all = defs(SCHEMA);
+  for (const f of fs.readdirSync(dir).sort()) for (const [n, d] of defs(new URL(f, dir))) newest.set(n, d);
+  const drift = [...newest].filter(([n, d]) => all.get(n) !== d).map(([n]) => n);
+  ok('schema.sql has the newest definition of every migrated function', drift.length === 0, drift.join(', '));
+}
+
 console.log(`\nTOTAL ${pass + fail}  PASS ${pass}  FAIL ${fail}`);

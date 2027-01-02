@@ -500,11 +500,11 @@ export async function click(a, el, e) {
   }
   if (a === 'seedfetch') {
     const src = EN.pool?.length ? EN.pool : SD.table;
-    const ps = src.map(r => ({ person_id: r.person_id, lichess: r.lichess, chesscom: r.chesscom }));
+    const ps = src.map(r => ({ person_id: r.person_id, lichess: r.lichess, chesscom: r.chesscom })), sid = LG.season.id;
     el.textContent = 'Fetching… (Chess.com is read one player at a time)'; el.disabled = true;
     return act(async () => {
       const got = store.demo ? await store.demoRatings(ps) : await fetchSeedRatings(ps);
-      const n = await store.seedSaveRatings(LG.season.id, got.rows);
+      const n = await store.seedSaveRatings(sid, got.rows);
       ui.seedMsg = `${n} players saved.${got.missing.length ? ` No rating on Lichess or Chess.com: ${got.missing.join(', ')}. Enter an override with a reason.` : ''}`;
     }, 'Ratings fetched.');
   }
@@ -520,9 +520,11 @@ export async function click(a, el, e) {
     const rows = (ui.impRows || []).filter(p => !p.errors.length && !p.result);
     if (ui.impStale) { say('The rows changed. Select Check rows again.', true); render(); return; }
     if (!rows.length || !confirmTwice(el, `Adds ${rows.length} player${rows.length === 1 ? '' : 's'} to the season entries.`)) return;
+    // The season can change while a long action runs: every step uses the season it started in.
+    const sid = LG.season.id, rulesHash = EN.hash;
     return act(async () => {
       for (const p of rows) {
-        try { await store.hostAddEntry(LG.season.id, { ...p, rulesHash: EN.hash }); p.result = 'Added'; }
+        try { await store.hostAddEntry(sid, { ...p, rulesHash }); p.result = 'Added'; }
         catch (x) { p.result = x.message || String(x); }
       }
       const ok = rows.filter(p => p.result === 'Added').length;
@@ -550,8 +552,9 @@ export async function click(a, el, e) {
     return act(() => store.withdrawBench(LG.season.id), `You left the replacement bench for ${LG.season.name}.`);
   }
   if (a === 'entopen') return act(async () => {
-    await store.setEntries(LG.season.id, true);
-    const note = store.notifySeasonOpen ? await store.notifySeasonOpen(LG.season.id) : null;
+    const sid = LG.season.id;
+    await store.setEntries(sid, true);
+    const note = store.notifySeasonOpen ? await store.notifySeasonOpen(sid) : null;
     if (note?.ok) {
       const parts = [];
       if (note.emailsSent > 0) parts.push(`${note.emailsSent} email${note.emailsSent === 1 ? '' : 's'}`);
@@ -671,8 +674,9 @@ export function submit(k, form, v, e) {
     const inv = priceInversions(SD.table.map(r => ({ rank: r.rank, name: r.name, price: ch.has(r.person_id) ? ch.get(r.person_id) : r.base_price })));
     const same = JSON.stringify(inv) === JSON.stringify(ui.bpWarn);
     if (inv.length && !(e?.submitter?.dataset.do === 'anyway' && same)) { ui.bpWarn = inv; say('Check the seed order of the prices.', true); return render(); }
+    const sid = LG.season.id, why = ui.bpReason || null;
     return act(async () => {
-      for (const c of changes) await store.seedBasePriceOverride(LG.season.id, c.r.person_id, c.price, ui.bpReason || null, true);
+      for (const c of changes) await store.seedBasePriceOverride(sid, c.r.person_id, c.price, why, true);
       ui.bpBulk = false; ui.bpVals = null; ui.bpWarn = null; ui.bpReason = '';
     }, `${changes.length} base price${changes.length === 1 ? '' : 's'} saved.`);
   }
@@ -685,10 +689,11 @@ export function submit(k, form, v, e) {
     const iso = istToIso(v.close_date, v.close_time || '23:59');
     if (!iso) { say('Pick a closing date.', true); return render(); }
     const wasOpen = entriesOpen(), openNow = new Date(iso).getTime() > Date.now();
+    const sid = LG.season.id;
     return act(async () => {
-      await store.setEntriesDeadline(LG.season.id, iso, openNow);
+      await store.setEntriesDeadline(sid, iso, openNow);
       if (openNow && !wasOpen && store.notifySeasonOpen) {
-        const note = await store.notifySeasonOpen(LG.season.id);
+        const note = await store.notifySeasonOpen(sid);
         if (note?.ok) {
           const parts = [];
           if (note.emailsSent > 0) parts.push(`${note.emailsSent} email${note.emailsSent === 1 ? '' : 's'}`);
