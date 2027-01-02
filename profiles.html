@@ -25,10 +25,22 @@
   .deck-nav button:hover:not(:disabled) { border-color: var(--mint); color: var(--mint); }
   .deck-nav button:disabled { opacity: .4; cursor: default; }
   .deck-meta { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; font-weight: 700; }
+  .deck-meta .upd, .grid-item-meta .upd { font-size: .82rem; font-weight: 500; color: var(--mute); }
   .slide-shell { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: 1.1rem 1.25rem; }
   .grid-list { display: flex; flex-direction: column; gap: 1.25rem; }
   .grid-item { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem 1.15rem; }
-  .grid-item-meta { display: flex; align-items: center; gap: .6rem; margin-bottom: .65rem; font-size: .9rem; color: var(--mute); }
+  .grid-item-meta { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .65rem; font-size: .9rem; color: var(--mute); }
+  @media (max-width: 640px) {
+    #profiles-app { padding: .65rem; gap: .75rem; }
+    .pbar h1 { font-size: 1.2rem; }
+    .pcontrols { width: 100%; }
+    .pcontrols input { flex: 1 1 100%; }
+    .pcontrols select, .pcontrols button { flex: 1 1 auto; min-height: 44px; }
+    .deck-nav { flex-wrap: wrap; gap: .5rem; padding: .6rem .75rem; }
+    .deck-nav button { min-height: 44px; flex: 1 1 auto; }
+    .deck-meta { order: -1; width: 100%; justify-content: center; font-size: .9rem; }
+    .slide-shell, .grid-item { padding: .85rem; }
+  }
 </style>
 </head>
 <body>
