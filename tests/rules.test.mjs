@@ -817,6 +817,7 @@ describe('mock rounds', () => {
     const S = buildState(rowsFor());
     assert.equal(checkSubstitution(S.mock, 0, 0, 3, pid(0, 5)), null);
     assert.equal(checkSubstitution(S.mock, 0, 0, 0, pid(0, 1)), 'That player is already in the lineup.');
+    assert.equal(checkSubstitution(S.mock, 0, 0, 0, pid(0, 5)), 'Board 1 already has a result. A host must delete the result first.');
   });
   test('mock round status: open while the season is upcoming, done when closed', () => {
     const S = buildState(rowsFor());

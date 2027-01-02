@@ -871,6 +871,9 @@ export function demoStore() {
       if (!hostOf(fid) && !mock && !isPO(f) && ffAt && Date.now() >= ffAt.getTime() && !db.lineups.some(x => x.fixture_id === fid && x.team_id === team))
         fail('It is past 13:00 IST on playing day 1, so the missing lineup is a forfeit. Only a host can change that.');
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team), old = l && [...l.boards];
+      // Result lock (decided 2027-01-02): a board with a result keeps its player, for hosts too.
+      const locked = l && db.results.filter(x => x.fixture_id === fid && x.board < boards.length && (l.boards[x.board] || null) !== (boards[x.board] || null)).map(x => x.board);
+      if (locked?.length) fail(`Board ${Math.min(...locked) + 1} already has a result. A host must delete the result first.`);
       const by = { submitted_by: meId() || 'host', by_host: isAdmin() };
       if (l) Object.assign(l, { boards: [...boards], submitted_at: new Date().toISOString(), ...by });
       else db.lineups.push({ fixture_id: fid, team_id: team, boards: boards.map(x => x || null), late: isRevealed(f) && !mock && !isPO(f), submitted_at: new Date().toISOString(), ...by });
@@ -890,6 +893,7 @@ export function demoStore() {
       if (!hostOf(fid) && !isRevealed(f)) fail('Before the deadline, change the lineup itself. Substitutions start at 23:30 on the deadline day.');
       if (!db.lineups.some(x => x.fixture_id === fid && x.team_id === team)) fail('There is no lineup to change.');
       if (board < 0 || board >= (s.league_boards ?? 4)) fail('Pick a board.');
+      if (db.results.some(x => x.fixture_id === fid && x.board === board)) fail(`Board ${board + 1} already has a result. A host must delete the result first.`);
       const mock = f.round < 0;
       if (!mock && db.substitutions.filter(x => x.team_id === team && fixture(x.fixture_id).round >= 0).length >= s.subs) fail('No substitutions left in the league phase.');
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team);
@@ -1156,6 +1160,8 @@ export function demoStore() {
       guard(f);
       const nb = s.team_size ?? 6;
       if (a === b || a < 0 || b < 0 || a >= nb || b >= nb) fail('Pick two different boards.');
+      const hasRes = [a, b].filter(k => db.results.some(x => x.fixture_id === fid && x.board === k));
+      if (hasRes.length) fail(`Board ${Math.min(...hasRes) + 1} already has a result. A host must delete the result first.`);
       if (db.destiny_swaps.filter(x => x.team_id === team && fixture(x.fixture_id).season_id === s.id).length >= s.destiny_swaps) fail('No Destiny Swaps left this season.');
       const LG = fullState(s.id), x = LG.fx[fid];
       if (!hostOf(fid)) { const w = destinyWindow(LG.po, x.r, x.i); if (!w.open) fail(w.why); }

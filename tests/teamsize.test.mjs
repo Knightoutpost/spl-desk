@@ -360,11 +360,43 @@ await db.query('delete from results where fixture_id=$1 and board in (6,7)', [pf
 ok('db: only 6 of 8 results in: no tiebreak yet', (await q('select tiebreak_open($1,0) o', [pf.id]))[0].o === false);
 await db.query("insert into results (fixture_id, board, outcome) values ($1,6,'D'), ($1,7,'D')", [pf.id]);
 await db.query('update rounds set day1=current_date, day2=current_date + 1 where season_id=$1 and round=100', [C]);   // lineups are shown now
+// Result lock (decided 2027-01-02): a Destiny Swap is refused when either board has a result, for a host too.
+const swapLock = n => new RegExp(`Board ${n} already has a result\\. A host must delete the result first\\.`);
+await as(cap(1));
+await expectErr('db: Destiny Swap refused, both boards have a result (captain)', 'select destiny_swap($1,$2,0,7)', [pf.id, cTeams[0].id], swapLock(1));
+await as(ORG);
+await expectErr('db: Destiny Swap refused, both boards have a result (host)', 'select destiny_swap($1,$2,0,7)', [pf.id, cTeams[0].id], swapLock(1));
+await expectOk('db: host deletes the result of board 1', "select report_result($1,0,'')", [pf.id]);
+await as(cap(1));
+await expectErr('db: Destiny Swap refused, board 8 still has a result', 'select destiny_swap($1,$2,0,7)', [pf.id, cTeams[0].id], swapLock(8));
+await expectErr('db: Destiny Swap refused, board 4 has a result', 'select destiny_swap($1,$2,0,3)', [pf.id, cTeams[0].id], swapLock(4));
+await as(ORG);
+await expectOk('db: host deletes the result of board 8', "select report_result($1,7,'')", [pf.id]);
 await as(cap(1));
 await expectOk('db: Destiny Swap of boards 1 and 8 (captain, window open)', 'select destiny_swap($1,$2,0,7)', [pf.id, cTeams[0].id]);
 await expectErr('db: Destiny Swap of board 9 refused', 'select destiny_swap($1,$2,0,8)', [pf.id, cTeams[0].id], /Pick two different boards/);
 await su();
 ok('db: the swap moved the players on boards 1 and 8', (await q('select boards[1] a, boards[8] b from lineups where fixture_id=$1 and team_id=$2', [pf.id, cTeams[0].id]))[0].a === players[1][7]);
+// Host correction of the playoff lineup: same lock
+{
+  const cur = (await q('select boards from lineups where fixture_id=$1 and team_id=$2', [pf.id, cTeams[0].id]))[0].boards;
+  await as(ORG);
+  await expectOk('db: host saves a result on playoff board 1', "select report_result($1,0,'D')", [pf.id]);
+  const swapped = [...cur]; [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+  await expectErr('db: playoff host correction of a board with a result is refused', 'select submit_lineup($1,$2,$3::uuid[])', [pf.id, cTeams[0].id, swapped], swapLock(1));
+  const free = [...cur]; [free[2], free[3]] = [free[3], free[2]];
+  await su(); await db.query("delete from results where fixture_id=$1 and board in (2,3)", [pf.id]);
+  await as(ORG);
+  await expectOk('db: playoff host correction of free boards 3 and 4 is allowed', 'select submit_lineup($1,$2,$3::uuid[])', [pf.id, cTeams[0].id, free]);
+  await expectOk('db: playoff host correction with the same player on board 1 is allowed', 'select submit_lineup($1,$2,$3::uuid[])', [pf.id, cTeams[0].id, cur]);
+  await expectOk('db: the host deletes the results of boards 1 and 2', "select report_result($1,0,''), report_result($1,1,'')", [pf.id]);
+  await expectOk('db: playoff host correction of board 1 is allowed after that', 'select submit_lineup($1,$2,$3::uuid[])', [pf.id, cTeams[0].id, swapped]);
+  await expectOk('db: host restores the playoff lineup', 'select submit_lineup($1,$2,$3::uuid[])', [pf.id, cTeams[0].id, cur]);
+  await su();
+  await db.query("insert into results (fixture_id, board, outcome) values ($1,1,'D'), ($1,2,'D'), ($1,3,'D') on conflict do nothing", [pf.id]);
+}
+await as(ORG);
+await expectOk('db: host saves the results of boards 1 and 8 again', "select report_result($1,0,'D'), report_result($1,7,'D')", [pf.id]);
 
 // state of the playoff: 8 boards, scoring, colours, forfeit
 await su();
