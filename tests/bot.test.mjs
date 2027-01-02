@@ -630,15 +630,16 @@ const runBot = fail => {
       const p = url.split('/rest/v1/')[1];
       if (p.startsWith('rpc/')) { console.log('RPC ' + JSON.parse(o.body).p_game_id); if (++n === 1 && ${fail === 'refuse'}) return J({ message: 'Results are closed.' }, 400); return n === 1 && ${fail === 'rpc'} ? J({}, 503) : J(null); }
       if (o.method === 'POST') { if (p.startsWith('bot_state')) console.log('OFFSET ' + JSON.parse(o.body).value.offset); return J([]); }
+      if (p.startsWith('bot_log?')) console.log('LOG ' + decodeURIComponent(p));
       if (p.startsWith('seasons?bot')) return J([{ ...D.d.season, bot_enabled: true }]);
       const t = p.split('?')[0];
       return J({ rounds: [D.d.round], fixtures: D.d.fixtures, teams: D.d.teams, lineups: D.d.lineups, people: D.d.people, person_contacts: D.d.contacts }[t] || []);
     };`;
   const r = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fake), fileURLToPath(new URL('../bot/bot.mjs', import.meta.url))],
     { encoding: 'utf8', env: { ...process.env, SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'k', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100', NOW: '2026-12-13T12:00:00Z', DRY_RUN: '' } });
-  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET|SEND) /.test(x));
+  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET|SEND|LOG) /.test(x));
 };
-const noSend = l => l.filter(x => !x.startsWith('SEND '));
+const noSend = l => l.filter(x => /^(RPC|OFFSET) /.test(x));
 
 test('main: a failed result write keeps the Telegram offset at that message', () => {
   assert.deepEqual(noSend(runBot('rpc')), ['RPC AAAA1111', 'OFFSET 1']);
@@ -656,4 +657,13 @@ test('main: the scorecard shows only the results the database accepted', () => {
   assert.match(card, /B1 .* · no agreed time yet/); // refused: not shown as played
   assert.match(card, /B2 .* · played: 1–0/); // accepted
   assert.match(card, /Rook Lift [\d.]+–0 Pawn Storm/); // only B2 counts
+});
+
+test('main: reminder and missed-game keys are read per match of the round, not for all rounds', () => {
+  const logs = runBot('none').filter(x => x.startsWith('LOG ')).map(x => x.slice(4));
+  const ids = base().fixtures.map(f => f.id);
+  for (const kind of ['remind', 'missed']) {
+    assert.ok(!logs.some(l => l.includes(`key=like.${kind}:*`)), kind + ': no query over every round');
+    for (const id of ids) assert.ok(logs.some(l => l.includes(`key=like.${kind}:${id}:*`)), kind + ' query for ' + id);
+  }
 });

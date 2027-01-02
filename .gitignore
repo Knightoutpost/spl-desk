@@ -9,3 +9,5 @@ tests/season2-players.mjs
 tests/season3-players.mjs
 tests/season4-players.mjs
 private/
+devcred.txt
+supabase/.temp/
