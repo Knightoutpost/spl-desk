@@ -299,7 +299,7 @@ export function decideReport(d, results, recorded) {
   const actions = [];
   if (!botOpen(d)) return actions;
   const { season, round } = d;
-  const sent = new Set(d.sent || []);
+  const sent0 = d.sent || [], sent = new Set(sent0);
   const rn = roundName(round.round);
   const pairings = buildPairings(d);
   if (!round.day1 || !round.day2) return actions;
@@ -385,12 +385,14 @@ export function decideReport(d, results, recorded) {
   // The key holds the agreed day and time, so a reschedule gets a new reminder (decided 2027-01-02).
   // Old keys 'remind:fixture:board' (no day and time) count as "reminded for the current agreed time": no new
   // reminder the first run after the deploy; the new key is written without a message.
-  const reminded = new Map(); // 'remind:fixture:board' -> { bare, timed }
-  for (const k of sent) {
+  // d.sent is ordered by time (oldest first), so the last timed key of a board is its most recent reminder.
+  // A return to an earlier time (A, B, A) differs from the most recent reminder, so it is sent again.
+  const reminded = new Map(); // 'remind:fixture:board' -> { bare, last }
+  for (const k of sent0) {
     const m = /^(remind:[^:]+:\d+)(:.+)?$/.exec(k);
     if (!m) continue;
-    const e = reminded.get(m[1]) || { bare: false, timed: false };
-    if (m[2]) e.timed = true; else e.bare = true;
+    const e = reminded.get(m[1]) || { bare: false, last: null };
+    if (m[2]) e.last = k; else e.bare = true;
     reminded.set(m[1], e);
   }
   const soon = [], keys = [], quiet = [];
@@ -402,9 +404,9 @@ export function decideReport(d, results, recorded) {
     const diff = h * 60 + mi - now.min;
     if (diff < 0 || diff > REMIND_MIN) continue;
     const base = `remind:${p.fixtureId}:${p.board}`, key = `${base}:${a.day}:${a.at}`, prior = reminded.get(base);
-    if (sent.has(key)) continue;
-    if (prior && !prior.timed) { quiet.push(key); continue; } // only an old key: already reminded for this time
-    soon.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · ${prior ? 'Rescheduled: now ' : ''}${a.at} IST`);
+    if (prior?.last === key) continue;
+    if (prior && !prior.last) { quiet.push(key); continue; } // only an old key: already reminded for this time
+    soon.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · ${prior?.last ? 'Rescheduled: now ' : ''}${a.at} IST`);
     keys.push(key);
   }
   if (quiet.length) actions.push({ type: 'log', logKeys: quiet });
@@ -577,7 +579,7 @@ async function main() {
   // result far below PostgREST's row limit, however many keys earlier rounds left in bot_log.
   for (const f of fixtures) {
     for (const kind of ['remind', 'missed']) {
-      logRows.push(...(await rest(`bot_log?key=like.${encodeURIComponent(`${kind}:${f.id}:`)}*&select=key`)));
+      logRows.push(...(await rest(`bot_log?key=like.${encodeURIComponent(`${kind}:${f.id}:`)}*&select=key,at&order=at.asc`)));
     }
   }
 
@@ -593,6 +595,13 @@ async function main() {
   // Results first. The scorecard and reminders are built afterwards from the results the database accepted.
   const accepted = resultMap(input);
   let recorded = false, stopped = false, count = 0;
+  // A reminder key can exist already (time A again after B): merge-duplicates moves its "at" to now, so it is the latest.
+  // Other keys keep ignore-duplicates. The bot uses the service role, which bypasses RLS, so the update is allowed.
+  const writeKeys = async keys => {
+    const rem = keys.filter(k => k.startsWith('remind:')), rest0 = keys.filter(k => !k.startsWith('remind:'));
+    if (rest0.length) await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: rest0.map(key => ({ key })) });
+    if (rem.length) await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates', body: rem.map(key => ({ key, at: new Date().toISOString() })) });
+  };
   const exec = async list => {
     count += list.length;
     for (const a of list) {
@@ -622,11 +631,11 @@ async function main() {
               chat_id: env.TELEGRAM_CHAT_ID, text: a.text,
               ...(a.replyTo ? { reply_to_message_id: a.replyTo, allow_sending_without_reply: true } : {}),
             });
-            if (a.logKeys) await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: a.logKeys.map(key => ({ key })) });
+            if (a.logKeys) await writeKeys(a.logKeys);
           }
         } else if (a.type === 'log') {
           if (dry) console.log('[dry] log: ' + a.logKeys.join(', ') + '\n');
-          else await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: a.logKeys.map(key => ({ key })) });
+          else await writeKeys(a.logKeys);
         }
       } catch (e) {
         failed = true;

@@ -70,6 +70,9 @@ export function auSpeak(prev, a) {
   el.textContent = msg;
 }
 
+// An error that a retry cannot fix: the function is missing, no permission, or the store says unavailable.
+export const auPermanent = e => !!e && (e.unavailable === true || ['PGRST202', '42883', '42501'].includes(e.code) || [401, 403].includes(e.status));
+
 // Loads the state. Returns true when it changed. A store without the auction (migration 017 missing) gives no auction.
 // Only the newest load of the loaded season counts: a late reply is dropped.
 let auLoadNo = 0;
@@ -79,9 +82,9 @@ export async function auctionLoad() {
   if (AU.sid !== sid) setAU({ ...noAuction(), sid });
   const au = AU, no = ++auLoadNo, late = () => au !== AU || no !== auLoadNo;
   let st = null;
-  try { st = await store.auctionState(sid); if (late()) return false; AU.fail = false; AU.okAt = Date.now(); }
-  catch (e) { if (late()) return false; AU.fail = true; if (AU.st) throw e; }
-  const sig = AU.fail ? 'fail' : JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
+  try { st = await store.auctionState(sid); if (late()) return false; AU.fail = false; AU.perm = null; AU.okAt = Date.now(); }
+  catch (e) { if (late()) return false; AU.fail = true; if (AU.st) throw e; AU.perm = auPermanent(e) ? e.message || String(e) : null; }
+  const sig = AU.fail ? 'fail' + (AU.perm || '') : JSON.stringify(st, (k, v) => (k === 'now' ? undefined : v)), changed = sig !== AU.sig;
   const prevA = AU.st?.auction;
   if (st?.auction.status !== 'done') AU.settle = false; else if (prevA && prevA.status !== 'done') AU.settle = true;
   if (!st || st.auction.seed_hash !== prevA?.seed_hash) { AU.check = null; AU.log = []; AU.logV = -1; }
@@ -113,7 +116,9 @@ export async function auctionPoll() {
     await auctionSettled();
   } catch { /* offline for a moment: the next poll tries again */ }
   // Compare with what the screen shows, not with the last poll: a change that came while someone typed is drawn later.
-  if (AUT.sid && AU.drawn !== AU.sig && !auTyping()) { render(); AU.drawn = AU.sig; }
+  if (AU.perm) auctionStop();
+  else if (AUT.sid && AU.drawn !== AU.sig && !auTyping()) { render(); AU.drawn = AU.sig; }
+  else if (AUT.sid && AU.drawn !== AU.sig) auLiveSync();
   auOffSync();
   AUT.busy = false;
 }
@@ -136,7 +141,7 @@ export function auctionStop() {
 // Timers and subscription run only while the Auction view is open and the auction is ready, live or paused,
 // or while something still has to load (the first state, or the teams after the end).
 export function auctionRun() {
-  const want = ui.view === 'auction' && LG && (auOpen() || AU.settle || (AU.fail && !AU.st)) ? LG.season.id : null;
+  const want = ui.view === 'auction' && LG && (auOpen() || AU.settle || (AU.fail && !AU.st && !AU.perm)) ? LG.season.id : null;
   if (want === AUT.sid) return;
   auctionStop();
   if (!want) return;
@@ -227,17 +232,40 @@ export function auBlocker(t, lot) {
   return `${t.name} cannot keep enough money for its open slots after this player.`;
 }
 
+// The next bid and the reason a team cannot take it ('' when it can).
+function auBidWhy(a, lot, sel) {
+  const next = lot.next_bid;
+  return a.status !== 'live' ? 'The auction is paused.' : a.lot_state !== 'bidding' ? 'This lot is closed.' : a.lot_leader === sel.team_id ? `${sel.name} leads.`
+    : sel.max_bid == null ? auBlocker(sel, lot) : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
+}
+
 export function auBidBox(a, lot) {
   const { list, sel, pickSel, host } = auChoice();
   if (!list.length) return `<p class="note">${me ? 'You are not a captain in this auction. You can watch.' : 'Read only. Captains sign in to bid.'}</p>`;
-  const next = lot.next_bid;
-  const why = a.status !== 'live' ? 'The auction is paused.' : a.lot_state !== 'bidding' ? 'This lot is closed.' : a.lot_leader === sel.team_id ? `${sel.name} leads.`
-    : sel.max_bid == null ? auBlocker(sel, lot) : next > sel.max_bid ? `The next price ${lakh(next)} is above the max bid ${lakh(sel.max_bid)}.` : '';
+  const next = lot.next_bid, why = auBidWhy(a, lot, sel);
   return `${pickSel}${host ? '<p class="notice warn">You are a host. You bid on behalf of the team. The log shows your name.</p>' : ''}
     <button class="bidb" data-act="aubid" data-team="${esc(sel.team_id)}" data-amount="${next}"${why ? ' disabled' : ''}>Bid ${lakh(next)}</button>${why ? `<p class="note">${esc(why)}</p>` : ''}
     <div class="aume"><p><b>${esc(sel.name)}</b> · max bid <b class="mx">${sel.max_bid == null ? 'none' : lakh(sel.max_bid)}</b></p>
     <p class="sub">Open slots: ${auNeeds(sel)}</p>
     <p class="sub">Left A/B ${lakh(sel.wallet_ab)} · C/D ${lakh(sel.wallet_cd)} · kept back A/B ${sel.reserve_ab == null ? '–' : lakh(sel.reserve_ab)} · C/D ${sel.reserve_cd == null ? '–' : lakh(sel.reserve_cd)}</p></div>`;
+}
+
+// While someone types, the page is not redrawn. The price, the leader and the bid button still change in place,
+// so the focused field keeps its value, caret and focus. The full redraw comes after the typing ends.
+export function auLiveSync() {
+  const a = AU.st?.auction, lot = AU.st?.lot, root = $('#app');
+  if (!a || !lot || !root || a.status === 'done' || a.phase === 'pick' || a.lot_state !== 'bidding') return;
+  const price = root.querySelector('.st-price'), lead = root.querySelector('.st-lead');
+  if (price) price.textContent = `Price ${a.lot_price == null ? '–' : lakh(a.lot_price)}`;
+  if (lead) lead.textContent = `Leads ${a.lot_leader ? auName(a.lot_leader) : '–'}`;
+  const btn = root.querySelector('.bidb'), { sel } = auChoice();
+  if (!btn || !sel) return;
+  const why = auBidWhy(a, lot, sel);
+  btn.textContent = `Bid ${lakh(lot.next_bid)}`; btn.dataset.amount = lot.next_bid; btn.dataset.team = sel.team_id; btn.disabled = !!why;
+  let note = btn.nextElementSibling;
+  if (note && !note.classList.contains('note')) note = null;
+  if (why && !note) { note = document.createElement('p'); note.className = 'note'; btn.after(note); }
+  if (note) { if (why) note.textContent = why; else note.remove(); }
 }
 
 export const auSTier = p => p?.pot === 'A' && (
@@ -384,6 +412,7 @@ export function auLog() {
 
 export function vAuction() {
   AU.drawn = AU.sig;
+  if (!AU.st && AU.perm) return `<section class="band"><p class="notice bad" role="alert">The auction could not be loaded: ${esc(AU.perm)}. Reload the page after a host fixes it.</p></section>`;
   if (!AU.st && AU.fail) return '<section class="band"><p class="notice bad" role="alert">The auction could not be loaded. Trying again.</p></section>';
   if (!AU.st) return `<section class="band"><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
