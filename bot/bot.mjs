@@ -1,6 +1,6 @@
 // Telegram league bot. One invocation = one run. Node 20, no dependencies.
 import { pathToFileURL } from 'node:url';
-import { agree, homeWhite, defaultLeaguePoints, defaultPlayoffPoints, PLAYOFF_BASE } from '../js/rules.js';
+import { agree, homeWhite, forfeitOf, defaultLeaguePoints, defaultPlayoffPoints, PLAYOFF_BASE } from '../js/rules.js';
 import { parseResults } from './parse.mjs';
 import { lichessGameId } from '../supabase/functions/_shared/lichess-check.js';
 import { buildBoard, reportCore, buildTiebreak, reportTiebreakCore, createLichessFetcher } from '../supabase/functions/_shared/report-core.js';
@@ -224,19 +224,31 @@ export async function checkMessages(d, deps = {}) {
   }
 }
 
-// d = {season, round, fixtures, teams, lineups, people, contacts, slots, results, updates, now(Date), chatId, sent(Set|array of log keys)}
-// Returns {actions:[{type:'result',args,okText,replyTo} | {type:'send',text,replyTo?,logKeys?}]}
-export function decide(d) {
-  const actions = [];
+const pk = p => p.fixtureId + '|' + p.board;
+export const resultMap = d => new Map((d.results || []).map(r => [r.fixture_id + '|' + r.board, r.outcome]));
+const botOpen = d => {
   const { season, round } = d;
-  if (!season || !round || round.closed) return { actions };
-  if (season.bot_enabled === false) return { actions };
-  if (!(season.status === 'active' || (season.status === 'setup' && round.round < 0))) return { actions };
-  const sent = new Set(d.sent || []);
+  return !!season && !!round && !round.closed && season.bot_enabled !== false
+    && (season.status === 'active' || (season.status === 'setup' && round.round < 0));
+};
+
+// d = {season, round, fixtures, teams, lineups, people, contacts, slots, results, updates, now(Date), chatId, sent(Set|array of log keys)}
+// Returns {actions:[{type:'result',args,okText,replyTo} | {type:'send',text,replyTo?,logKeys?} | {type:'log',logKeys}]}
+// This assumes every result write is accepted. The runner calls decideMessages(), writes the results, and then
+// calls decideReport() with the results the database accepted, so a scorecard never shows a refused result.
+export function decide(d) {
+  const m = decideMessages(d);
+  return { actions: [...m.actions, ...decideReport(d, m.results, m.actions.some(a => a.type === 'result'))] };
+}
+
+// Step 1: messages -> replies and result writes. results = the results map including the proposed writes.
+export function decideMessages(d) {
+  const actions = [];
+  const results = resultMap(d);
+  if (!botOpen(d)) return { actions, results };
+  const { round } = d;
   const rn = roundName(round.round);
   const pairings = buildPairings(d);
-  const results = new Map((d.results || []).map(r => [r.fixture_id + '|' + r.board, r.outcome]));
-  const pk = p => p.fixtureId + '|' + p.board;
 
   // 1. messages -> checked results. A result needs a Lichess game link; checkMessages() has read the games (d.checks).
   const taken = new Set(); // boards queued in this run
@@ -271,21 +283,30 @@ export function decide(d) {
       results.set(key, r.outcome);
       const p = pairings.find(x => pk(x) === key);
       actions.push({
-        type: 'result', replyTo: m.message_id,
+        type: 'result', replyTo: m.message_id, resultKey: key,
         args: { p_fixture: r.fixtureId, p_board: r.board, p_outcome: r.outcome, p_url: 'https://lichess.org/' + r.gameId, p_game_id: r.gameId, p_person: r.personId },
         okText: `Recorded: ${rn}, ${p.homeTeam} v ${p.awayTeam}, B${r.board + 1}: ${p.home.name} ${scoreText(r.outcome)} ${p.away.name} (game checked)`,
       });
     }
     if (refusals.length) reply(`Not recorded. ${refusals.join(' ')}`);
   }
+  return { actions, results };
+}
 
-  // 2. scorecard and reminders. Playing days, plus the morning after day 2 (scorecard only, when this run recorded results).
-  if (!round.day1 || !round.day2) return { actions };
+// Step 2: scorecard and reminders. Playing days, plus the morning after day 2 (scorecard only, when this run recorded results).
+// results = Map('fixture|board' -> outcome) of the results the database holds. recorded = a result was saved in this run.
+export function decideReport(d, results, recorded) {
+  const actions = [];
+  if (!botOpen(d)) return actions;
+  const { season, round } = d;
+  const sent = new Set(d.sent || []);
+  const rn = roundName(round.round);
+  const pairings = buildPairings(d);
+  if (!round.day1 || !round.day2) return actions;
   const now = ist(d.now.getTime());
   const dayNum = now.date === round.day1 ? 1 : now.date === round.day2 ? 2 : 0;
   const dayAfter = now.date === ist(Date.parse(round.day2 + 'T00:00:00Z') + 24 * 3600 * 1000).date;
-  const recorded = actions.some(a => a.type === 'result');
-  if (!dayNum && !(dayAfter && recorded)) return { actions };
+  if (!dayNum && !(dayAfter && recorded)) return actions;
   const slotMap = new Map();
   for (const s of d.slots || []) {
     const k = s.fixture_id + '|' + s.board;
@@ -319,7 +340,17 @@ export function decide(d) {
       const ps = pairings.filter(p => p.fixtureId === f.id);
       const hn = d.teams.find(t => t.id === f.home_team)?.name || '?';
       const an = d.teams.find(t => t.id === f.away_team)?.name || '?';
-      const both = [f.home_team, f.away_team].every(t => (d.lineups || []).some(l => l.fixture_id === f.id && l.team_id === t));
+      const has = t => (d.lineups || []).some(l => l.fixture_id === f.id && l.team_id === t);
+      const both = has(f.home_team) && has(f.away_team);
+      // Forfeit, as in the app (rules.js forfeitOf): the opponent gets every board point.
+      const ff = forfeitOf({ day1: round.day1, ff: f.forfeit, isMock: round.round < 0, isPlayoff: round.round >= PLAYOFF_BASE, hasH: has(f.home_team), hasA: has(f.away_team), now: d.now.getTime() });
+      if (ff) {
+        const all = bp.reduce((x, y) => x + Number(y), 0);
+        const why = f.forfeit === ff ? 'forfeit confirmed by a host'
+          : ff === 'both' ? 'forfeit: neither team had a lineup' : `forfeit: ${ff === 'h' ? hn : an} had no lineup`;
+        out.push('', `${hn} ${pts(ff === 'a' ? all : 0)}–${pts(ff === 'h' ? all : 0)} ${an} · ${why}`);
+        continue;
+      }
       if (!both || !ps.length) { out.push('', `${hn} v ${an}: ${round.round < 0 && both ? 'no games' : 'lineups pending'}`); continue; }
       // Match score in board points, as in the app: a win earns the board's points, a draw half.
       let hs = 0, as = 0;
@@ -350,19 +381,33 @@ export function decide(d) {
   }
 
   // Reminders: agreed start within the next 4 hours, no result yet, once per game.
-  if (!dayNum) return { actions };
-  const soon = [], keys = [];
+  if (!dayNum) return actions;
+  // The key holds the agreed day and time, so a reschedule gets a new reminder (decided 2027-01-02).
+  // Old keys 'remind:fixture:board' (no day and time) count as "reminded for the current agreed time": no new
+  // reminder the first run after the deploy; the new key is written without a message.
+  const reminded = new Map(); // 'remind:fixture:board' -> { bare, timed }
+  for (const k of sent) {
+    const m = /^(remind:[^:]+:\d+)(:.+)?$/.exec(k);
+    if (!m) continue;
+    const e = reminded.get(m[1]) || { bare: false, timed: false };
+    if (m[2]) e.timed = true; else e.bare = true;
+    reminded.set(m[1], e);
+  }
+  const soon = [], keys = [], quiet = [];
   for (const p of pairings) {
-    const key = `remind:${p.fixtureId}:${p.board}`;
-    if (sent.has(key) || results.get(pk(p))) continue;
+    if (results.get(pk(p))) continue;
     const a = agreed(p);
     if (!a || a.day !== dayNum) continue;
     const [h, mi] = a.at.split(':').map(Number);
     const diff = h * 60 + mi - now.min;
     if (diff < 0 || diff > REMIND_MIN) continue;
-    soon.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · ${a.at} IST`);
+    const base = `remind:${p.fixtureId}:${p.board}`, key = `${base}:${a.day}:${a.at}`, prior = reminded.get(base);
+    if (sent.has(key)) continue;
+    if (prior && !prior.timed) { quiet.push(key); continue; } // only an old key: already reminded for this time
+    soon.push(`B${p.board + 1} ${mention(p.home)} v ${mention(p.away)} (${p.homeTeam} v ${p.awayTeam}) · ${prior ? 'Rescheduled: now ' : ''}${a.at} IST`);
     keys.push(key);
   }
+  if (quiet.length) actions.push({ type: 'log', logKeys: quiet });
   if (soon.length) actions.push({ type: 'send', text: 'Starting within 4 hours:\n' + soon.join('\n'), logKeys: keys });
 
   // At 17:00 & 21:00: tag players whose agreed game time already passed without a result.
@@ -398,7 +443,14 @@ export function decide(d) {
       }
     }
   }
-  return { actions };
+  return actions;
+}
+
+// Telegram offset that makes the next run read the message of a refused write again.
+// No update of that message in this batch: keep the stored offset (read everything again).
+export function rewindOffset(updates, replyTo, stored) {
+  const ids = updates.filter(u => (u.message || u.edited_message)?.message_id === replyTo).map(u => u.update_id);
+  return ids.length ? Math.min(...ids) : stored;
 }
 
 // ---------- I/O shell ----------
@@ -529,51 +581,64 @@ async function main() {
     chatId: env.TELEGRAM_CHAT_ID, sent: logRows.map(r => r.key),
   };
   input.checks = await checkMessages(input);
-  const { actions } = decide(input);
   const say = (text, replyTo) => tg('sendMessage', {
     chat_id: env.TELEGRAM_CHAT_ID, text, ...(replyTo ? { reply_to_message_id: replyTo, allow_sending_without_reply: true } : {}),
   });
 
-  for (const a of actions) {
-    try {
-      if (a.type === 'result') {
-        if (dry) console.log('[dry] ' + (a.rpc || 'record_checked_result'), JSON.stringify(a.args), '\n' + a.okText + '\n');
-        else {
-          try { await rest('rpc/' + (a.rpc || 'record_checked_result'), { method: 'POST', body: a.args }); }
-          catch (e) {
-            // The database refuses (results closed, game already saved, ...): tell the sender, do not fail the run.
-            let msg = '';
-            try { msg = e.status === 400 ? JSON.parse(e.body).message || '' : ''; } catch { /* not JSON */ }
-            if (!msg) throw e;
-            console.log('Refused: ' + msg);
-            await say(`Not recorded. ${msg}`, a.replyTo);
-            continue;
+  // Results first. The scorecard and reminders are built afterwards from the results the database accepted.
+  const accepted = resultMap(input);
+  let recorded = false, stopped = false, count = 0;
+  const exec = async list => {
+    count += list.length;
+    for (const a of list) {
+      try {
+        if (a.type === 'result') {
+          if (dry) console.log('[dry] ' + (a.rpc || 'record_checked_result'), JSON.stringify(a.args), '\n' + a.okText + '\n');
+          else {
+            try { await rest('rpc/' + (a.rpc || 'record_checked_result'), { method: 'POST', body: a.args }); }
+            catch (e) {
+              // The database refuses (results closed, game already saved, ...): tell the sender, do not fail the run.
+              let msg = '';
+              try { msg = e.status === 400 ? JSON.parse(e.body).message || '' : ''; } catch { /* not JSON */ }
+              if (!msg) throw e;
+              console.log('Refused: ' + msg);
+              await say(`Not recorded. ${msg}`, a.replyTo);
+              continue;
+            }
           }
+          recorded = true;
+          if (a.resultKey) accepted.set(a.resultKey, a.args.p_outcome);
           // The result is saved: a failed confirmation must not stop the later results.
-          await say(a.okText, a.replyTo).catch(e => { failed = true; console.error(e.message); });
+          if (!dry) await say(a.okText, a.replyTo).catch(e => { failed = true; console.error(e.message); });
+        } else if (a.type === 'send') {
+          if (dry) console.log('[dry] send' + (a.replyTo ? ` (reply to ${a.replyTo})` : '') + ':\n' + a.text + '\n');
+          else {
+            await tg('sendMessage', {
+              chat_id: env.TELEGRAM_CHAT_ID, text: a.text,
+              ...(a.replyTo ? { reply_to_message_id: a.replyTo, allow_sending_without_reply: true } : {}),
+            });
+            if (a.logKeys) await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: a.logKeys.map(key => ({ key })) });
+          }
+        } else if (a.type === 'log') {
+          if (dry) console.log('[dry] log: ' + a.logKeys.join(', ') + '\n');
+          else await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: a.logKeys.map(key => ({ key })) });
         }
-      } else if (a.type === 'send') {
-        if (dry) console.log('[dry] send' + (a.replyTo ? ` (reply to ${a.replyTo})` : '') + ':\n' + a.text + '\n');
-        else {
-          await tg('sendMessage', {
-            chat_id: env.TELEGRAM_CHAT_ID, text: a.text,
-            ...(a.replyTo ? { reply_to_message_id: a.replyTo, allow_sending_without_reply: true } : {}),
-          });
-          if (a.logKeys) await rest('bot_log?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates', body: a.logKeys.map(key => ({ key })) });
+      } catch (e) {
+        failed = true;
+        console.error(e.message);
+        if (a.type === 'result') { // keep order: do not reply about unsaved results
+          // Telegram sends this message and all later ones again on the next run.
+          newOffset = rewindOffset(updates, a.replyTo, stored);
+          stopped = true;
+          return;
         }
-      }
-    } catch (e) {
-      failed = true;
-      console.error(e.message);
-      if (a.type === 'result') { // keep order: do not reply about unsaved results
-        // Telegram sends this message and all later ones again on the next run.
-        newOffset = Math.min(...updates.filter(u => (u.message || u.edited_message)?.message_id === a.replyTo).map(u => u.update_id));
-        break;
       }
     }
-  }
+  };
+  await exec(decideMessages(input).actions);
+  if (!stopped) await exec(decideReport(input, accepted, recorded));
   await saveOffset();
-  console.log(`Done. ${actions.length} action(s), ${updates.length} update(s).`);
+  console.log(`Done. ${count} action(s), ${updates.length} update(s).`);
   if (failed) process.exitCode = 1;
 }
 

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { parseResults } from '../bot/parse.mjs';
-import { decide, buildPairings, ist, checkMessages, lichessFetcher, linksOf } from '../bot/bot.mjs';
+import { decide, buildPairings, ist, checkMessages, lichessFetcher, linksOf, rewindOffset } from '../bot/bot.mjs';
 
 const F1 = 'f1', T1 = 't1', T2 = 't2';
 const people = [
@@ -372,7 +372,7 @@ test('reminder: 4-hour window includes 240 min, excludes 241 min and started gam
   const a = rem(d);
   assert.equal(a.length, 1);
   assert.equal(a[0].text, 'Starting within 4 hours:\nB1 @aaravt v @nehat (Rook Lift v Pawn Storm) · 20:00 IST');
-  assert.deepEqual(a[0].logKeys, [`remind:${F1}:0`]);
+  assert.deepEqual(a[0].logKeys, [`remind:${F1}:0:1:20:00`]);
   d.now = new Date('2026-12-13T14:31:00Z'); // 20:01 IST, already started
   assert.equal(rem(d).length, 0);
   d.now = new Date('2026-12-13T14:30:00Z'); // 20:00 IST, 0 min before
@@ -411,13 +411,103 @@ test('reminder: one message per run, not repeated for the same game', () => {
   d.now = new Date('2026-12-13T14:00:00Z');
   const a = rem(d);
   assert.equal(a.length, 1);
-  assert.deepEqual(a[0].logKeys, [`remind:${F1}:0`, `remind:${F1}:1`]);
+  assert.deepEqual(a[0].logKeys, [`remind:${F1}:0:1:20:00`, `remind:${F1}:1:1:20:30`]);
   d.sent = [...d.sent, ...a[0].logKeys];
   assert.equal(rem(d).length, 0);
-  d.sent = [`remind:${F1}:0`]; // only B1 already reminded
+  d.sent = [`remind:${F1}:0:1:20:00`]; // only B1 already reminded
   const b = rem(d);
   assert.equal(b.length, 1);
-  assert.deepEqual(b[0].logKeys, [`remind:${F1}:1`]);
+  assert.deepEqual(b[0].logKeys, [`remind:${F1}:1:1:20:30`]);
+});
+
+test('reminder: a reschedule sends a new reminder, the same time does not, an old key does not', () => {
+  const d = remindBase();
+  d.results = [];
+  d.slots = slotsAt(0, '1 20:00');
+  d.now = new Date('2026-12-13T14:00:00Z'); // 19:30 IST
+  d.sent = [`remind:${F1}:0:1:20:00`];
+  assert.equal(rem(d).length, 0); // same time: no repeat
+  d.slots = slotsAt(0, '1 21:00'); // rescheduled to 21:00
+  const a = rem(d);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].text, 'Starting within 4 hours:\nB1 @aaravt v @nehat (Rook Lift v Pawn Storm) · Rescheduled: now 21:00 IST');
+  assert.deepEqual(a[0].logKeys, [`remind:${F1}:0:1:21:00`]);
+  d.sent = [...d.sent, ...a[0].logKeys];
+  assert.equal(rem(d).length, 0); // the second reminder is not repeated
+  // Old-format key (before the deploy): no message, the new key is written quietly.
+  d.sent = [`remind:${F1}:0`];
+  const all = decide(d).actions;
+  assert.equal(all.filter(x => x.text?.startsWith('Starting within 4 hours')).length, 0);
+  assert.deepEqual(all.filter(x => x.type === 'log'), [{ type: 'log', logKeys: [`remind:${F1}:0:1:21:00`] }]);
+  d.sent = [`remind:${F1}:0`, `remind:${F1}:0:1:21:00`];
+  assert.equal(decide(d).actions.filter(x => x.type === 'log').length, 0);
+  // A reschedule after the old key was replaced by a timed key: new reminder.
+  d.sent = [`remind:${F1}:0`, `remind:${F1}:0:1:20:00`];
+  assert.match(rem(d)[0].text, /Rescheduled: now 21:00 IST/);
+  // Board 1 and board 10 do not share keys.
+  d.sent = [`remind:${F1}:10:1:20:00`];
+  assert.doesNotMatch(rem(d)[0].text, /Rescheduled/);
+});
+
+// ---- forfeit in the scorecard (same rules as the app: rules.js forfeitOf)
+const ffBase = () => {
+  const d = base();
+  d.now = new Date('2026-12-13T11:30:00Z'); // 17:00 IST on day 1, after 13:00 IST
+  return d;
+};
+const card = d => decide(d).actions.find(a => a.type === 'send' && /scorecard/.test(a.text))?.text;
+
+test('scorecard: automatic league forfeit shows the app score and no board lines', () => {
+  const d = ffBase();
+  d.lineups = [d.lineups[0]]; // Pawn Storm has no lineup
+  const c = card(d);
+  assert.match(c, /Rook Lift 13–0 Pawn Storm · forfeit: Pawn Storm had no lineup/);
+  assert.ok(!/^B\d /m.test(c));
+  d.lineups = [{ fixture_id: F1, team_id: T2, boards: ['a0', 'a1', 'a2', 'a3'] }];
+  assert.match(card(d), /Rook Lift 0–13 Pawn Storm · forfeit: Rook Lift had no lineup/);
+  d.lineups = [];
+  assert.match(card(d), /Rook Lift 0–0 Pawn Storm · forfeit: neither team had a lineup/);
+});
+
+test('scorecard: before 13:00 IST a missing lineup is still pending', () => {
+  const d = base();
+  d.lineups = [d.lineups[0]];
+  d.now = new Date('2026-12-13T03:30:00Z'); // 09:00 IST
+  assert.match(decide(d).actions[0].text, /Rook Lift v Pawn Storm: lineups pending/);
+});
+
+test('scorecard: a host-set forfeit, a host undo, mock rounds and playoffs', () => {
+  const d = ffBase();
+  d.fixtures[0].forfeit = 'h';
+  assert.match(card(d), /Rook Lift 0–13 Pawn Storm · forfeit confirmed by a host/);
+  // A host undid the automatic forfeit: the match is scored from its results.
+  const e = ffBase();
+  e.fixtures[0].forfeit = 'none';
+  e.results = [{ fixture_id: F1, board: 1, outcome: 'D' }, { fixture_id: F1, board: 3, outcome: 'H' }];
+  assert.match(card(e), /Rook Lift 4\.25–1\.75 Pawn Storm/);
+  assert.match(card(e), /B2 .* · played: ½–½/);
+  e.lineups = [e.lineups[0]];
+  assert.match(card(e), /Rook Lift v Pawn Storm: lineups pending/); // undone, and the lineup is still missing
+  // Playoff: only a host-confirmed forfeit counts.
+  const p = ffBase();
+  p.round.round = 100; p.fixtures[0].round = 100;
+  p.lineups = [p.lineups[0]];
+  assert.match(card(p), /Rook Lift v Pawn Storm: lineups pending/);
+  p.fixtures[0].forfeit = 'a';
+  assert.match(card(p), /Rook Lift \d+–0 Pawn Storm · forfeit confirmed by a host/);
+  // Mock round: never a forfeit.
+  const m = ffBase();
+  m.round.round = -100; m.fixtures[0].round = -100;
+  m.lineups = [m.lineups[0]];
+  assert.match(card(m), /Rook Lift v Pawn Storm: lineups pending/);
+});
+
+test('rewindOffset: earliest update of the message; an unknown message keeps the stored offset', () => {
+  const ups = [{ update_id: 5, message: { message_id: 7 } }, { update_id: 6, edited_message: { message_id: 7 } }, { update_id: 9, message: { message_id: 8 } }];
+  assert.equal(rewindOffset(ups, 7, 2), 5);
+  assert.equal(rewindOffset(ups, 8, 2), 9);
+  assert.equal(rewindOffset(ups, 99, 2), 2);
+  assert.equal(rewindOffset([], 99, undefined), undefined);
 });
 
 // ---- mock rounds
@@ -525,7 +615,7 @@ test('decide: an open round without playing days is skipped, not a RangeError', 
   }
 });
 
-// Runs main() of the bot with a fake Supabase, Telegram and Lichess. fail: 'rpc' (first write answers 503) or 'tg' (every message fails).
+// Runs main() of the bot with a fake Supabase, Telegram and Lichess. fail: 'rpc' (first write answers 503), 'refuse' (first write answers 400) or 'tg' (every message fails).
 const runBot = fail => {
   const d = base();
   const fake = `
@@ -535,10 +625,10 @@ const runBot = fail => {
     globalThis.fetch = async (url, o = {}) => {
       url = String(url);
       if (url.includes('getUpdates')) return J({ ok: true, result: D.updates });
-      if (url.includes('sendMessage')) return ${fail === 'tg'} ? J({ ok: false }, 502) : J({ ok: true, result: {} });
+      if (url.includes('sendMessage')) { console.log('SEND ' + JSON.stringify(JSON.parse(o.body).text)); } if (url.includes('sendMessage')) return ${fail === 'tg'} ? J({ ok: false }, 502) : J({ ok: true, result: {} });
       if (url.includes('lichess.org')) return J(D.games[url.split('/').pop()]);
       const p = url.split('/rest/v1/')[1];
-      if (p.startsWith('rpc/')) { console.log('RPC ' + JSON.parse(o.body).p_game_id); return ++n === 1 && ${fail === 'rpc'} ? J({}, 503) : J(null); }
+      if (p.startsWith('rpc/')) { console.log('RPC ' + JSON.parse(o.body).p_game_id); if (++n === 1 && ${fail === 'refuse'}) return J({ message: 'Results are closed.' }, 400); return n === 1 && ${fail === 'rpc'} ? J({}, 503) : J(null); }
       if (o.method === 'POST') { if (p.startsWith('bot_state')) console.log('OFFSET ' + JSON.parse(o.body).value.offset); return J([]); }
       if (p.startsWith('seasons?bot')) return J([{ ...D.d.season, bot_enabled: true }]);
       const t = p.split('?')[0];
@@ -546,13 +636,24 @@ const runBot = fail => {
     };`;
   const r = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fake), fileURLToPath(new URL('../bot/bot.mjs', import.meta.url))],
     { encoding: 'utf8', env: { ...process.env, SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'k', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100', NOW: '2026-12-13T12:00:00Z', DRY_RUN: '' } });
-  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET) /.test(x));
+  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET|SEND) /.test(x));
 };
+const noSend = l => l.filter(x => !x.startsWith('SEND '));
 
 test('main: a failed result write keeps the Telegram offset at that message', () => {
-  assert.deepEqual(runBot('rpc'), ['RPC AAAA1111', 'OFFSET 1']);
+  assert.deepEqual(noSend(runBot('rpc')), ['RPC AAAA1111', 'OFFSET 1']);
+  assert.ok(!runBot('rpc').some(x => x.includes('scorecard'))); // the run stops: no scorecard
 });
 
 test('main: a failed confirmation message does not stop the later results', () => {
-  assert.deepEqual(runBot('tg'), ['RPC AAAA1111', 'RPC BBBB2222', 'OFFSET 3']);
+  assert.deepEqual(noSend(runBot('tg')), ['RPC AAAA1111', 'RPC BBBB2222', 'OFFSET 3']);
+});
+
+test('main: the scorecard shows only the results the database accepted', () => {
+  const out = runBot('refuse');
+  assert.deepEqual(noSend(out), ['RPC AAAA1111', 'RPC BBBB2222', 'OFFSET 3']);
+  const card = JSON.parse(out.find(x => x.includes('scorecard')).slice(5));
+  assert.match(card, /B1 .* · no agreed time yet/); // refused: not shown as played
+  assert.match(card, /B2 .* · played: 1–0/); // accepted
+  assert.match(card, /Rook Lift [\d.]+–0 Pawn Storm/); // only B2 counts
 });
