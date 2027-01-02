@@ -871,6 +871,9 @@ export function demoStore() {
       if (!hostOf(fid) && !mock && !isPO(f) && ffAt && Date.now() >= ffAt.getTime() && !db.lineups.some(x => x.fixture_id === fid && x.team_id === team))
         fail('It is past 13:00 IST on playing day 1, so the missing lineup is a forfeit. Only a host can change that.');
       const l = db.lineups.find(x => x.fixture_id === fid && x.team_id === team), old = l && [...l.boards];
+      // Result lock (decided 2027-01-02): a board with a result keeps its player, for hosts too.
+      const locked = l && db.results.filter(x => x.fixture_id === fid && x.board < boards.length && (l.boards[x.board] || null) !== (boards[x.board] || null)).map(x => x.board);
+      if (locked?.length) fail(`Board ${Math.min(...locked) + 1} already has a result. A host must delete the result first.`);
       const by = { submitted_by: meId() || 'host', by_host: isAdmin() };
       if (l) Object.assign(l, { boards: [...boards], submitted_at: new Date().toISOString(), ...by });
       else db.lineups.push({ fixture_id: fid, team_id: team, boards: boards.map(x => x || null), late: isRevealed(f) && !mock && !isPO(f), submitted_at: new Date().toISOString(), ...by });

@@ -7553,9 +7553,11 @@ grant execute on function set_entries(uuid, boolean), set_entries_deadline(uuid,
 
 -- Migration 039: result lock
 -- 039: result lock (decided 2027-01-02). Safe to run twice.
--- A substitution or a Destiny Swap is refused when a board involved already has a result.
+-- A substitution, a Destiny Swap or a lineup correction is refused when a board involved already has a result.
 -- This holds for everyone, hosts and organizers included. To change the board, a host first
 -- deletes its result (report_result with an empty outcome), then the change is allowed.
+-- The same holds for a lineup correction: submit_lineup refuses to give a board that has a result
+-- to another player (a host correction, league or playoff). Re-saving the same player is allowed.
 -- Why: a result belongs to the player who played the game. Changing that player afterwards
 -- would leave a result that does not match the lineup.
 
@@ -7636,7 +7638,7 @@ begin
   select * into f from fixtures where id = p_fixture;
   if not found then raise exception 'Match not found.'; end if;
   if f.round < 100 then raise exception 'A Destiny Swap is for playoff matches only.'; end if;
-  admin := is_host(f.season_id);
+  admin := host_of_fixture(p_fixture);
   select * into s from seasons where id = f.season_id;
   if not (admin or is_captain(p_team)) then raise exception 'Only the team captain or a host can use a Destiny Swap.'; end if;
   if p_team not in (f.home_team, f.away_team) then raise exception 'That team does not play this match.'; end if;
@@ -7661,4 +7663,75 @@ begin
   insert into destiny_swaps (fixture_id, team_id, board_a, board_b, created_by) values (p_fixture, p_team, p_a, p_b, my_person_id());
   delete from slots where fixture_id = p_fixture and board in (p_a, p_b)
     and side = case when p_team = f.home_team then 'h' else 'a' end;
+end $$;
+
+
+create or replace function submit_lineup(p_fixture uuid, p_team uuid, p_boards uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  f fixtures;
+  admin boolean;
+  mock boolean;
+  po boolean;
+  nb int;
+  err text;
+  pl uuid;
+  locked int;
+begin
+  select * into f from fixtures where id = p_fixture;
+  if not found then raise exception 'Match not found.'; end if;
+  admin := host_of_fixture(p_fixture);
+  mock := f.round < 0;
+  po := f.round >= 100;
+  nb := case when po then (select team_size from seasons where id = f.season_id)
+             else (select league_boards from seasons where id = f.season_id) end;
+  if p_team not in (f.home_team, f.away_team) then raise exception 'That team does not play this match.'; end if;
+  if not (admin or is_captain(p_team)) then raise exception 'Only the team captain or a host can submit this lineup.'; end if;
+  if not admin and not season_open_for(p_fixture) then raise exception 'The season is not being played.'; end if;
+  if cardinality(p_boards) <> nb then raise exception 'Pick a player for all % boards.', nb; end if;
+  if mock then
+    if (select count(y) from unnest(p_boards) y) = 0 then raise exception 'Pick at least one player.'; end if;
+  elsif array_position(p_boards, null) is not null then
+    raise exception 'Pick a player for all % boards.', nb;
+  end if;
+  if (select count(distinct y) from unnest(p_boards) y) <> (select count(y) from unnest(p_boards) y) then
+    raise exception 'The same player is on two boards.';
+  end if;
+  foreach pl in array p_boards loop
+    continue when pl is null;
+    if not exists (select 1 from season_players sp where sp.season_id = f.season_id and sp.person_id = pl and sp.team_id = p_team) then
+      raise exception 'A player on this lineup is not on the team.';
+    end if;
+    if not plays_in(f.season_id, p_team, pl, f.round) then
+      raise exception '% does not play for the team in this round (left the team, or a replacement from a later round).',
+        (select name from people where id = pl);
+    end if;
+  end loop;
+  -- 13:00 IST on playing day 1: a league lineup still missing is a forfeit (user rule, 13 Dec 2026).
+  -- Only a host can send it after that time.
+  if not admin and not mock and not po and lineup_forfeit_at(p_fixture) is not null and now() >= lineup_forfeit_at(p_fixture)
+     and not exists (select 1 from lineups where fixture_id = p_fixture and team_id = p_team) then
+    raise exception 'It is past 13:00 IST on playing day 1, so the missing lineup is a forfeit. Only a host can change that.';
+  end if;
+  -- After the deadline a captain may still send a missing lineup, but not change one: that is a substitution
+  -- (league) or a Destiny Swap (playoffs).
+  if not admin and lineup_revealed(p_fixture)
+     and exists (select 1 from lineups where fixture_id = p_fixture and team_id = p_team) then
+    raise exception 'The lineup deadline has passed. Use a % instead.', case when po then 'Destiny Swap' else 'substitution' end;
+  end if;
+  -- Result lock: a board with a result keeps its player. Applies to hosts too; a host deletes the result first.
+  select min(r.board) into locked from results r join lineups l on l.fixture_id = r.fixture_id and l.team_id = p_team
+   where r.fixture_id = p_fixture and r.board < cardinality(p_boards) and r.board < cardinality(l.boards)
+     and l.boards[r.board + 1] is distinct from p_boards[r.board + 1];
+  if locked is not null then
+    raise exception 'Board % already has a result. A host must delete the result first.', locked + 1;
+  end if;
+  insert into lineups (fixture_id, team_id, boards, submitted_by, late)
+  values (p_fixture, p_team, p_boards, my_person_id(), lineup_revealed(p_fixture) and not mock and not po)
+  on conflict (fixture_id, team_id) do update
+    set boards = excluded.boards, submitted_at = now(), submitted_by = excluded.submitted_by;
+  if not admin and not mock and not po then
+    err := lineup_sequence_error(p_team);
+    if err is not null then raise exception '%', err; end if;
+  end if;
 end $$;

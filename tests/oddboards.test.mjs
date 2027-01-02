@@ -286,6 +286,15 @@ const demoRoster = (n, size, tag = 'd') => [...Array(n).keys()].flatMap(t => [..
   ok('demo: substitution on a board with a result refused (host)', /Board 5 already has a result\. A host must delete the result first\./.test(await msg(() => store.substitute(fc.id, th.id, 4, D8[3].id)) || ''));
   ok('demo: the host deletes the board result', (await msg(() => store.reportResult(fc.id, 4, ''))) === null);
   ok('demo: substitution allowed after the result is deleted', (await msg(() => store.substitute(fc.id, th.id, 4, D8[3].id))) === null);
+  // The same lock for a host lineup correction.
+  st = await store.loadSeason(c.id);
+  const cb = st.lineups[fc.h + '|0'].b, swap = (x, i, j) => { const y = [...x]; [y[i], y[j]] = [y[j], y[i]]; return y; };
+  await store.reportResult(fc.id, 3, 'D');
+  ok('demo: host correction that changes a board with a result is refused', /Board 4 already has a result\. A host must delete the result first\./.test(await msg(() => store.submitLineup(fc.id, th.id, swap(cb, 2, 3))) || ''));
+  ok('demo: host correction of free boards is allowed', (await msg(() => store.submitLineup(fc.id, th.id, swap(cb, 0, 1)))) === null);
+  ok('demo: the same player on a board with a result is allowed', (await msg(() => store.submitLineup(fc.id, th.id, swap(cb, 0, 1)))) === null);
+  await store.reportResult(fc.id, 3, '');
+  ok('demo: host correction is allowed after the result is deleted', (await msg(() => store.submitLineup(fc.id, th.id, swap(cb, 2, 3)))) === null);
   ok('demo: league boards are fixed once the season starts', /fixed once the season starts/.test(await msg(() => store.updateSeason(c.id, { league_boards: 4 }))));
   ok('demo: unchanged league boards in the same patch are not a change', (await msg(() => store.updateSeason(c.id, { league_boards: 6, late_penalty: 2 }))) === null);
 }

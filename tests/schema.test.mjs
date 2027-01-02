@@ -202,6 +202,17 @@ await expectErr('host substitution on a board with a result refused', 'select ma
 await expectOk('host deletes the board result (empty outcome)', "select report_result($1,0,'')", [fx.id]);
 await su();
 ok('the board result is gone', (await q('select * from results where fixture_id=$1 and board=0', [fx.id])).length === 0);
+// the same lock for a host lineup correction (submit_lineup)
+const L0 = [hp[1], hp[2], hp[4], hp[5]];
+await as(HOST);
+await expectOk('host saves a result on board 1 again', "select report_result($1,0,'H')", [fx.id]);
+await expectOk('host correction of a free board (board 4) is allowed', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.h, [hp[1], hp[2], hp[4], hp[6]]]);
+await expectOk('host correction with the same player on the board with a result is allowed', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.h, L0]);
+await expectErr('host correction that changes the board with a result is refused', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.h, [hp[3], hp[2], hp[4], hp[5]]], LOCK);
+await expectOk('the other team of the match is not locked by that result', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.a, (await q('select boards from lineups where fixture_id=$1 and team_id=$2', [fx.id, fx.a]))[0].boards]);
+await expectOk('host deletes the board result before the correction', "select report_result($1,0,'')", [fx.id]);
+await expectOk('host correction of board 1 is allowed after the result is deleted', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.h, [hp[3], hp[2], hp[4], hp[5]]]);
+await expectOk('host restores the lineup', 'select submit_lineup($1,$2,$3::uuid[])', [fx.id, fx.h, L0]);
 // substitutions
 await as(H(1));
 await expectOk('sub1 same-group (A board0 k1->k3)', 'select make_substitution($1,$2,0,$3)', [fx.id, fx.h, hp[3]]);
