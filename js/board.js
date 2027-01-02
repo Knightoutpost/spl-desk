@@ -24,6 +24,7 @@ const SHELL = `
     <section class="stage" id="stage" aria-label="Player on the block"></section>
     <section class="panel chart" id="chart" aria-label="Bids of this lot"></section>
     <section class="panel bids" id="feed" aria-label="Feed"></section>
+    <section class="panel profile-band" id="profile" aria-label="Player profile"></section>
     <section class="panel buys" id="buys" aria-label="Top buys"></section>
     <section class="panel pots" id="pots" aria-label="Pots"></section>
     <section class="records-wrap" id="records" aria-label="Records"></section>
@@ -120,9 +121,10 @@ export function mountBoard(root, { store, params, win = window }) {
     root.style.setProperty('--cols', d.teams.length > 6 ? Math.ceil(d.teams.length / 2) : d.teams.length || 1);
     root.style.setProperty('--squad', M.half * 2);
     put('hdr', V.header(M) + (tv ? '' : `<a class="proflink" href="profiles.html?season=${esc(encodeURIComponent(d.season.slug))}">Player profiles</a><a class="tvlink" href="?${esc(new win.URLSearchParams({ season: d.season.slug, mode: 'tv', ...(params.get('demo') ? { demo: params.get('demo') } : {}) }).toString())}">TV view</a>`));
-    put('stage', M.state === 'done' ? '' : V.stage(M, d.lot && stats.get(d.lot.person_id), !tv && d.lot ? profiles.get(d.lot.person_id) : null));
+    put('stage', M.state === 'done' ? '' : V.stage(M, d.lot && stats.get(d.lot.person_id)));
     put('chart', M.state === 'done' || M.state === 'ready' ? '' : V.chart(M));
-    put('feed', M.state === 'done' ? '' : V.feed(M, !tv ? 8 : M.state === 'pick' ? 9 : d.teams.length > 6 ? 4 : 5));
+    put('feed', M.state === 'done' ? '' : V.feed(M, !tv ? 50 : M.state === 'pick' ? 9 : d.teams.length > 6 ? 4 : 5));
+    put('profile', tv || M.state === 'done' || M.state === 'ready' || M.a.phase === 'pick' || !d.lot ? '' : V.profileStage(profiles.get(d.lot.person_id)));
     put('buys', V.topBuys(M, M.state === 'done' ? 8 : 5));
     put('pots', M.state === 'done' ? '' : V.pots(M));
     put('records', M.state === 'done' ? V.records(M) : '');

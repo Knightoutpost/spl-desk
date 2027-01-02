@@ -105,19 +105,23 @@ const mockM = {
     sales: [],
     unsold: [{ person_id: 'y', name: 'Vet', pot: 'A', rank: 1, rating: 1900, base: 500000 }],
     lot: { person_id: 'y', name: 'Vet', pot: 'A', rank: 1, rating: 1900, base: 500000 },
-    teams: [{ team_id: 't1', name: 'Knights', players: [] }],
+    teams: [{ team_id: 't1', name: 'Knights', captain: 'Arjun', players: [] }],
+    bids: [{ team_id: 't1', amount: 700000, by: 'Organizer' }],
     season: { team_size: 6, s_tier_count: 0 },
   },
-  a: { status: 'live', phase: 'r1', lot_state: 'bidding', lot_price: 700000, lot_leader: 't1' },
+  a: { status: 'live', phase: 'r1', lot_no: 1, lot_state: 'bidding', lot_price: 700000, lot_leader: 't1' },
   state: 'bidding',
+  byId: new Map([['t1', { team_id: 't1', name: 'Knights', captain: 'Arjun' }]]),
   ci: () => 0,
   name: id => (id === 't1' ? 'Knights' : ''),
 };
 const detailHtml = V.playerDetail(mockM, 'y', { person_id: 'y', ratings: { lichess: { rapid: { r: 1900 } } }, summary: { total_games: 20, score: { w: 10, d: 2, l: 8, score_pct: 55 } }, recent: [{ result: 'w', opp: 'Opp1', colour: 'white' }], tags: [{ k: 'x', text: 'Strong in long games: 65% after move 40', good: true }] });
 ok('board-view playerDetail keeps both graphical profile and statsPanel (recent + tags)', detailHtml.includes('pp-slide') && detailHtml.includes('pstats') && detailHtml.includes('Strong in long games'));
 
-const stageHtml = V.stage(mockM, null, richProf);
-ok('board-view stage auto-renders profile alongside live bid and leading team', stageHtml.includes('stage-profile') && stageHtml.includes('pp-slide') && stageHtml.includes('Leading') && stageHtml.includes('Knights'));
+const stageHtml = V.stage(mockM, null);
+const profStageHtml = V.profileStage(richProf);
+const feedHtml = V.feed(mockM, 50);
+ok('board-view stage + full-width profileStage + live bids with lot & captain name', stageHtml.includes('Leading') && stageHtml.includes('Knights') && profStageHtml.includes('pp-slide') && feedHtml.includes('Lot 1') && feedHtml.includes('Arjun') && feedHtml.includes('feed-scroll'));
 
 // Supabase migration 043 RLS tests in PGlite
 {
