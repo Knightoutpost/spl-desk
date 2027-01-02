@@ -169,7 +169,8 @@ export async function fetchSeedRatings(players, fetchFn = globalThis.fetch) {
 export async function supabaseStore(url, key) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
   const sb = createClient(url, key);
-  const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+  // The error keeps its Postgres/PostgREST code and the HTTP status, so a screen can tell a permanent error from a passing one.
+  const ok = ({ data, error, status }) => { if (error) throw Object.assign(new Error(error.message), { code: error.code, status }); return data; };
   const inFx = (q, ids) => (ids.length ? q.in('fixture_id', ids) : q.eq('fixture_id', '00000000-0000-0000-0000-000000000000'));
   // A member who is not a host posts the Lichess link. The Edge Function report-result checks the game and saves the result (migrations 022 and 023).
   const checkedCall = async body => {

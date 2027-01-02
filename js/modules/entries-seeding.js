@@ -507,6 +507,7 @@ export async function click(a, el, e) {
     return act(async () => {
       const got = store.demo ? await store.demoRatings(ps) : await fetchSeedRatings(ps);
       const n = await store.seedSaveRatings(sid, got.rows);
+      if (LG.season.id !== sid) return;   // the season changed during the fetch: the message is not for this one
       ui.seedMsg = `${n} players saved.${got.missing.length ? ` No rating on Lichess or Chess.com: ${got.missing.join(', ')}. Enter an override with a reason.` : ''}`;
     }, 'Ratings fetched.');
   }
@@ -523,14 +524,16 @@ export async function click(a, el, e) {
     if (ui.impStale) { say('The rows changed. Select Check rows again.', true); render(); return; }
     if (!rows.length || !confirmTwice(el, `Adds ${rows.length} player${rows.length === 1 ? '' : 's'} to the season entries.`)) return;
     // The season can change while a long action runs: every step uses the season it started in.
-    const sid = LG.season.id, rulesHash = EN.hash;
+    const sid = LG.season.id, sname = LG.season.name, rulesHash = EN.hash;
     return act(async () => {
       for (const p of rows) {
         try { await store.hostAddEntry(sid, { ...p, rulesHash }); p.result = 'Added'; }
         catch (x) { p.result = x.message || String(x); }
       }
       const ok = rows.filter(p => p.result === 'Added').length;
-      say(ok === rows.length ? `${ok} player${ok === 1 ? '' : 's'} added.` : `${ok} of ${rows.length} players added. See the Check column for the others.`, ok !== rows.length);
+      // The season can change during the import: then the message names the season it was for.
+      const where = LG.season.id === sid ? '' : ` to ${sname}`;
+      say(ok === rows.length ? `${ok} player${ok === 1 ? '' : 's'} added${where}.` : `${ok} of ${rows.length} players added${where}. See the Check column for the others.`, ok !== rows.length);
     });
   }
   if (a === 'seedcap') return act(() => store.seedPickCaptain(LG.season.id, el.dataset.id, el.dataset.pick === '1'), el.dataset.pick === '1' ? 'Captain picked.' : 'Captain removed.');

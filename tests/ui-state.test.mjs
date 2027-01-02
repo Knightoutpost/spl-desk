@@ -60,6 +60,16 @@ hook.hostAddEntry = async (o, sid) => { calls.push(sid); await sleep(20); };
 await Promise.all([seeding.click('impgo', btn), sleep(5).then(() => nav('#/season-3/setup'))]);
 delete hook.hostAddEntry;
 ok('import: every player goes to the season where the import started', calls.length === 3 && calls.every(x => x === ids['season-4']), calls.join());
+await sleep(80);
+ok('import: the message after a season change names the season it was for', /^3 players added to Season 4\.$/.test($('#toast p')?.textContent || ''), $('#toast p')?.textContent);
+
+// A rating fetch that ends after a season change does not write its message for the new season.
+await nav('#/season-4/setup');
+hook.seedSaveRatings = async (o, ...a) => { await sleep(20); return o(...a); };
+ui.seedMsg = '';
+await Promise.all([seeding.click('seedfetch', document.createElement('button')), sleep(5).then(() => nav('#/season-3/setup'))]);
+delete hook.seedSaveRatings;
+ok('import: a rating message does not land on another season', !ui.seedMsg, ui.seedMsg);
 
 await nav('#/season-4/setup');
 let release;
@@ -88,7 +98,7 @@ const field = document.createElement('input');
 $('#app').append(field); field.focus();
 cur = auction(900000);
 await au.auctionPoll();
-ok('auction: no redraw while someone types', /8L/.test(bid()), bid());
+ok('auction: no redraw while someone types, the price still shows', /9\.25L/.test(bid()) && field.isConnected, bid());
 field.blur();
 await au.auctionPoll();
 ok('auction: the missed price is drawn after the typing ends', /9\.25L/.test(bid()), bid());
@@ -130,6 +140,41 @@ ok('auction: a failed first load says so', /could not be loaded/.test($('#app').
 hook.auctionState = live; cur = auction(900000);
 await au.auctionPoll();
 ok('auction: it recovers by itself', /9\.25L/.test(bid() || ''), bid());
+au.auctionStop();
+
+// A permanent error stops the polling and says why. A passing error keeps trying.
+await nav('#/season-3/home');
+let tries = 0;
+hook.auctionState = async () => { tries++; throw Object.assign(new Error('Could not find the function auction_state'), { code: 'PGRST202' }); };
+await nav('#/season-4/auction');
+const n0 = tries;
+ok('auction: a permanent error shows the reason and tells to reload', /could not be loaded: Could not find the function auction_state\. Reload the page/.test($('#app').textContent) && !/Trying again/.test($('#app').textContent), $('#app').textContent);
+ok('auction: a permanent error stops the polling', au.AUT.sid === null);
+await au.auctionPoll(); await au.auctionPoll();
+ok('auction: no further load after a permanent error', tries === n0, tries + ' vs ' + n0);
+for (const [name, e] of [['42501', { code: '42501' }], ['HTTP 403', { status: 403 }], ['unavailable', { unavailable: true }]]) ok('auction: permanent error kind ' + name, au.auPermanent(Object.assign(new Error('x'), e)));
+ok('auction: a network error or a 503 is not permanent', !au.auPermanent(new Error('offline')) && !au.auPermanent(Object.assign(new Error('x'), { status: 503 })));
+await nav('#/season-3/home');
+hook.auctionState = async () => { throw Object.assign(new Error('busy'), { status: 503 }); };
+await nav('#/season-4/auction');
+ok('auction: a passing error keeps the polling running', au.AUT.sid === ids['season-4'] && /Trying again/.test($('#app').textContent));
+au.auctionStop();
+
+// A new price while an input has focus: price, leader and bid button change in place. The input stays.
+hook.auctionState = live; cur = auction(null);
+await nav('#/season-3/home');
+await nav('#/season-4/auction');
+const fld = document.createElement('input');
+$('#app').append(fld); fld.value = 'my reason'; fld.focus(); fld.setSelectionRange(3, 5);
+const btn0 = $('.bidb');
+cur = auction(900000);
+await au.auctionPoll();
+ok('auction: a price that arrives during typing shows at once', /9\.25L/.test(bid()) && /Price 9L/.test($('.st-price').textContent), bid() + ' ' + $('.st-price')?.textContent);
+ok('auction: the bid button carries the new amount', $('.bidb').dataset.amount === '925000');
+ok('auction: the input, its value, caret and focus stay', fld.isConnected && document.activeElement === fld && fld.value === 'my reason' && fld.selectionStart === 3 && fld.selectionEnd === 5 && $('.bidb') === btn0);
+fld.blur();
+await au.auctionPoll();
+ok('auction: the full redraw comes after the typing ends', $('.bidb') !== btn0 && /9\.25L/.test(bid()));
 au.auctionStop();
 
 console.log(`\n${pass} passed, ${failed} failed`);

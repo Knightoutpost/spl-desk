@@ -449,6 +449,35 @@ test('reminder: a reschedule sends a new reminder, the same time does not, an ol
   assert.doesNotMatch(rem(d)[0].text, /Rescheduled/);
 });
 
+test('reminder: a return to an earlier time (A, B, A) is reminded again, relative to the most recent reminder', () => {
+  const d = remindBase();
+  d.results = [];
+  d.now = new Date('2026-12-13T14:00:00Z'); // 19:30 IST
+  const A = `remind:${F1}:0:1:20:00`, B = `remind:${F1}:0:1:21:00`;
+  d.slots = slotsAt(0, '1 20:00');
+  d.sent = [A]; // oldest first
+  assert.equal(rem(d).length, 0); // unchanged time: no repeat
+  d.slots = slotsAt(0, '1 21:00');
+  const b = rem(d);
+  assert.match(b[0].text, /Rescheduled: now 21:00 IST/);
+  d.sent = [A, ...b[0].logKeys];
+  assert.deepEqual(d.sent, [A, B]);
+  assert.equal(rem(d).length, 0); // B is the latest: no repeat
+  d.slots = slotsAt(0, '1 20:00'); // back to A
+  const a = rem(d);
+  assert.equal(a.length, 1);
+  assert.match(a[0].text, /B1 .* · Rescheduled: now 20:00 IST$/);
+  assert.deepEqual(a[0].logKeys, [A]);
+  d.sent = [B, A]; // the log now lists A as the latest
+  assert.equal(rem(d).length, 0);
+  // A bare old key with a timed key after it: the timed key decides.
+  d.sent = [`remind:${F1}:0`, B];
+  assert.match(rem(d)[0].text, /Rescheduled: now 20:00 IST/);
+  // Only a bare old key: still reminded for the current time.
+  d.sent = [`remind:${F1}:0`];
+  assert.equal(rem(d).length, 0);
+});
+
 // ---- forfeit in the scorecard (same rules as the app: rules.js forfeitOf)
 const ffBase = () => {
   const d = base();
@@ -616,11 +645,12 @@ test('decide: an open round without playing days is skipped, not a RangeError', 
 });
 
 // Runs main() of the bot with a fake Supabase, Telegram and Lichess. fail: 'rpc' (first write answers 503), 'refuse' (first write answers 400) or 'tg' (every message fails).
-const runBot = fail => {
+const runBot = (fail, tweak, logRows = []) => {
   const d = base();
+  if (tweak) tweak(d);
   const fake = `
     const J = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
-    const D = ${JSON.stringify({ d, games: GAMES, updates: [upd(1, '2026-12-13T11:00:00Z', 'https://lichess.org/AAAA1111'), upd(2, '2026-12-13T11:01:00Z', 'https://lichess.org/BBBB2222')] })};
+    const D = ${JSON.stringify({ d, logRows, games: GAMES, updates: [upd(1, '2026-12-13T11:00:00Z', 'https://lichess.org/AAAA1111'), upd(2, '2026-12-13T11:01:00Z', 'https://lichess.org/BBBB2222')] })};
     let n = 0;
     globalThis.fetch = async (url, o = {}) => {
       url = String(url);
@@ -629,15 +659,16 @@ const runBot = fail => {
       if (url.includes('lichess.org')) return J(D.games[url.split('/').pop()]);
       const p = url.split('/rest/v1/')[1];
       if (p.startsWith('rpc/')) { console.log('RPC ' + JSON.parse(o.body).p_game_id); if (++n === 1 && ${fail === 'refuse'}) return J({ message: 'Results are closed.' }, 400); return n === 1 && ${fail === 'rpc'} ? J({}, 503) : J(null); }
+      if (o.method === 'POST' && p.startsWith('bot_log')) console.log('WRITE ' + o.headers.Prefer + ' ' + o.body);
       if (o.method === 'POST') { if (p.startsWith('bot_state')) console.log('OFFSET ' + JSON.parse(o.body).value.offset); return J([]); }
-      if (p.startsWith('bot_log?')) console.log('LOG ' + decodeURIComponent(p));
+      if (p.startsWith('bot_log?')) { console.log('LOG ' + decodeURIComponent(p)); if (p.includes('remind')) return J(D.logRows); }
       if (p.startsWith('seasons?bot')) return J([{ ...D.d.season, bot_enabled: true }]);
       const t = p.split('?')[0];
-      return J({ rounds: [D.d.round], fixtures: D.d.fixtures, teams: D.d.teams, lineups: D.d.lineups, people: D.d.people, person_contacts: D.d.contacts }[t] || []);
+      return J({ rounds: [D.d.round], fixtures: D.d.fixtures, teams: D.d.teams, lineups: D.d.lineups, people: D.d.people, person_contacts: D.d.contacts, slots: D.d.slots }[t] || []);
     };`;
   const r = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fake), fileURLToPath(new URL('../bot/bot.mjs', import.meta.url))],
     { encoding: 'utf8', env: { ...process.env, SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'k', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100', NOW: '2026-12-13T12:00:00Z', DRY_RUN: '' } });
-  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET|SEND|LOG) /.test(x));
+  return r.stdout.split('\n').map(x => x.trim()).filter(x => /^(RPC|OFFSET|SEND|LOG|WRITE) /.test(x));
 };
 const noSend = l => l.filter(x => /^(RPC|OFFSET) /.test(x));
 
@@ -666,4 +697,20 @@ test('main: reminder and missed-game keys are read per match of the round, not f
     assert.ok(!logs.some(l => l.includes(`key=like.${kind}:*`)), kind + ': no query over every round');
     for (const id of ids) assert.ok(logs.some(l => l.includes(`key=like.${kind}:${id}:*`)), kind + ' query for ' + id);
   }
+});
+
+test('main: reminder keys are read oldest first with their time', () => {
+  const logs = runBot('none').filter(x => x.startsWith('LOG ')).map(x => x.slice(4));
+  assert.ok(logs.filter(l => l.includes('like.remind:')).every(l => l.includes('select=key,at&order=at.asc')));
+});
+
+test('main: time A again after B is sent, and its log key moves to now (merge), other keys are not merged', () => {
+  const id = base().fixtures[0].id;
+  const A = `remind:${id}:2:1:18:30`, B = `remind:${id}:2:1:19:00`;
+  const out = runBot('none', d => { d.slots = slotsAt(2, '1 18:30'); d.results = []; }, [{ key: A, at: '2026-12-13T10:00:00Z' }, { key: B, at: '2026-12-13T11:00:00Z' }]);
+  assert.ok(out.some(x => x.startsWith('SEND ') && x.includes('Rescheduled: now 18:30 IST')));
+  const w = out.filter(x => x.startsWith('WRITE ')).map(x => x.slice(6));
+  const rem = w.find(x => x.includes(A));
+  assert.match(rem, /^resolution=merge-duplicates \[\{"key":"remind:[^"]+","at":"20/);
+  assert.ok(w.filter(x => x.startsWith('resolution=ignore-duplicates')).every(x => !x.includes('remind:')));
 });
