@@ -35,7 +35,8 @@ const money = v => (v == null ? '–' : `${esc(lakh(v).slice(0, -1))}<small>L</s
 
 export function header(M) {
   const { a, d } = M, sold = d.sales.length;
-  return `<div class="brand"><img src="img/spl-logo.svg" alt="" width="40" height="40"><div><h1>${esc(d.season.name)} auction</h1>
+  const backHref = d.season?.slug ? `./#/${encodeURIComponent(d.season.slug)}/auction` : './';
+  return `<a class="back" href="${backHref}">← Back</a><div class="brand"><img src="img/spl-logo.svg" alt="" width="40" height="40"><div><h1>${esc(d.season.name)} auction</h1>
     <p>${esc(phaseName(a))}${a.status !== 'done' && a.phase !== 'pick' && a.lot_no ? `, lot ${a.lot_no}` : ''}</p></div></div>
     <p class="status s-${M.state}"><i aria-hidden="true"></i>${esc(STATE_NAME[M.state])}</p>
     <div class="prog"><p><b>${sold}</b> of ${M.total} sold, ${esc(lakh(d.total_spend))} spent</p>

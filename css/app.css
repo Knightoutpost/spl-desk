@@ -267,6 +267,18 @@ table.tg td small { display: block; color: var(--mute); font-size: 12px; font-we
 table.tg td.wrap { white-space: normal; min-width: 10em; }
 table.tg tr.mine td { background: var(--sq); }
 table.tg tr.ovrow td { white-space: normal; background: var(--sq); }
+/* Season-by-season participating players (Players by season): fits 375px phone screens without horizontal scroll. */
+details.sp-sec { border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin: 10px 0; padding: 0 12px; }
+details.sp-sec[open] { padding-bottom: 12px; }
+details.sp-sec > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 0; cursor: pointer; }
+.sp-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sp-body { border-top: 1px solid var(--line); padding-top: 8px; }
+table.tg.sp-tbl { table-layout: fixed; width: 100%; }
+table.tg.sp-tbl th, table.tg.sp-tbl td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; padding: 8px 6px; }
+table.tg.sp-tbl td:first-child { font-weight: 400; }
+table.tg.sp-tbl .sp-li { width: 34%; }
+table.tg.sp-tbl .sp-li a { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 0; word-break: break-word; }
+table.tg.sp-tbl .sp-bp { width: 6em; text-align: right; white-space: nowrap; }
 table.tg.compact { table-layout: fixed; }
 table.tg.compact th, table.tg.compact td { white-space: normal; overflow-wrap: anywhere; }
 table.tg.compact th:first-child { width: 2.6em; white-space: nowrap; }
@@ -285,8 +297,8 @@ details.mygame > summary, details.captools > summary { cursor: pointer; font-wei
 #top { background: var(--hdr-bg); color: var(--hdr-ink); }
 .checker { height: 10px; background-size: 14px 14px; }
 .card { border-radius: var(--r); }
-button:not(.ghost):not(.danger):not([class*="rs-"]) { background: var(--wood); border-color: var(--wood); color: var(--wood-ink); transition: background .15s, border-color .15s, transform .1s; }
-button:not(.ghost):not(.danger):not([class*="rs-"]):hover:not(:disabled) { background: var(--wood-dark); border-color: var(--wood-dark); }
+button:not(.ghost):not(.danger):not(.back):not([class*="rs-"]) { background: var(--wood); border-color: var(--wood); color: var(--wood-ink); transition: background .15s, border-color .15s, transform .1s; }
+button:not(.ghost):not(.danger):not(.back):not([class*="rs-"]):hover:not(:disabled) { background: var(--wood-dark); border-color: var(--wood-dark); }
 #toast button, #pendbar button.ghost { background: transparent; }
 /* Five buttons: a row of tabs with icons on wide screens; fixed at the bottom on phones. */
 #nav { gap: 4px; background: var(--card); }
@@ -490,7 +502,7 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
 .scr-head + nav.seg { padding-top: 10px; }
 .scr-head h1, #app h1 { font-size: clamp(22px, 3.5vw, 28px); line-height: 1.15; margin: 0; }
 #screen-title:focus:not(:focus-visible) { outline: none; }
-.back { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 2px; font-size: 14px; font-weight: 600; color: var(--wood); text-decoration: none; min-height: 44px; }
+.back { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 2px; font-size: 14px; font-weight: 600; color: var(--wood); text-decoration: none; min-height: 44px; min-width: 44px; background: transparent; border: 0; padding: 0 6px 0 0; cursor: pointer; }
 .back:hover { text-decoration: underline; }
 @media (max-width: 899px) {
   #nav .nav-live { top: 8px; right: calc(50% - 16px); }
@@ -534,6 +546,10 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
 .home .bench-card { background: linear-gradient(135deg, var(--card) 0%, #fef9e7 100%); border-color: var(--gold-bdr); }
 :root[data-theme="dark"] .home .bench-card { background: linear-gradient(135deg, var(--card) 0%, #2b2313 100%); }
 .home .bench-card .sub { max-width: 70ch; margin: 8px 0 0; }
+.signin-help { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 2px; }
+.signin-help > summary { font-size: 14px; color: var(--wood); }
+.signin-help ul { margin: 4px 0 0; padding-left: 1.25em; font-size: 14px; color: var(--mute); line-height: 1.5; }
+.signin-help li { margin: 4px 0; }
 #nav .nav-svg { width: 18px; height: 18px; flex: none; display: block; }
 @media (max-width: 720px) {
   .home .visitor-cta { grid-template-columns: minmax(0, 1fr); }

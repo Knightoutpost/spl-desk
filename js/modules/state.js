@@ -9,6 +9,8 @@ export let EN = { list: [], mine: null, hash: '', pool: [], unentered: [] };
 export let SD = { table: [], teams: [], check: [], offsets: null, log: [] };
 // Vice-captain volunteering (migration 018, IH-4). VV = volunteers by team id, for the teams this person may see.
 export let VV = {};
+// SP = season-by-season participating players cache (sid -> { loading, promise, rows, err }).
+export let SP = {};
 // AU = the auction state of the loaded season (null = no teams yet), offset = server clock minus local clock, log = auction_log rows, check = Check draw result.
 // fail = the last load failed (with st = null the state is unknown, not "no teams yet"). drawn = the sig the screen shows.
 // settle = the auction ended and the season (its teams) still has to be loaded again.
@@ -26,4 +28,5 @@ export const setHosts = x => (hosts = x);
 export const setEN = x => (EN = { list: [], mine: null, hash: '', pool: [], unentered: [], ...x });
 export const setSD = x => (SD = x);
 export const setVV = x => (VV = x);
+export const setSP = x => (SP = x);
 export const setAU = x => (AU = x);

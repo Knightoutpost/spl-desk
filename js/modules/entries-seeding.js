@@ -2,7 +2,7 @@
 import * as R from '../rules.js';
 import { fetchSeedRatings } from '../data.js';
 import { parseTable, readPlayers, sheetCsvUrl, lichessStatus, lichessProblem, priceInversions } from '../import.js';
-import { store, me, seasons, LG, S, hosts, EN, SD, setS, setEN, setSD } from './state.js';
+import { store, me, seasons, LG, S, hosts, EN, SD, SP, setS, setEN, setSD, setSP } from './state.js';
 import { $, esc, ui, pick, say, myTeam } from './core.js';
 import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice, toast } from './ui-shell.js';
 import { suSection, suCard } from './seasons-setup.js';
@@ -26,11 +26,69 @@ export async function sha256Hex(text) {
 // Hash of the rules text the player sees: season rules, a line break, auction rules. The server stores it with the entry.
 export const rulesHash = () => sha256Hex(seasonRulesMd() + '\n' + auctionMd());
 
+export function loadSeasonPlayers(sid, force = false) {
+  if (!me || !sid) return Promise.resolve();
+  if (!force && SP[sid]?.loading && SP[sid].promise) return SP[sid].promise;
+  if (!force && SP[sid]?.rows) return Promise.resolve();
+  const promise = (async () => {
+    try {
+      const rows = store.seasonPlayers
+        ? await store.seasonPlayers(sid)
+        : (await store.seedTable(sid).catch(() => [])).map(r => ({
+            person_id: r.person_id, rank: r.rank ?? null, name: r.name, lichess: r.lichess || '',
+            pot: r.pot || '', s_tier: !!r.s_tier, base_price: r.base_price ?? null, team: '', is_me: !!r.is_me,
+          }));
+      SP[sid] = { rows };
+    } catch (e) {
+      SP[sid] = { err: e.message || String(e) };
+    }
+  })();
+  SP[sid] = { loading: true, promise };
+  return promise;
+}
+
+function seasonPlayersBody(entry) {
+  if (!entry || entry.loading) return '<p class="note">Loading players…</p>';
+  if (entry.err) return `<p class="notice bad">${esc(entry.err)}</p>`;
+  if (!entry.rows?.length) return '<p class="note">No participating players yet.</p>';
+  const rows = entry.rows.map(p => {
+    const isMe = !!(p.is_me || (me?.personId && p.person_id === me.personId));
+    const sub = [p.rank != null ? `#${p.rank}` : '', p.team].filter(Boolean).join(' · ');
+    const li = p.lichess ? `<a href="https://lichess.org/@/${encodeURIComponent(p.lichess)}" target="_blank" rel="noopener">${esc(p.lichess)}</a>` : '–';
+    const bp = p.base_price != null ? esc(lakh(p.base_price)) : '–';
+    return `<tr${isMe ? ' class="mine"' : ''}>
+      <td class="sp-name"><b>${esc(p.name)}</b>${isMe ? ' (you)' : ''} ${potPill(p)}${sub ? `<small>${esc(sub)}</small>` : ''}</td>
+      <td class="sp-li">${li}</td>
+      <td class="sp-bp"><b>${bp}</b></td>
+    </tr>`;
+  }).join('');
+  return `<table class="tg sp-tbl"><thead><tr><th>Player</th><th>Lichess ID</th><th class="sp-bp">Base price</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+export async function onSeasonPlayersToggle(sid) {
+  if (!me || !sid) return;
+  await loadSeasonPlayers(sid);
+  // Patch only this <details> so any half-typed form on the Seasons page stays intact.
+  const det = document.querySelector(`details.sp-sec[data-sp="${CSS.escape(sid)}"]`);
+  if (!det) return;
+  const entry = SP[sid];
+  const body = det.querySelector('.sp-body');
+  if (body) body.innerHTML = seasonPlayersBody(entry);
+  const sum = det.querySelector('summary');
+  if (sum && entry?.rows) {
+    let pillEl = sum.querySelector('.sp-cnt');
+    if (!pillEl) { pillEl = document.createElement('span'); pillEl.className = 'pill sp-cnt'; sum.append(pillEl); }
+    pillEl.textContent = `${entry.rows.length} player${entry.rows.length === 1 ? '' : 's'}`;
+  }
+}
+
 export async function loadEntries() {
   setEN({ list: [], mine: null, hash: '', pool: [], unentered: [] });
   setSD({ table: [], teams: [], check: [], offsets: null, log: [] });
   if (!LG) return;
   const s = LG.season;
+  delete SP[s.id];
+  if (ui.view === 'seasons' && me) await loadSeasonPlayers(s.id);
   if (s.status === 'completed') return;
   try {
     EN.hash = await rulesHash();
@@ -364,7 +422,7 @@ export const capCell = r => (r.captain_pick === 'yes' ? '<span class="pill ok">C
 // The seeding table. host = true adds the action column (override, pick or remove captain).
 export function seedTableHtml(host) {
   if (!SD.table.length) return '<p class="note">No players are in yet.</p>';
-  const lock = seedLocked() ? ' disabled' : '', cols = host ? 10 : 9;
+  const lock = seedLocked() ? ' disabled' : '', cols = host ? 11 : 10;
   const rows = SD.table.map(r => {
     const src = r.source ? esc(R.SEED_SOURCES[r.source] || r.source) : '<span class="pill bad">None</span>';
     const act = !host ? '' : `<td class="acts"><button class="ghost sm" data-act="seedov" data-id="${esc(r.person_id)}"${lock}>Override</button> ${['asked', 'yes'].includes(r.captain_pick)
@@ -380,12 +438,29 @@ export function seedTableHtml(host) {
       <label class="fld chk"><input type="checkbox" name="log" checked> Log in public seeding log</label>
       <div class="row"><button data-do="set">Set base price</button>${r.base_price_override != null ? '<button class="ghost" data-do="clear" formnovalidate>Reset to band</button>' : ''}</div></form></td></tr>` : '';
     const bpNote = r.base_price_override != null ? `<small title="${esc(r.base_price_override_reason || 'Host override')}">override</small>` : '';
-    return `<tr${r.is_me ? ' class="mine"' : ''}><td>${r.rank}</td><td class="wrap">${esc(r.name)}${r.is_me ? ' (you)' : ''}</td><td>${rawCell(r, 'li_rapid', 'li_blitz', r.li_rapid_prov, r.li_blitz_prov)}</td>
+    const liCell = r.lichess ? `<a href="https://lichess.org/@/${encodeURIComponent(r.lichess)}" target="_blank" rel="noopener">${esc(r.lichess)}</a>` : '–';
+    return `<tr${r.is_me ? ' class="mine"' : ''}><td>${r.rank}</td><td class="wrap">${esc(r.name)}${r.is_me ? ' (you)' : ''}</td><td>${liCell}</td><td>${rawCell(r, 'li_rapid', 'li_blitz', r.li_rapid_prov, r.li_blitz_prov)}</td>
       <td>${rawCell(r, 'cc_rapid', 'cc_blitz', r.cc_rapid_rd >= 110, r.cc_blitz_rd >= 110)}</td><td><b>${r.rating ?? '–'}</b>${r.provisional ? pv : ''}</td>
       <td>${src}${r.override_reason ? `<small>${esc(r.override_reason)}</small>` : ''}</td><td>${potPill(r)}</td><td>${lakh(r.base_price)}${bpNote}</td><td>${capCell(r)}</td>${act}</tr>${form}`;
   }).join('');
-  return `<div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess rapid / blitz</th><th>Chess.com rapid / blitz</th><th>True rating</th><th>Source</th><th>Pot</th><th>Base</th><th>Captain</th>${host ? '<th></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+  return `<div class="scroll"><table class="tg"><thead><tr><th>#</th><th>Name</th><th>Lichess ID</th><th>Lichess rapid / blitz</th><th>Chess.com rapid / blitz</th><th>True rating</th><th>Source</th><th>Pot</th><th>Base</th><th>Captain</th>${host ? '<th></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
   <p class="note">P = provisional (Lichess flag; Chess.com rating deviation 110 or more). Base price in lakh: 8L = 8,00,000. S = top Pot A tier.</p>`;
+}
+
+// Season-by-season participating players list (Name, Lichess ID, Base price) for every signed-in registrant, phone-friendly.
+export function seasonPlayersSection() {
+  if (!me || !seasons.length) return '';
+  const st = { setup: '<span class="pill warn">Upcoming</span>', active: '<span class="pill ok">In progress</span>', completed: '<span class="pill info">Completed</span>' };
+  const blocks = seasons.map(s => {
+    const entry = SP[s.id];
+    const key = 'sp:' + s.id;
+    const defOpen = s.id === LG?.season?.id;
+    const open = ui.open[key] ?? defOpen;
+    const body = seasonPlayersBody(entry);
+    const cnt = entry?.rows ? `<span class="pill sp-cnt">${entry.rows.length} player${entry.rows.length === 1 ? '' : 's'}</span>` : '';
+    return `<details class="sp-sec" data-k="${esc(key)}" data-sp="${esc(s.id)}"${open ? ' open data-init="1"' : ''}><summary><span class="sp-title"><b>${esc(s.name)}</b> ${st[s.status] || ''}</span>${cnt}</summary><div class="sp-body">${body}</div></details>`;
+  }).join('');
+  return `<h3>Players by season</h3><p class="sub">Participating players, Lichess IDs and base prices for each season. Select a season to view its players.</p>${blocks}`;
 }
 
 // Captain charge = season wallet − team wallet of the captain's group (seed_teams, migration 037).
