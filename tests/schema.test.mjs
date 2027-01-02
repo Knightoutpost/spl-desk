@@ -191,6 +191,17 @@ await expectErr('setting captain to a non-member fails (trigger)', 'update teams
 await su();
 ok('captain unchanged after rejected update', (await q('select captain_id from teams where id=$1', [fx.h]))[0].captain_id === hp[1]);
 
+// result lock (decided 2027-01-02): a board with a result cannot be substituted, not even by a host; a host deletes the result first
+const LOCK = /Board 1 already has a result\. A host must delete the result first\./;
+await as(HOST);
+await expectOk('host saves a result on board 1', "select report_result($1,0,'H')", [fx.id]);
+await as(H(1));
+await expectErr('captain substitution on a board with a result refused', 'select make_substitution($1,$2,0,$3)', [fx.id, fx.h, hp[3]], LOCK);
+await as(HOST);
+await expectErr('host substitution on a board with a result refused', 'select make_substitution($1,$2,0,$3)', [fx.id, fx.h, hp[3]], LOCK);
+await expectOk('host deletes the board result (empty outcome)', "select report_result($1,0,'')", [fx.id]);
+await su();
+ok('the board result is gone', (await q('select * from results where fixture_id=$1 and board=0', [fx.id])).length === 0);
 // substitutions
 await as(H(1));
 await expectOk('sub1 same-group (A board0 k1->k3)', 'select make_substitution($1,$2,0,$3)', [fx.id, fx.h, hp[3]]);
@@ -278,7 +289,7 @@ await expectErr('checked result in closed round fails', ...recSql(fx.id, 0, 'H')
 await as(H(1));
 await expectErr('captain set_slots in closed round fails', 'select set_slots($1,$2,1,$3::text[])', [fx.id, fx.h, ['1 20:00']], /Round 1 is completed/);
 await as(A(1));
-await expectErr('captain make_substitution in closed round fails', 'select make_substitution($1,$2,1,$3)', [fx.id, fx.a, ap[3]], /Round 1 is completed/);
+await expectErr('captain make_substitution in closed round fails', 'select make_substitution($1,$2,3,$3)', [fx.id, fx.a, ap[3]], /Round 1 is completed/);
 await as(HOST);
 await expectOk('host report_result in closed round ok', "select report_result($1,1,'H')", [fx.id]);
 await su();

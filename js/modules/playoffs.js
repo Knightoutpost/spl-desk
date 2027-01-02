@@ -74,8 +74,9 @@ export function poDestiny(r, i, f) {
     const left = S.season.destinySwaps - R.destinyUsed(S, t), b = L(t).b;
     const done = S.destiny.filter(x => x.t === t && x.r === r && x.i === i).map(x => `boards ${x.a + 1} and ${x.b + 1}`);
     const can = left > 0 && (w.open || hostIn(f));
+    const hasRes = (S.results[r + '|' + i] || []).map(Boolean);
     return `<div class="card po-special lineup"><h3>${esc(S.teams[t].name)}: Destiny Swap</h3><p class="sub">${left} of ${S.season.destinySwaps} left this season. ${w.open ? `Open until ${hhmm(w.end)} IST.` : esc(w.why || '')}${hostIn(f) && !w.open ? ' Hosts may still swap to correct a mistake.' : ''}${done.length ? ` Used in this match: ${done.join(', ')}.` : ''}</p>
-      ${can ? `<div class="row">${['a', 'b'].map(k => `<select data-act="dsb" data-k="${k}" aria-label="Board to swap"><option value="">Board</option>${b.map((pid, n) => `<option value="${n}"${ui['ds' + k] === String(n) ? ' selected' : ''}>Board ${n + 1}: ${esc(S.pm[pid]?.name)}</option>`).join('')}</select>`).join('')}<button data-act="dswap" data-t="${t}" data-r="${r}" data-i="${i}">Swap boards</button></div>` : ''}</div>`;
+      ${can && hasRes.some(Boolean) ? '<p class="note">A board with a result cannot be swapped. A host must delete the result first.</p>' : ''}${can ? `<div class="row">${['a', 'b'].map(k => `<select data-act="dsb" data-k="${k}" aria-label="Board to swap"><option value="">Board</option>${b.map((pid, n) => `<option value="${n}"${ui['ds' + k] === String(n) ? ' selected' : ''}${hasRes[n] ? ' disabled' : ''}>Board ${n + 1}: ${esc(S.pm[pid]?.name)}${hasRes[n] ? ' (has a result)' : ''}</option>`).join('')}</select>`).join('')}<button data-act="dswap" data-t="${t}" data-r="${r}" data-i="${i}">Swap boards</button></div>` : ''}</div>`;
   }).join('');
 }
 

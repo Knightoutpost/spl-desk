@@ -205,6 +205,10 @@ export function validateLineup(S, t, r, b) {
   return { ok: !e.length, e, n, kind };
 }
 
+// A board with a result cannot be substituted or swapped (decided 2027-01-02): a host deletes the result first.
+const RESULT_LOCK = b => `Board ${b + 1} already has a result. A host must delete the result first.`;
+const boardHasResult = (S, t, r, b) => !!(S.results[r + '|' + fixIdx(S, t, r)] || [])[b];
+
 // Checks a substitution against the rules. Returns an error string or null.
 export function checkSubstitution(S, t, r, board, inId) {
   const L = S.lineups[t + '|' + r], B = leagueBoards(S), h = B / 2;
@@ -217,13 +221,15 @@ export function checkSubstitution(S, t, r, board, inId) {
     if (board == null || board < 0 || board >= B) return 'Pick a board.';
     if (!inId || S.pm[inId]?.t !== t) return 'Pick a replacement from your team.';
     if (!plays(S, S.pm[inId], r)) return 'That player does not play for the team in this round.';
-    return L.b.includes(inId) ? 'That player is already in the lineup.' : null;
+    if (L.b.includes(inId)) return 'That player is already in the lineup.';
+    return boardHasResult(S, t, r, board) ? RESULT_LOCK(board) : null;
   }
   if (subsUsed(S, t) >= S.season.cfg.subs) return 'No substitutions left in the league phase.';
   if (board == null || board < 0 || board >= B) return 'Pick a board.';
   if (!inId || S.pm[inId]?.t !== t) return 'Pick a replacement from your team.';
   if (!plays(S, S.pm[inId], r)) return 'That player does not play for the team in this round.';
   if (L.b.includes(inId)) return 'That player is already in the lineup.';
+  if (boardHasResult(S, t, r, board)) return RESULT_LOCK(board);
   const nb = [...L.b], out = nb[board];
   nb[board] = inId;
   const v = validateLineup(S, t, r, nb);
@@ -243,27 +249,33 @@ export const roundClosed = (S, r) => S.season.status === 'completed' || !!S.roun
 // fixtures.forfeit (f.ff): 'h', 'a' or 'both' = set by a host; 'none' = a host undid the automatic forfeit.
 // Playoffs keep the host-confirmed forfeit (decision of 11 Dec 2026). Mock rounds are optional: no forfeits.
 // 13:00 IST = 07:30 UTC on playing day 1. Same rule as lineup_forfeit_at() in supabase/schema.sql.
-export function forfeitAt(S, r) {
-  const d = S.rounds?.[r]?.day1;
-  if (!d) return null;
-  const [y, m, day] = d.split('-').map(Number);
+const forfeitTime = day1 => {
+  if (!day1) return null;
+  const [y, m, day] = day1.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, day, 7, 30));
-}
-const missingSide = (S, r, f) => {
-  const has = t => (S.submitted ? S.submitted.has(t + '|' + r) : !!S.lineups[t + '|' + r]);
-  const h = has(f.h), a = has(f.a);
-  return h && a ? null : !h && !a ? 'both' : !h ? 'h' : 'a';
 };
+export const forfeitAt = (S, r) => forfeitTime(S.rounds?.[r]?.day1);
+const missing = (h, a) => (h && a ? null : !h && !a ? 'both' : !h ? 'h' : 'a');
+const hasLineup = (S, r, t) => (S.submitted ? S.submitted.has(t + '|' + r) : !!S.lineups[t + '|' + r]);
+const missingSide = (S, r, f) => missing(hasLineup(S, r, f.h), hasLineup(S, r, f.a));
+// Forfeit of a match from raw values (the bot uses it too): day1 = date of playing day 1, ff = fixtures.forfeit,
+// hasH / hasA = a lineup is in. Same rules as forfeit() below. null = no forfeit.
+export function forfeitOf({ day1, ff, isMock, isPlayoff, hasH, hasA, now = Date.now() }) {
+  if (isMock || ff === 'none') return null;
+  if (ff) return ff;
+  const t = forfeitTime(day1);
+  if (isPlayoff || !t || now < t.getTime()) return null;
+  return missing(hasH, hasA);
+}
+const forfeitIn = (S, r, f, ff, now) => forfeitOf({ day1: S.rounds?.[r]?.day1, ff, isMock: S.isMock, isPlayoff: S.isPlayoff, hasH: hasLineup(S, r, f.h), hasA: hasLineup(S, r, f.a), now });
 // The automatic forfeit of a league match, ignoring any host decision. null = none.
 export function autoForfeit(S, r, i, now = Date.now()) {
-  const f = S.fixtures[r]?.[i], t = forfeitAt(S, r);
-  if (!f || S.isMock || S.isPlayoff || !t || now < t.getTime()) return null;
-  return missingSide(S, r, f);
+  const f = S.fixtures[r]?.[i];
+  return f ? forfeitIn(S, r, f, null, now) : null;
 }
 export function forfeit(S, r, i, now = Date.now()) {
   const f = S.fixtures[r]?.[i];
-  if (!f || S.isMock || f.ff === 'none') return null;
-  return f.ff || autoForfeit(S, r, i, now);
+  return f ? forfeitIn(S, r, f, f.ff, now) : null;
 }
 
 // Playoffs: the side a host may declare forfeit: the lineup deadline has passed and that team's lineup is missing.
