@@ -166,22 +166,15 @@ dialog.wide-profile .facts {
   border-bottom: 1px solid var(--line);
 }
 
-/* Automatic on-the-block profile inside liveboard #stage (desk mode):
-   strip redundant prose so charts, radar, and opening boards stay large and scannable during live bidding. */
-.stage-profile {
-  margin-top: .5rem;
-  padding-top: .65rem;
-  border-top: 1px solid var(--line);
-}
-.stage-profile .pp-slide { font-size: 12.5px; gap: 10px; }
-.stage-profile .pp-copy,
-.stage-profile .pp-op-desc { display: none; }
-.stage-profile .pp-limited .pp-copy { display: block; }
-.stage-profile .pp-radar { max-width: 248px; height: 210px; }
-.stage-profile .pp-eg-svg { height: 74px; }
-.stage-profile .pp-chip .k,
-.stage-profile .pp-gtop { white-space: nowrap; }
-.stage-profile .pp-op-name { font-size: 13px; }
-.stage-profile .pp-op-row { padding: 8px 10px; grid-template-columns: 64px 1fr; }
-.stage-profile .pp-board { width: 64px; height: 64px; }
-.tv .stage-profile { display: none; }
+/* Full-width on-the-block player profile band on board.html (desk mode) */
+.profile-band .pp-slide { font-size: 13px; gap: 12px; }
+.profile-band .pp-arch { font-size: 1.5rem; }
+.profile-band .pp-sub { font-size: 12.5px; }
+.profile-band .pp-radar { max-width: 265px; height: 222px; }
+.profile-band .pp-eg-svg { height: 76px; }
+.profile-band .pp-board { width: 74px; height: 74px; }
+.profile-band .pp-op-row { grid-template-columns: 74px 1fr; padding: 10px 12px; }
+.profile-band .pp-op-name { font-size: 13.5px; }
+.profile-band .pp-chip .k, .profile-band .pp-gtop { white-space: nowrap; }
+.profile-band .pp-op-desc { display: none; }
+.tv .profile-band { display: none; }

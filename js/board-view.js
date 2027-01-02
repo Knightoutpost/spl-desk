@@ -72,7 +72,7 @@ export function statsPanel(row) {
 
 const lastSale = M => M.d.sales[M.d.sales.length - 1];
 
-export function stage(M, stats, profile = null) {
+export function stage(M, stats) {
   const { a, d } = M, lot = d.lot;
   if (M.state === 'ready') {
     return `<div class="waiting"><p class="huge">The auction starts soon</p><p class="sub">${d.teams.length} teams, ${d.unsold.length} players in the pool. The host opens the first lot.</p>
@@ -92,7 +92,11 @@ export function stage(M, stats, profile = null) {
     <div class="board-row"><div class="pricebox${tid ? ' c' + M.ci(tid) : ''}"><p class="lbl">${priceLabel}</p>
         <p class="price${fit(closed && !sold ? lot.base : price ?? lot.base)}">${money(closed && !sold ? lot.base : price ?? lot.base)}</p>${who}</div>
       ${closed ? `<div class="clock idle"><p class="lbl">Next player</p><p class="wait">Waiting for the host</p></div>` : clock(M.state === 'paused' ? 'Clock stopped' : 'Seconds left')}</div>
-    ${profile ? `<div class="stage-profile">${renderProfileCard(profile)}</div>` : ''}${stats ? statsPanel(stats) : ''}`;
+    ${stats ? statsPanel(stats) : ''}`;
+}
+
+export function profileStage(profile) {
+  return profile ? renderProfileCard(profile) : '';
 }
 
 function pickStage(M) {
@@ -133,7 +137,14 @@ export function feed(M, n = 8) {
     }
     return `<h3>Latest sales</h3><ol class="feed">${rows.map(s => `<li>${badge(M, s.team_id)}<span class="nm">${player(M, s.person_id, s.name)}</span><b>${esc(lakh(s.price))}</b></li>`).join('') || '<li class="empty">No sale yet.</li>'}</ol>`;
   }
-  return `<h3>Live bids</h3><ol class="feed">${M.d.bids.slice(0, n).map((b, i) => `<li class="${i ? '' : 'first'}">${badge(M, b.team_id)}<span class="nm">${esc(M.name(b.team_id))}</span><small class="by">${esc(b.by)}</small><b>${esc(lakh(b.amount))}</b></li>`).join('') || '<li class="empty">Waiting for the first bid.</li>'}</ol>`;
+  const bids = M.d.bids.slice(0, n);
+  const lotHead = M.a.lot_no ? ` · Lot ${esc(M.a.lot_no)}` : '';
+  const bidCount = `<small>${M.d.bids.length} bid${M.d.bids.length === 1 ? '' : 's'}</small>`;
+  return `<h3><span>Live bids${lotHead}</span>${bidCount}</h3><ol class="feed feed-scroll">${bids.map((b, i) => {
+    const cap = M.byId.get(b.team_id)?.captain;
+    const who = cap ? `${esc(cap)}` : esc(b.by || '');
+    return `<li class="${i ? '' : 'first'}">${badge(M, b.team_id)}<span class="nm">${esc(M.name(b.team_id))}${who ? `<small class="cap">${who}</small>` : ''}</span><small class="by">${esc(b.by)}</small><b>${esc(lakh(b.amount))}</b></li>`;
+  }).join('') || '<li class="empty">Waiting for the first bid.</li>'}</ol>`;
 }
 
 const slots = (M, t) => [['A/B', 0], ['C/D', 2]].map(([g, i]) => {
