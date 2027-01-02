@@ -572,9 +572,14 @@ async function main() {
   const logRows = [
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`summary:${season.id}:${round.round}:`)}*&select=key`)),
     ...(await rest(`bot_log?key=like.${encodeURIComponent(`final:${season.id}:${round.round}`)}*&select=key`)),
-    ...(await rest(`bot_log?key=like.${encodeURIComponent(`remind:`)}*&select=key`)),
-    ...(await rest(`bot_log?key=like.${encodeURIComponent(`missed:`)}*&select=key`)),
   ];
+  // Reminder and missed-game keys of this round's matches only. One query per match keeps each
+  // result far below PostgREST's row limit, however many keys earlier rounds left in bot_log.
+  for (const f of fixtures) {
+    for (const kind of ['remind', 'missed']) {
+      logRows.push(...(await rest(`bot_log?key=like.${encodeURIComponent(`${kind}:${f.id}:`)}*&select=key`)));
+    }
+  }
 
   const input = {
     season, round, fixtures, teams, allTeams, lineups, people, contacts, slots, results, tiebreakPairs, updates, now,
