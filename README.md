@@ -1,5 +1,7 @@
 # SPL Desk
 
+**Player or captain? [Open SPL Desk](https://knightoutpost.github.io/spl-desk/).** This page is for developers.
+
 Lineups, time slots, results and the league table for the Shatranj Premier League (Armageddon team format).
 Static web pages on GitHub Pages. Shared data and logins in Supabase (free plan). A Telegram bot posts reminders in the league group and reads results from it.
 
