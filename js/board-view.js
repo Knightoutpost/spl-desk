@@ -1,5 +1,6 @@
 // HTML of the auction board. Pure functions of the auction_board answer; every text from outside goes through esc().
 import { esc, lakh, colorIdx } from './fmt.js';
+import { renderProfileCard, profileFromStats } from './player-profile.js';
 
 const POTS = ['A', 'B', 'C', 'D'];
 const HOW = { captain: 'Captain', bid: 'Bid', auto: 'Auto-sale', pick: 'Pick', timeout: 'Pick (time out)' };
@@ -71,7 +72,7 @@ export function statsPanel(row) {
 
 const lastSale = M => M.d.sales[M.d.sales.length - 1];
 
-export function stage(M, stats) {
+export function stage(M, stats, profile = null) {
   const { a, d } = M, lot = d.lot;
   if (M.state === 'ready') {
     return `<div class="waiting"><p class="huge">The auction starts soon</p><p class="sub">${d.teams.length} teams, ${d.unsold.length} players in the pool. The host opens the first lot.</p>
@@ -91,7 +92,7 @@ export function stage(M, stats) {
     <div class="board-row"><div class="pricebox${tid ? ' c' + M.ci(tid) : ''}"><p class="lbl">${priceLabel}</p>
         <p class="price${fit(closed && !sold ? lot.base : price ?? lot.base)}">${money(closed && !sold ? lot.base : price ?? lot.base)}</p>${who}</div>
       ${closed ? `<div class="clock idle"><p class="lbl">Next player</p><p class="wait">Waiting for the host</p></div>` : clock(M.state === 'paused' ? 'Clock stopped' : 'Seconds left')}</div>
-    ${stats ? statsPanel(stats) : ''}`;
+    ${profile ? `<div class="stage-profile">${renderProfileCard(profile)}</div>` : ''}${stats ? statsPanel(stats) : ''}`;
 }
 
 function pickStage(M) {
@@ -211,7 +212,7 @@ export function teamDetail(M, id) {
     <table><thead><tr><th>Player</th><th>Pot</th><th>Rating</th><th>Price</th></tr></thead><tbody>${t.players.map(p => `<tr><td>${player(M, p.person_id, p.name)}</td><td><i class="pdot pot${esc(p.pot)}">${esc(p.pot)}</i></td><td>${esc(p.rating ?? '–')}</td><td>${p.how === 'captain' ? 'Captain' : esc(lakh(p.price))}</td></tr>`).join('')}</tbody></table>`;
 }
 
-export function playerDetail(M, id, stats) {
+export function playerDetail(M, id, stats, profile = null) {
   const d = M.d, sale = d.sales.find(x => x.person_id === id), un = d.unsold.find(x => x.person_id === id), lot = d.lot?.person_id === id ? d.lot : null;
   const cap = d.teams.find(t => t.captain_id === id), inTeam = d.teams.find(t => t.players.some(p => p.person_id === id));
   const p = sale || un || lot || inTeam?.players.find(x => x.person_id === id);
@@ -219,7 +220,8 @@ export function playerDetail(M, id, stats) {
   const facts = [['Pot', p.pot], ['Rank', p.rank], ['Rating', p.rating], ['Base price', p.base != null ? lakh(p.base) : null],
     ['Price', sale ? lakh(sale.price) : null], ['Team', sale ? M.name(sale.team_id) : inTeam?.name], ['How', sale ? HOW[sale.how] || sale.how : cap ? 'Captain' : lot && M.a.lot_state === 'bidding' ? 'On the block' : un ? 'Not sold yet' : null]]
     .filter(x => x[1] != null).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
-  return `<h2>${esc(p.name)}</h2><dl class="facts">${facts}</dl>${statsPanel(stats)}`;
+  const card = profile ? renderProfileCard(profile) : stats ? renderProfileCard(profileFromStats(p, stats)) : '';
+  return `<h2>${esc(p.name)}</h2><dl class="facts">${facts}</dl>${card}${statsPanel(stats)}`;
 }
 
 // The sold / no bid / picked moment.

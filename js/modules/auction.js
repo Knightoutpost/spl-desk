@@ -418,7 +418,7 @@ export function vAuction() {
   if (!AU.st) return `<section class="band"><p class="sub">The auction teams are not created yet. ${me?.isAdmin ? 'Hosts: Setup → Seeding → Create teams.' : 'Hosts create the teams after every captain has accepted.'}</p></section>`;
   const a = AU.st.auction, tab = AU_TABS.some(([k]) => k === ui.atab) ? ui.atab : 'lot';
   return `<section class="band auc"><div class="row sp"><h2>${esc(LG.season.name)}</h2>${auPill(a.status)}</div>
-  <p class="sub"><a class="more" href="board.html?season=${encodeURIComponent(LG.season.slug)}" target="_blank" rel="noopener">Open live board</a></p>
+  <p class="sub"><a class="more" href="board.html?season=${encodeURIComponent(LG.season.slug)}" target="_blank" rel="noopener">Open live board</a> · <a class="more" href="profiles.html?season=${encodeURIComponent(LG.season.slug)}" target="_blank" rel="noopener">Player profiles</a></p>
   <div id="au-off" class="notice bad" role="alert"${AU.fail ? '' : ' hidden'}>${AU.fail ? auOffText() : ''}</div>
   ${tab === 'lot' && a.status !== 'ready' ? '' : `<p class="sub">${esc(auPhase(a))}${a.lot_no ? ` · lot ${a.lot_no}` : ''}</p>`}
   <details class="hash" data-k="auhash"${(ui.open.auhash ?? a.status === 'ready') ? ' open' : ''}><summary>Seed hash${a.seed ? ' and seed' : ''} (for Check draw)</summary><code>${esc(a.seed_hash)}</code>${a.seed ? `<br><b>Seed</b> <code>${esc(a.seed)}</code>` : ''}</details>
