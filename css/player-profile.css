@@ -166,10 +166,22 @@ dialog.wide-profile .facts {
   border-bottom: 1px solid var(--line);
 }
 
-/* Automatic on-the-block profile inside liveboard #stage (desk mode) */
+/* Automatic on-the-block profile inside liveboard #stage (desk mode):
+   strip redundant prose so charts, radar, and opening boards stay large and scannable during live bidding. */
 .stage-profile {
-  margin-top: .75rem;
-  padding-top: .75rem;
+  margin-top: .5rem;
+  padding-top: .65rem;
   border-top: 1px solid var(--line);
 }
+.stage-profile .pp-slide { font-size: 12.5px; gap: 10px; }
+.stage-profile .pp-copy,
+.stage-profile .pp-op-desc { display: none; }
+.stage-profile .pp-limited .pp-copy { display: block; }
+.stage-profile .pp-radar { max-width: 248px; height: 210px; }
+.stage-profile .pp-eg-svg { height: 74px; }
+.stage-profile .pp-chip .k,
+.stage-profile .pp-gtop { white-space: nowrap; }
+.stage-profile .pp-op-name { font-size: 13px; }
+.stage-profile .pp-op-row { padding: 8px 10px; grid-template-columns: 64px 1fr; }
+.stage-profile .pp-board { width: 64px; height: 64px; }
 .tv .stage-profile { display: none; }

@@ -55,7 +55,7 @@ small { font-size: .72em; color: var(--mute); font-weight: 500; }
 .back:hover { border-color: var(--mint); }
 
 /* layout */
-#main { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "stage chart" "stage feed" "teams teams" "records records" "buys pots" "spend spend" "sales sales"; }
+#main { display: grid; gap: 1rem; grid-template-columns: minmax(0, 2.35fr) minmax(16.5rem, 0.85fr); grid-template-areas: "stage chart" "stage feed" "teams teams" "records records" "buys pots" "spend spend" "sales sales"; }
 .stage { grid-area: stage; } .chart { grid-area: chart; } .bids { grid-area: feed; } .buys { grid-area: buys; } .pots { grid-area: pots; }
 .records-wrap { grid-area: records; } .teams { grid-area: teams; } .spend { grid-area: spend; } .sales { grid-area: sales; }
 .stage, .panel { background: var(--panel); border-radius: .75rem; padding: 1rem 1.25rem; min-width: 0; }
@@ -221,6 +221,14 @@ dialog h2 { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem
 .close { float: right; background: var(--raise); border: 0; border-radius: .4rem; padding: .4rem .9rem; cursor: pointer; }
 .facts { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .6rem 0 .9rem; }
 .facts dt { font-size: .8rem; color: var(--mute); } .facts dd { font-size: 1.2rem; font-weight: 700; }
+
+/* compact bidding bar chart in desk mode so Live bids & Stage profile have room */
+html:not(.tv) .chart { align-self: start; }
+html:not(.tv) .chart .steps { height: 7.5rem; }
+html:not(.tv) .stage:has(.stage-profile) .onblock h2 { font-size: 2.2rem; }
+html:not(.tv) .stage:has(.stage-profile) .price { font-size: calc(4.2rem * var(--fit)); }
+html:not(.tv) .stage:has(.stage-profile) .digits { font-size: 4.2rem; }
+html:not(.tv) .stage:has(.stage-profile) .leader { font-size: 1.45rem; margin-top: .25rem; }
 
 /* the sold moment */
 .moment { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgb(4 14 12 / .86); pointer-events: none; }
