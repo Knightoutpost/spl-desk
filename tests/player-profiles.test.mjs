@@ -180,5 +180,20 @@ ok('board-view stage + full-width profileStage + live bids with lot & captain na
   ok('RLS: anon can read saved player_profiles', rows.length === 1 && rows[0].profile.name === 'P1');
 }
 
+// profiles-boot helpers: deep-link resolution, cross-season pot/rank overlay, and mobile vertical CSS
+{
+  globalThis.document ??= { getElementById: () => null };
+  globalThis.location ??= { search: '', href: 'http://localhost/profiles.html' };
+  const { overlaySeasonMeta, resolveStartIndex } = await import('../js/profiles-boot.js');
+  const overlaid = overlaySeasonMeta({ person_id: 'p1', name: 'Old', pot: 'A', rank: 1, auction_rating: 2100 }, { name: 'New', pot: 'B', rank: 14, rating: null });
+  ok('overlaySeasonMeta updates pot/rank and clears stale auction_rating', overlaid.pot === 'B' && overlaid.rank === 14 && overlaid.auction_rating === null && overlaid.name === 'New');
+  const items = [{ person_id: 'a' }, { person_id: 'b' }, { person_id: 'c' }];
+  const found = resolveStartIndex(items, 'b');
+  const miss = resolveStartIndex(items, 'unknown-id');
+  ok('resolveStartIndex jumps to requested player and flags unknown IDs', found.idx === 1 && !found.missing && miss.idx === 0 && miss.missing);
+  const css = fs.readFileSync(new URL('../css/player-profile.css', import.meta.url), 'utf8');
+  ok('mobile CSS stacks player profile vertically at <=640px', /@media\s*\(max-width:\s*640px\)[\s\S]*\.pp-canvas\s*\{\s*grid-template-columns:\s*1fr/.test(css));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

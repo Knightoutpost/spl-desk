@@ -38,7 +38,14 @@ export function loadSeasonPlayers(sid, force = false) {
             person_id: r.person_id, rank: r.rank ?? null, name: r.name, lichess: r.lichess || '',
             pot: r.pot || '', s_tier: !!r.s_tier, base_price: r.base_price ?? null, team: '', is_me: !!r.is_me,
           }));
-      SP[sid] = { rows };
+      let profileIds = new Set();
+      if (store.playerProfileIds && rows.length) {
+        try {
+          const ids = await store.playerProfileIds(rows.map(r => r.person_id).filter(Boolean));
+          if (Array.isArray(ids)) profileIds = new Set(ids);
+        } catch { /* a failed profile check never blocks the players table */ }
+      }
+      SP[sid] = { rows, profileIds };
     } catch (e) {
       SP[sid] = { err: e.message || String(e) };
     }
@@ -47,22 +54,31 @@ export function loadSeasonPlayers(sid, force = false) {
   return promise;
 }
 
-function seasonPlayersBody(entry) {
+function seasonPlayersBody(entry, season) {
   if (!entry || entry.loading) return '<p class="note">Loading players…</p>';
   if (entry.err) return `<p class="notice bad">${esc(entry.err)}</p>`;
   if (!entry.rows?.length) return '<p class="note">No participating players yet.</p>';
+  const canLink = Boolean(season?.slug && season.status !== 'completed' && entry.profileIds?.size);
+  const slug = canLink ? encodeURIComponent(season.slug) : '';
+  const allLink = canLink
+    ? `<p class="sp-allprof"><a class="more" href="profiles.html?season=${slug}&amp;from=seasons" target="_blank" rel="noopener">View all player profiles →</a></p>`
+    : '';
   const rows = entry.rows.map(p => {
     const isMe = !!(p.is_me || (me?.personId && p.person_id === me.personId));
     const sub = [p.rank != null ? `#${p.rank}` : '', p.team].filter(Boolean).join(' · ');
     const li = p.lichess ? `<a href="https://lichess.org/@/${encodeURIComponent(p.lichess)}" target="_blank" rel="noopener">${esc(p.lichess)}</a>` : '–';
     const bp = p.base_price != null ? esc(lakh(p.base_price)) : '–';
+    const hasProf = canLink && entry.profileIds.has(p.person_id);
+    const nameHtml = hasProf
+      ? `<a class="sp-prof-link" href="profiles.html?season=${slug}&amp;player=${encodeURIComponent(p.person_id)}&amp;from=seasons" target="_blank" rel="noopener" title="Player profile">${esc(p.name)}</a>`
+      : `<b>${esc(p.name)}</b>`;
     return `<tr${isMe ? ' class="mine"' : ''}>
-      <td class="sp-name"><b>${esc(p.name)}</b>${isMe ? ' (you)' : ''} ${potPill(p)}${sub ? `<small>${esc(sub)}</small>` : ''}</td>
+      <td class="sp-name">${nameHtml}${isMe ? ' (you)' : ''} ${potPill(p)}${sub ? `<small>${esc(sub)}</small>` : ''}</td>
       <td class="sp-li">${li}</td>
       <td class="sp-bp"><b>${bp}</b></td>
     </tr>`;
   }).join('');
-  return `<table class="tg sp-tbl"><thead><tr><th>Player</th><th>Lichess ID</th><th class="sp-bp">Base price</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `${allLink}<table class="tg sp-tbl"><thead><tr><th>Player</th><th>Lichess ID</th><th class="sp-bp">Base price</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 export async function onSeasonPlayersToggle(sid) {
@@ -72,8 +88,9 @@ export async function onSeasonPlayersToggle(sid) {
   const det = document.querySelector(`details.sp-sec[data-sp="${CSS.escape(sid)}"]`);
   if (!det) return;
   const entry = SP[sid];
+  const seasonObj = seasons.find(x => x.id === sid) || LG?.season;
   const body = det.querySelector('.sp-body');
-  if (body) body.innerHTML = seasonPlayersBody(entry);
+  if (body) body.innerHTML = seasonPlayersBody(entry, seasonObj);
   const sum = det.querySelector('summary');
   if (sum && entry?.rows) {
     let pillEl = sum.querySelector('.sp-cnt');
@@ -456,7 +473,7 @@ export function seasonPlayersSection() {
     const key = 'sp:' + s.id;
     const defOpen = s.id === LG?.season?.id;
     const open = ui.open[key] ?? defOpen;
-    const body = seasonPlayersBody(entry);
+    const body = seasonPlayersBody(entry, s);
     const cnt = entry?.rows ? `<span class="pill sp-cnt">${entry.rows.length} player${entry.rows.length === 1 ? '' : 's'}</span>` : '';
     return `<details class="sp-sec" data-k="${esc(key)}" data-sp="${esc(s.id)}"${open ? ' open data-init="1"' : ''}><summary><span class="sp-title"><b>${esc(s.name)}</b> ${st[s.status] || ''}</span>${cnt}</summary><div class="sp-body">${body}</div></details>`;
   }).join('');

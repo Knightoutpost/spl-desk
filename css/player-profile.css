@@ -65,8 +65,18 @@
   .pp-canvas { grid-template-columns: 1fr 1fr; }
   .pp-col:last-child { grid-column: 1 / -1; }
 }
-@media (max-width: 600px) {
-  .pp-canvas { grid-template-columns: 1fr; }
+@media (max-width: 640px) {
+  .pp-slide { font-size: 13px; gap: 12px; }
+  .pp-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pp-arch { font-size: 1.3rem; }
+  .pp-canvas { grid-template-columns: 1fr; gap: 12px; }
+  .pp-dna-grid { grid-template-columns: 1fr; gap: 10px; }
+  .pp-wing-grid { grid-template-columns: 1fr; gap: 8px; }
+  .pp-radar { max-width: 260px; height: auto; }
+  .pp-op-row { grid-template-columns: 64px 1fr; gap: 10px; }
+  .pp-board { width: 64px; height: 64px; }
+  .pp-chip .k, .pp-gtop { white-space: normal; }
+  dialog.wide-profile { width: calc(100vw - 1rem); padding: .85rem; }
 }
 
 .pp-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

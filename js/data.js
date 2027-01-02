@@ -474,6 +474,18 @@ export async function supabaseStore(url, key) {
       }
       return out;
     },
+    async playerProfileIds(personIds) {
+      const out = [];
+      for (let k = 0; k < personIds.length; k += 150) {
+        const { data, error } = await sb.from('player_profiles').select('person_id').in('person_id', personIds.slice(k, k + 150));
+        if (error) {
+          if (['42P01', 'PGRST205'].includes(error.code) || /player_profiles.*(does not exist|schema cache)/i.test(error.message)) return Object.assign([], { missing: true });
+          throw new Error(error.message);
+        }
+        out.push(...(data || []).map(x => x.person_id));
+      }
+      return out;
+    },
     async savePlayerProfiles(sid, rows) { return ok(await sb.rpc('save_player_profiles', { p_season: sid, p_rows: rows })); },
     async seedOverride(sid, personId, rating, reason) { ok(await sb.rpc('seed_override', { p_season: sid, p_person: personId, p_rating: rating, p_reason: reason })); },
     async seedBasePriceOverride(sid, personId, price, reason = null, log = true) {
@@ -1599,6 +1611,7 @@ export function demoStore(opts = {}) {
         async seedCheck(sid) { return R.startCheck(tableOf(sid), seasonOf2(sid), pid => personHosts(sid, pid)); },
         async seedOffsets(sid) { return R.seedOffsets(rowsOf(sid)); },
         async seedLog(sid) { return db.seed_log.filter(x => x.season_id === sid).sort((a, b) => b.id - a.id); },
+        async playerProfileIds(personIds) { const want = new Set(personIds); return db.player_profiles.filter(x => want.has(x.person_id)).map(x => x.person_id); },
         async playerProfiles(personIds) { const want = new Set(personIds); return structuredClone(db.player_profiles.filter(x => want.has(x.person_id))); },
         async savePlayerProfiles(sid, rows) {
           if (!isAdmin()) fail('Only a host of this season can do this.');

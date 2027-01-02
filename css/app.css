@@ -273,6 +273,8 @@ details.sp-sec[open] { padding-bottom: 12px; }
 details.sp-sec > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 0; cursor: pointer; }
 .sp-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sp-body { border-top: 1px solid var(--line); padding-top: 8px; }
+.sp-allprof { margin: 0 0 8px; font-size: .92rem; }
+table.tg.sp-tbl .sp-prof-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 table.tg.sp-tbl { table-layout: fixed; width: 100%; }
 table.tg.sp-tbl th, table.tg.sp-tbl td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; padding: 8px 6px; }
 table.tg.sp-tbl td:first-child { font-weight: 400; }
