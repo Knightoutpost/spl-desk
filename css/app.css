@@ -378,6 +378,25 @@ nav.seg.auct button.ghost.on { color: var(--ink); border-bottom-color: var(--woo
 @media (max-width: 420px) { .auc .stats.lots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .auc .stats.lots span { font-size: 13px; padding: 5px 6px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 .auc .hash code { word-break: break-all; color: var(--ink); }
 .auc .card { margin: 0 0 12px; }
+/* Player stats card (migration 040) */
+#ps-btns { display: contents; }
+.pstats p { margin: 8px 0; }
+.psr { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--mute); margin-top: 6px; }
+.psr b { color: var(--ink); }
+.psform .pill { min-width: 24px; text-align: center; }
+.pstags, .psgames { list-style: none; margin: 8px 0; padding: 0; }
+.pstags li { font-size: 14px; margin: 2px 0; overflow-wrap: anywhere; }
+.pstags li > span[aria-hidden] { margin-right: 6px; }
+.pstags li.good > span { color: var(--ok); } .pstags li.weak > span { color: var(--bad); }
+.psgames li { border-top: 1px solid var(--line); }
+.psgames a, .psgames li > span { display: block; min-height: 44px; padding: 4px 0; color: var(--ink); overflow-wrap: anywhere; }
+.psgames small { display: block; color: var(--mute); }
+.psall > summary::before { content: '▸ '; } .psall[open] > summary::before { content: '▾ '; }
+.psall h5 { margin: 10px 0 2px; font-size: 14px; }
+.psall dl { margin: 0; font-size: 14px; }
+.psall dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; border-bottom: 1px solid var(--line); padding: 3px 0; }
+.psall dt { color: var(--mute); } .psall dd { margin: 0; text-align: right; }
+button.pslink { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .auc .clock { font: 800 40px/1.1 Archivo, sans-serif; margin: 6px 0; font-variant-numeric: tabular-nums; }
 .auc .clock.low { color: var(--bad); }
 .auc button.bidb { width: 100%; min-height: 58px; font-size: 20px; }

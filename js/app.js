@@ -18,6 +18,7 @@ import * as fixturesRounds from './modules/fixtures-rounds.js';
 import * as lineupsJokers from './modules/lineups-jokers.js';
 import * as resultsStandings from './modules/results-standings.js';
 import * as playoffs from './modules/playoffs.js';
+import * as playerStats from './modules/player-stats.js';
 
 toastNode();
 
@@ -118,7 +119,7 @@ document.addEventListener('input', e => { if (e.target.closest?.('#app form')) u
 document.addEventListener('change', e => { if (e.target.closest?.('#app form')) ui.formDirty = true; });
 
 // Each module handles its own data-act and data-form values (see click and submit in js/modules/*.js).
-const MODS = [uiShell, identityHosts, seasonsSetup, entriesSeeding, auction, fixturesRounds, lineupsJokers, resultsStandings, playoffs];
+const MODS = [uiShell, identityHosts, seasonsSetup, entriesSeeding, auction, fixturesRounds, lineupsJokers, resultsStandings, playoffs, playerStats];
 
 document.addEventListener('click', async e => {
   // Desktop (>= 900px): More tab toggles the floating dropdown menu; mobile keeps the More hub page.

@@ -6,7 +6,9 @@ import { store, me, seasons, LG, S, hosts, EN, SD, setS, setEN, setSD } from './
 import { $, esc, ui, pick, say, myTeam } from './core.js';
 import { act, href, until, pill, defaultRules, rulesHtml, render, confirmTwice, toast } from './ui-shell.js';
 import { suSection, suCard } from './seasons-setup.js';
+import { statsButtons, statsProgress } from './player-stats.js';
 import { auctionMd, auctionHtml, auctionSetup, readBands } from './auction.js';
+import { lakh } from '../fmt.js';
 
 // The season rules text the player sees: the host's own rules (HTML) or the standard rules of this season.
 export function seasonRulesMd() {
@@ -334,7 +336,7 @@ export async function downloadEntries() {
 
 // ------------------------------------------------------------------ seeding (migration 016, auction phase 2)
 
-export const lakh = v => (v == null ? '–' : `${+(v / 1e5).toFixed(2)}L`);   // 800000 = 8L, 725000 = 7.25L
+export { lakh };
 export const istTime = t => new Date(new Date(t).getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 export const SEED_OFF = [['cc_rapid', 'Chess.com rapid'], ['li_blitz', 'Lichess blitz'], ['cc_blitz', 'Chess.com blitz']];
 export const seedFrozen = () => !!LG.season.seedFrozenAt;
@@ -460,8 +462,8 @@ export function seedBox() {
   const seedBody = `<p class="sub">Seeding gives each player who is in the season a true rating on the Lichess rapid scale, then a rank, a pot and a base price. Fetch the ratings, close the entries, then freeze the ratings. Pick the captains and set the wallets. Host rating actions are logged in the public seeding log.</p>
   ${set ? '<p class="notice info">The teams are set. Seeding is fixed.</p>' : ''}
   <div class="stats"><span class="st-vio">${n} players in</span><span class="${fr ? 'st-ok' : 'st-warn'}">Ratings: ${fr ? `frozen ${esc(istTime(s.seedFrozenAt))} IST` : 'not frozen'}</span><span class="${closed ? 'st-info' : 'st-warn'}">Entries: ${closed ? 'closed' : 'not closed'}</span></div>
-  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button><button type="button" class="ghost" data-act="seedbulkbp">${ui.bpBulk ? 'Hide bulk base price' : 'Bulk base price'}</button>` : ''}</div>
-  ${bulkHtml}${bpHtml}
+  <div class="row"><button class="ghost" data-act="seedfetch"${dis}${fr || !n ? ' disabled' : ''}>Fetch ratings</button>${statsButtons()}${fr ? '' : `<button data-act="seedfreeze"${dis}${closed && n ? '' : ' disabled'}>Freeze ratings</button>`}${!set && n ? `<button type="button" class="ghost" data-act="seedbulkov">${ui.seedBulk ? 'Hide bulk override' : 'Bulk rating override'}</button><button type="button" class="ghost" data-act="seedbulkbp">${ui.bpBulk ? 'Hide bulk base price' : 'Bulk base price'}</button>` : ''}</div>
+  ${statsProgress()}${bulkHtml}${bpHtml}
   ${!fr && !closed ? '<p class="note">Close the entries first. Then you can freeze the ratings.</p>' : ''}${ui.seedMsg ? `<p class="notice info">${esc(ui.seedMsg)}</p>` : ''}
   ${fr ? `<form class="row" data-form="seedunfreeze"><label class="fld">Reason to unfreeze (public)<input name="reason" required minlength="5" maxlength="200" autocomplete="off"></label><button class="ghost"${dis}>Unfreeze</button></form>` : ''}
   ${offsetsLine()}${seedTableHtml(true)}`;
